@@ -1,18 +1,19 @@
-site_name: typer-template
-site_description: A template for building Python CLI apps using Typer with Rich output and structured logging
-repo_url: https://github.com/rwrotson/typer-template
-repo_name: rwrotson/typer-template
+site_name: spotify-scraper
+site_description: Scrape Spotify catalog metadata for artists, releases and tracks into Postgres
+repo_url: https://github.com/rwrotson/spotify-scraper
+repo_name: rwrotson/spotify-scraper
 
 watch:
-  - src/cli_app/
+  - src/spotify_scraper/
   - .env.example
-  - README.md
 
 nav:
   - Home: index.md
   - Getting Started: getting_started.md
+  - Authorization: auth.md
+  - Data Model: data_model.md
+  - Spotify API Notes: spotify_api.md
   - Configuration: configuration.md
-  - Notes: notes.md
   - API Reference: reference/
 
 theme:

@@ -1,1 +1,73 @@
---8<-- "README.md"
+# spotify-scraper
+
+Scrape the Spotify catalog for a single artist — the artist, every release, every track and all
+credited collaborators — into a local PostgreSQL database.
+
+Built on [Typer](https://typer.tiangolo.com/) with Rich output, structlog logging, Pydantic
+Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
+
+!!! note "Attribution"
+    Catalog data comes from the Spotify Web API. Content is © Spotify and its licensors; attribute
+    it to Spotify wherever you surface it, and do not use it to train machine learning models. See
+    the [Spotify Developer Terms](https://developer.spotify.com/terms).
+
+## Start here
+
+- [Getting Started](getting_started.md) — credentials, first scrape, inspecting the result.
+- [Data Model](data_model.md) — what lands in PostgreSQL and how re-runs stay idempotent.
+- [Spotify API Notes](spotify_api.md) — deprecations, rate limits, market behaviour.
+- [Configuration](configuration.md) — every environment variable.
+- [API Reference](reference/index.md) — generated from the source.
+
+## Commands
+
+| Command | Purpose |
+|---------|---------|
+| `scrape artist <id\|uri\|url\|name>` | Walk an artist's releases and tracks into Postgres |
+| `library followed` | Artists you follow |
+| `library saved-tracks` | Your Liked Songs, with their albums and artists |
+| `library saved-albums` | Your saved albums |
+| `library playlists` | Your playlists and their contents (`--owned-only` to skip followed ones) |
+| `library playlist <ref>` | One playlist, yours or anyone's |
+| `library deepen` | Walk the full catalog of artists your library already pointed at |
+| `library status` | What is stored and what a sweep still owes; no API calls |
+| `auth login` / `status` / `logout` | Authorize this machine (PKCE) |
+| `search artist <query>` | Look up artists in the Spotify catalog; writes nothing |
+| `show artist <id\|name>` | Print a stored artist, its releases and the tasks that found it |
+| `show task <uuid>` | One task: its parameters, counters and the entities it found |
+| `show stats` | Row counts per table and the most recent scrape tasks |
+| `backfill` | Replay stored API responses through the current mappers; no API calls |
+| `db upgrade` / `downgrade` / `current` / `reset` | Alembic wrappers |
+| `completion install` / `show` | Shell completion |
+
+Sweeps are incremental and interruptible. A playlist whose `snapshot_id` has not changed
+since its items were stored is skipped, so re-running the same command after an interrupted
+sweep continues where it stopped instead of paying for the library again; `--force` re-reads
+everything. `--max-playlists`, `--max-artists` and `--max-requests` cut a run down to a slice,
+and Ctrl-C or an exhausted quota ends the task as `partial` with its counters recorded rather
+than killing it mid-playlist. Re-running is how you resume — there is no cursor to manage.
+
+Walking each artist's full catalog is `library deepen`, a separate command because it is the
+slow half: tens of thousands of requests for a large library. It picks its artists by querying
+provenance (`--from saved-albums`, `--artists primary|all`) and skips anyone fetched within
+`--stale-after` days, which is what makes repeated runs add up. `library status` sizes the job
+first.
+
+Global options: `--output-format text|json`, `--verbose`, `--version`, `--authors`.
+
+## Architecture
+
+```
+src/spotify_scraper/
+  cli/             Typer commands, Rich rendering, async bridge
+  application/     Use cases: scrape_artist, queries
+  domain/          Entities, ports (Protocols), errors — no I/O, no frameworks
+  infrastructure/
+    spotify/       Auth, HTTP client, rate limiting, pagination, schemas, gateway
+    db/            SQLAlchemy models, repositories, unit of work
+  core/            Settings and the composition root
+  utils/           Console, logging, output formatting
+migrations/        Alembic (async)
+```
+
+Dependencies point inwards: `domain` ← `application` ← `infrastructure`/`cli`.

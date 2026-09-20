@@ -1,0 +1,106 @@
+"""Composition root: wires infrastructure adapters for the CLI commands."""
+
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from enum import StrEnum
+from uuid import UUID
+
+from spotify_scraper.application.stop import NO_LIMITS, RunLimits, StopController
+from spotify_scraper.core.settings import Settings
+from spotify_scraper.domain.ports import (
+    CatalogGateway,
+    LibraryGateway,
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
+from spotify_scraper.infrastructure.db.engine import create_engine, create_session_factory
+from spotify_scraper.infrastructure.db.token_store import SqlAlchemyTokenStore
+from spotify_scraper.infrastructure.db.uow import SqlAlchemyUnitOfWork
+from spotify_scraper.infrastructure.spotify.auth import ClientCredentialsTokenProvider
+from spotify_scraper.infrastructure.spotify.client import (
+    SpotifyHttpClient,
+    TokenProvider,
+    build_http_client,
+)
+from spotify_scraper.infrastructure.spotify.gateway import SpotifyCatalogGateway
+from spotify_scraper.infrastructure.spotify.library_gateway import SpotifyLibraryGateway
+from spotify_scraper.infrastructure.spotify.user_auth import (
+    TokenStore,
+    UserAuthenticator,
+    UserTokenProvider,
+)
+
+__all__ = ["AppContext", "AuthMode", "app_context"]
+
+
+class AuthMode(StrEnum):
+    """Which authorization a command runs under.
+
+    ``user`` also covers the catalog endpoints, so a deep library sweep needs only one
+    client rather than two.
+    """
+
+    app = "app"
+    user = "user"
+
+
+@dataclass(frozen=True, slots=True)
+class AppContext:
+    settings: Settings
+    gateway: CatalogGateway
+    library: LibraryGateway
+    uow_factory: UnitOfWorkFactory
+    token_store: TokenStore
+    user_tokens: UserAuthenticator
+    # Shared by every use case in this run, and wired to the client that spends the budget.
+    stop: StopController
+
+
+@asynccontextmanager
+async def app_context(
+    settings: Settings,
+    *,
+    auth: AuthMode = AuthMode.app,
+    scopes: Sequence[str] = (),
+    limits: RunLimits = NO_LIMITS,
+) -> AsyncIterator[AppContext]:
+    """Build the API client and database session factory, closing both on exit."""
+    http = build_http_client(settings.api)
+    engine = create_engine(settings.db)
+    try:
+        session_factory = create_session_factory(engine)
+        token_store = SqlAlchemyTokenStore(session_factory)
+        user_tokens = UserTokenProvider(http, settings.api, token_store, required_scopes=scopes)
+        tokens: TokenProvider = (
+            user_tokens
+            if auth is AuthMode.user
+            else ClientCredentialsTokenProvider(http, settings.api)
+        )
+        if auth is AuthMode.user and scopes:
+            # Fail before a task row is written: missing consent is not a scrape failure.
+            await user_tokens.token()
+        client = SpotifyHttpClient(http, tokens, settings.api)
+        stop = StopController(limits, meter=client)
+
+        def uow_factory(task_id: UUID | None = None) -> UnitOfWork:
+            return SqlAlchemyUnitOfWork(session_factory, task_id=task_id)
+
+        yield AppContext(
+            settings=settings,
+            gateway=SpotifyCatalogGateway(
+                client,
+                market=settings.scrape.market,
+                album_page_size=settings.scrape.album_page_size,
+                track_page_size=settings.scrape.track_page_size,
+                allow_deprecated=settings.api.allow_deprecated,
+            ),
+            library=SpotifyLibraryGateway(client, market=settings.scrape.market),
+            uow_factory=uow_factory,
+            token_store=token_store,
+            user_tokens=user_tokens,
+            stop=stop,
+        )
+    finally:
+        await http.aclose()
+        await engine.dispose()

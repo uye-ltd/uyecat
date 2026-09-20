@@ -1,0 +1,68 @@
+{
+  "href": "https://api.spotify.com/v1/albums/6dVIqQ8qmQ5GBnJ9shOYGE/tracks?offset=0&limit=50",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 2,
+  "items": [
+    {
+      "artists": [
+        {
+          "external_urls": {"spotify": "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb"},
+          "href": "https://api.spotify.com/v1/artists/4Z8W4fKeB5YxbusRsdQVPb",
+          "id": "4Z8W4fKeB5YxbusRsdQVPb",
+          "name": "Radiohead",
+          "type": "artist",
+          "uri": "spotify:artist:4Z8W4fKeB5YxbusRsdQVPb"
+        }
+      ],
+      "disc_number": 1,
+      "duration_ms": 287373,
+      "explicit": false,
+      "external_urls": {"spotify": "https://open.spotify.com/track/0000000000000000000101"},
+      "href": "https://api.spotify.com/v1/tracks/0000000000000000000101",
+      "id": "0000000000000000000101",
+      "is_local": false,
+      "is_playable": true,
+      "name": "Airbag",
+      "preview_url": null,
+      "track_number": 1,
+      "type": "track",
+      "uri": "spotify:track:0000000000000000000101"
+    },
+    {
+      "artists": [
+        {
+          "external_urls": {"spotify": "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb"},
+          "href": "https://api.spotify.com/v1/artists/4Z8W4fKeB5YxbusRsdQVPb",
+          "id": "4Z8W4fKeB5YxbusRsdQVPb",
+          "name": "Radiohead",
+          "type": "artist",
+          "uri": "spotify:artist:4Z8W4fKeB5YxbusRsdQVPb"
+        },
+        {
+          "external_urls": {"spotify": "https://open.spotify.com/artist/0000000000000000000003"},
+          "href": "https://api.spotify.com/v1/artists/0000000000000000000003",
+          "id": "0000000000000000000003",
+          "name": "Guest Player",
+          "type": "artist",
+          "uri": "spotify:artist:0000000000000000000003"
+        }
+      ],
+      "disc_number": 1,
+      "duration_ms": 383600,
+      "explicit": false,
+      "external_urls": {"spotify": "https://open.spotify.com/track/0000000000000000000102"},
+      "href": "https://api.spotify.com/v1/tracks/0000000000000000000102",
+      "id": "0000000000000000000102",
+      "is_local": false,
+      "is_playable": true,
+      "name": "Paranoid Android",
+      "preview_url": null,
+      "track_number": 2,
+      "type": "track",
+      "uri": "spotify:track:0000000000000000000102"
+    }
+  ]
+}

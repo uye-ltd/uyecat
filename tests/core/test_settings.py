@@ -1,0 +1,115 @@
+import pytest
+from pydantic import SecretStr, ValidationError
+
+from spotify_scraper.core.settings import (
+    DEFAULT_INCLUDE_GROUPS,
+    ApiSettings,
+    DbSettings,
+    ScrapeSettings,
+    get_settings,
+)
+from tests.conftest import make_api_settings
+
+
+def db_settings(**overrides: object) -> DbSettings:
+    return DbSettings(_env_file=None, **overrides)  # type: ignore[call-arg, arg-type]
+
+
+def scrape_settings(**overrides: object) -> ScrapeSettings:
+    return ScrapeSettings(_env_file=None, **overrides)  # type: ignore[call-arg, arg-type]
+
+
+# --- api -------------------------------------------------------------------
+
+
+def test_credentials_are_reported_as_missing_when_blank() -> None:
+    assert make_api_settings(client_id="", client_secret=SecretStr("")).has_credentials is False
+    assert make_api_settings(client_id="id", client_secret=SecretStr("")).has_credentials is False
+    assert make_api_settings(client_id="id", client_secret=SecretStr("s")).has_credentials is True
+
+
+def test_api_settings_read_the_prefixed_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SPOTIFY_SCRAPER_CLIENT_ID", "from-env")
+    monkeypatch.setenv("SPOTIFY_SCRAPER_CONCURRENCY", "12")
+
+    settings = ApiSettings(_env_file=None)  # type: ignore[call-arg]
+
+    assert settings.client_id == "from-env"
+    assert settings.concurrency == 12
+
+
+@pytest.mark.parametrize(("field", "value"), [("concurrency", 0), ("requests_per_second", 0)])
+def test_out_of_range_values_are_rejected(field: str, value: int) -> None:
+    with pytest.raises(ValidationError):
+        make_api_settings(**{field: value})
+
+
+def test_batch_endpoints_are_enabled_by_default() -> None:
+    """Deprecated batch endpoints cut request volume ~20x and still answer; opt out explicitly."""
+    assert make_api_settings().allow_deprecated is True
+
+
+def test_batch_endpoints_can_be_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SPOTIFY_SCRAPER_ALLOW_DEPRECATED", "false")
+
+    assert ApiSettings(_env_file=None).allow_deprecated is False  # type: ignore[call-arg]
+
+
+def test_the_secret_is_not_exposed_by_repr() -> None:
+    settings = make_api_settings(client_id="id", client_secret=SecretStr("top-secret"))
+
+    assert "top-secret" not in repr(settings)
+
+
+# --- database --------------------------------------------------------------
+
+
+def test_dsn_is_assembled_from_the_parts() -> None:
+    dsn = db_settings(host="db", port=6543, user="u", password=SecretStr("p"), name="n").dsn()
+
+    assert dsn == "postgresql+asyncpg://u:p@db:6543/n"
+
+
+def test_an_explicit_url_wins() -> None:
+    override = "postgresql+asyncpg://other/db"
+
+    assert db_settings(url=override).dsn() == override
+
+
+def test_a_blank_url_falls_back_to_the_parts() -> None:
+    assert db_settings(url="").dsn().startswith("postgresql+asyncpg://")
+
+
+def test_the_driver_can_be_swapped() -> None:
+    dsn = db_settings(user="u", password=SecretStr("p")).dsn(driver="postgresql+psycopg")
+
+    assert dsn.startswith("postgresql+psycopg://")
+
+
+# --- scrape ----------------------------------------------------------------
+
+
+def test_include_groups_accept_a_comma_separated_string() -> None:
+    assert scrape_settings(include_groups="album, single").include_groups == ("album", "single")
+
+
+def test_include_groups_default_to_every_release_kind() -> None:
+    assert scrape_settings().include_groups == DEFAULT_INCLUDE_GROUPS
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_a_blank_market_means_no_market_filter(value: str) -> None:
+    assert scrape_settings(market=value).market is None
+
+
+def test_a_market_is_kept_verbatim() -> None:
+    assert scrape_settings(market="DE").market == "DE"
+
+
+def test_page_sizes_are_capped_at_the_api_maximum() -> None:
+    with pytest.raises(ValidationError):
+        scrape_settings(track_page_size=51)
+
+
+def test_get_settings_is_cached() -> None:
+    assert get_settings() is get_settings()

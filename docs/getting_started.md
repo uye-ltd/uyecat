@@ -4,152 +4,208 @@
 
 - Python 3.13+
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
+- Docker (for PostgreSQL and for the database tests)
 
 ## Installation
 
 ```bash
-git clone <repo-url>
-cd typer-template
+git clone https://github.com/rwrotson/spotify-scraper
+cd spotify-scraper
 uv sync --all-extras
 uv run pre-commit install
 ```
 
-## Running the CLI
+## Spotify credentials
+
+1. Open the [Developer Dashboard](https://developer.spotify.com/dashboard) → **Create app**.
+2. Redirect URI: `http://127.0.0.1:8888/callback`. The Client Credentials flow never redirects, but
+   the dashboard requires one. `localhost` and wildcards are rejected by Spotify.
+3. Select **Web API**.
+4. Copy the Client ID and secret into `.env`:
 
 ```bash
-uv run cli-app --help
-uv run cli-app --version
-uv run cli-app --authors
+cp .env.example .env
 ```
 
-### Global flags
+```dotenv
+SPOTIFY_SCRAPER_CLIENT_ID=...
+SPOTIFY_SCRAPER_CLIENT_SECRET=...
+```
 
-These flags work in front of any subcommand:
+Scraping the public catalog needs nothing more. Reading **your own library** needs a separate,
+one-time browser login — see [Authorization](auth.md):
 
 ```bash
-# Enable DEBUG logging for the duration of the command
-uv run cli-app --verbose command example-command hello
-
-# Emit machine-readable JSON instead of Rich text
-uv run cli-app --output-format json command example-command hello
-
-# Pipe stdin into a command
-echo "hello" | uv run cli-app command example-command
+uv run spotify-scraper auth login --scope user-follow-read --scope user-library-read
 ```
 
-### Shell completion
+## Running everything in containers
 
 ```bash
-# Install completion for the current shell
-uv run cli-app completion install
-
-# Or target a specific shell
-uv run cli-app completion install --shell zsh
-
-# Print the script without installing
-uv run cli-app completion show
+docker compose run --rm app scrape artist 4Z8W4fKeB5YxbusRsdQVPb
 ```
 
-## Development Commands
+Compose starts PostgreSQL, waits for its health check, runs `alembic upgrade head` through the
+one-shot `migrate` service, and only then runs the command.
 
-Tasks are available via taskipy — run with `uv run task <name>`:
+## Running the CLI locally
 
 ```bash
-uv run task lint        # ruff check .
-uv run task fmt         # ruff format .
-uv run task typecheck   # mypy src/
-uv run task test        # pytest (parallel, 80% coverage enforced)
-uv run task test-fast   # pytest --no-cov -n auto
-uv run task audit       # pip-audit dependency audit
+docker compose up -d postgres
+uv run spotify-scraper db upgrade
+uv run spotify-scraper scrape artist "Radiohead"
 ```
 
-Or run the tools directly:
+## Global flags
+
+These work in front of any subcommand:
 
 ```bash
-uv run pytest                        # full suite
-uv run pytest --no-cov               # skip coverage (faster)
-uv run pytest tests/path/to/test.py  # single file
+uv run spotify-scraper --verbose scrape artist <id>          # DEBUG logging
+uv run spotify-scraper --output-format json show stats       # machine-readable output
+uv run spotify-scraper --version
+uv run spotify-scraper --authors
 ```
 
-## Versioning & Changelog
-
-Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/) — enforced by the `commit-msg` pre-commit hook.
+## A first scrape
 
 ```bash
-uv run cz bump            # bump version, update CHANGELOG, create tag
-uv run cz changelog       # update CHANGELOG without bumping
-uv run cz changelog --dry-run
+# See what the artist reference resolves to, and how many releases are involved.
+uv run spotify-scraper scrape artist "Radiohead" --dry-run
+
+# Albums and singles only, no per-track fetch — much faster.
+uv run spotify-scraper scrape artist "Radiohead" \
+    --include-groups album,single --no-full-tracks
+
+# Everything, including appearances on other artists' releases.
+uv run spotify-scraper scrape artist "Radiohead"
 ```
 
-Bump type is inferred from commits: `fix:` → patch · `feat:` → minor · `feat!:` / `BREAKING CHANGE:` → major.
+A large artist can take a long time: without the deprecated batch endpoints each release and each
+track is a separate request. `--dry-run` tells you the release count before you commit to it.
 
-## Adding a Command Group
+## Your own library
 
-1. Create `src/cli_app/cli/commands/my_command.py`:
+Each source is its own command and its own task; they are never mixed.
 
-```python
-import structlog
-from typer import Context, Typer
-
-from cli_app.utils.console import get_console
-from cli_app.utils.output import OutputFormat, render_output
-
-app = Typer()
-console = get_console()
-log = structlog.get_logger()
-
-
-@app.command()
-def my_action(ctx: Context, name: str) -> None:
-    """Do something."""
-    log.debug("my_action called", name=name)
-    fmt = ctx.obj.get("output_format", OutputFormat.text) if ctx.obj else OutputFormat.text
-    render_output(
-        {"name": name},
-        fmt,
-        text_render=lambda: console.print(f"Hello, [bold]{name}[/bold]!"),
-    )
+```bash
+uv run spotify-scraper library followed        # artists you follow
+uv run spotify-scraper library saved-tracks    # Liked Songs, with albums and artists
+uv run spotify-scraper library saved-albums
+uv run spotify-scraper library playlists --owned-only
+uv run spotify-scraper library playlist https://open.spotify.com/playlist/<id>
 ```
 
-2. Export it from `src/cli_app/cli/commands/__init__.py`:
+These are cheap — the library endpoints return complete objects, so a few thousand liked songs is
+a handful of requests, and a saved album brings its tracks with it.
 
-```python
-from .my_command import app as my_command_app
+Playlists are the exception, because their contents are paged. A playlist whose `snapshot_id` is
+unchanged since its items were stored is skipped entirely, so the second run of an unchanged
+library costs two requests instead of hundreds:
+
+```bash
+uv run spotify-scraper library playlists
+uv run spotify-scraper library playlists --force          # re-read them anyway
+uv run spotify-scraper library playlists --max-playlists 20
 ```
 
-3. Register it in `src/cli_app/cli/app.py`:
+## Stopping, resuming and budgets
 
-```python
-from cli_app.cli.commands import my_command_app
-app.add_typer(my_command_app, name="my-command")
+A sweep too big for one sitting does not have to finish. Ctrl-C, an exhausted quota, or a spent
+`--max-playlists` / `--max-artists` / `--max-requests` all end the run **between** items: the
+task is closed as `partial` with its counters, never left saying `running`, and every item it
+reached is committed.
+
+**Resuming is re-running the same command.** There is no cursor and no run to point at: what is
+already stored is skipped, so each run takes the next slice.
+
+```bash
+uv run spotify-scraper library status         # what is stored, what is owed
+uv run spotify-scraper library playlists      # picks up where the last run stopped
 ```
 
-### Stdin support
+## Going deep on the artists
 
-Use `read_stdin_if_piped()` to accept piped input as a fallback when an argument is omitted:
+Walking each artist's full catalog is `library deepen`, and it is its own command because it is
+the slow half — tens of thousands of requests for a large library, against a rate limit measured
+in a rolling 30-second window. Splitting it from the sweep means a day's slice never pays for the
+sweep again.
 
-```python
-from cli_app.utils.stdin import read_stdin_if_piped
-
-@app.command()
-def process(ctx: Context, text: str | None = None) -> None:
-    resolved = text if text is not None else read_stdin_if_piped()
-    if not resolved:
-        raise typer.Exit(1)
-    ...
+```bash
+uv run spotify-scraper library deepen --dry-run                     # how many, roughly how costly
+uv run spotify-scraper library deepen --from saved-albums --max-requests 2000
+uv run spotify-scraper library deepen --from saved-albums           # tomorrow: the next slice
 ```
 
-## Configuration
+- `--from followed|saved-tracks|saved-albums|playlists|artists|all` — where the artists were seen.
+  Repeatable. The selection is a query over provenance, so it works days after the sweep.
+- `--artists primary|all` — `primary` is the act a release is credited to; `all` adds features and
+  album collaborators. An artist a task enumerated in its own right, such as one you follow,
+  counts either way.
+- `--stale-after DAYS` (default 30) — artists fetched more recently are skipped, which is what
+  makes repeated runs add up. `0` refreshes everyone.
 
-Behaviour can be overridden via environment variables or a `.env` file:
+Each artist becomes an `artist_catalog` child task of the deepen task.
 
-| Prefix | Controls |
-|--------|----------|
-| `CLI_APP_CONSOLE_*` | Rich console (theme, colors, width) |
-| `CLI_APP_LOG_*` | Log level, file path, rotation, JSON format |
+## Inspecting the result
 
-```env
-CLI_APP_LOG_LEVEL=DEBUG
-CLI_APP_LOG_USE_JSON_FORMATTER=true   # JSON logs for Datadog/Loki/etc.
-CLI_APP_CONSOLE_WIDTH=120
+```bash
+uv run spotify-scraper show stats                # row counts and recent tasks
+uv run spotify-scraper show task <task-id>       # what one task produced
+uv run spotify-scraper show artist "Radiohead"   # releases, plus the tasks that found the artist
+uv run spotify-scraper --output-format json show artist "Radiohead" | jq '.releases | length'
+```
+
+Straight SQL works too:
+
+```bash
+docker compose exec postgres psql -U spotify -d spotify -c \
+  "select name, release_date, total_tracks from albums order by release_date desc limit 10;"
+```
+
+## Backfilling
+
+Everything the API returned is kept verbatim in `raw_payloads`, so when a mapper improves you can
+apply it to what you already have instead of scraping again:
+
+```bash
+uv run spotify-scraper backfill --dry-run
+uv run spotify-scraper backfill
+```
+
+It makes no API calls, so it also works when Spotify's daily quota is spent.
+
+## Idempotence and provenance
+
+Scrapes are idempotent — re-running the same command updates rows in place instead of duplicating
+them, and an interrupted run keeps the releases it already committed. `show stats` lists recent
+tasks with their status (`succeeded`, `partial`, `failed`) and counters.
+
+Each run is a new task, and every entity it writes is linked to it. Those links accumulate, so an
+artist picked up by several tasks remembers all of them:
+
+```bash
+uv run spotify-scraper --output-format json show artist "Radiohead" | jq '.tasks | length'
+```
+
+## Schema management
+
+```bash
+uv run spotify-scraper db current
+uv run spotify-scraper db upgrade
+uv run spotify-scraper db downgrade -- -1     # `--` is needed for relative revisions
+uv run spotify-scraper db reset --yes         # drops every table, then re-applies
+```
+
+New migrations are generated with Alembic directly:
+
+```bash
+uv run task makemigration "describe the change"
+```
+
+## Shell completion
+
+```bash
+uv run spotify-scraper completion install
+uv run spotify-scraper completion show
 ```

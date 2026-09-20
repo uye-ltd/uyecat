@@ -1,0 +1,80 @@
+{
+  "href": "https://api.spotify.com/v1/me/playlists?offset=0&limit=50",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 2,
+  "items": [
+    {
+      "collaborative": false,
+      "description": "Everything on repeat",
+      "external_urls": {
+        "spotify": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+      },
+      "href": "https://api.spotify.com/v1/playlists/37i9dQZF1DXcBWIGoYBM5M",
+      "id": "37i9dQZF1DXcBWIGoYBM5M",
+      "images": [
+        {
+          "url": "https://i.scdn.co/image/pl",
+          "height": 640,
+          "width": 640
+        }
+      ],
+      "name": "On Repeat",
+      "owner": {
+        "display_name": "Igor",
+        "external_urls": {
+          "spotify": "https://open.spotify.com/user/igor"
+        },
+        "href": "https://api.spotify.com/v1/users/igor",
+        "id": "igor",
+        "type": "user",
+        "uri": "spotify:user:igor"
+      },
+      "public": false,
+      "snapshot_id": "abc123snapshot",
+      "tracks": {
+        "href": "https://api.spotify.com/v1/playlists/37i9dQZF1DXcBWIGoYBM5M/tracks",
+        "total": 2
+      },
+      "type": "playlist",
+      "uri": "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M"
+    },
+    {
+      "collaborative": false,
+      "description": "Everything on repeat",
+      "external_urls": {
+        "spotify": "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
+      },
+      "href": "https://api.spotify.com/v1/playlists/37i9dQZF1DXcBWIGoYBM5M",
+      "id": "0000000000000000000077",
+      "images": [
+        {
+          "url": "https://i.scdn.co/image/pl",
+          "height": 640,
+          "width": 640
+        }
+      ],
+      "name": "Someone else's mix",
+      "owner": {
+        "display_name": "Stranger",
+        "external_urls": {
+          "spotify": "https://open.spotify.com/user/igor"
+        },
+        "href": "https://api.spotify.com/v1/users/igor",
+        "id": "stranger",
+        "type": "user",
+        "uri": "spotify:user:igor"
+      },
+      "public": false,
+      "snapshot_id": "abc123snapshot",
+      "tracks": {
+        "href": "https://api.spotify.com/v1/playlists/37i9dQZF1DXcBWIGoYBM5M/tracks",
+        "total": 2
+      },
+      "type": "playlist",
+      "uri": "spotify:playlist:0000000000000000000077"
+    }
+  ]
+}

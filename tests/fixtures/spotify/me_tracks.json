@@ -1,0 +1,164 @@
+{
+  "href": "https://api.spotify.com/v1/me/tracks?offset=0&limit=50",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 2,
+  "items": [
+    {
+      "added_at": "2026-03-01T10:00:00Z",
+      "track": {
+        "artists": [
+          {
+            "external_urls": {
+              "spotify": "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb"
+            },
+            "href": "https://api.spotify.com/v1/artists/4Z8W4fKeB5YxbusRsdQVPb",
+            "id": "4Z8W4fKeB5YxbusRsdQVPb",
+            "name": "Radiohead",
+            "type": "artist",
+            "uri": "spotify:artist:4Z8W4fKeB5YxbusRsdQVPb"
+          }
+        ],
+        "disc_number": 1,
+        "duration_ms": 287373,
+        "explicit": false,
+        "external_urls": {
+          "spotify": "https://open.spotify.com/track/0000000000000000000101"
+        },
+        "href": "https://api.spotify.com/v1/tracks/0000000000000000000101",
+        "id": "0000000000000000000101",
+        "is_local": false,
+        "is_playable": true,
+        "name": "Airbag",
+        "preview_url": null,
+        "track_number": 1,
+        "type": "track",
+        "uri": "spotify:track:0000000000000000000101",
+        "album": {
+          "album_type": "album",
+          "total_tracks": 2,
+          "external_urls": {
+            "spotify": "https://open.spotify.com/album/6dVIqQ8qmQ5GBnJ9shOYGE"
+          },
+          "href": "https://api.spotify.com/v1/albums/6dVIqQ8qmQ5GBnJ9shOYGE",
+          "id": "6dVIqQ8qmQ5GBnJ9shOYGE",
+          "images": [
+            {
+              "url": "https://i.scdn.co/image/ok",
+              "height": 640,
+              "width": 640
+            }
+          ],
+          "name": "OK Computer",
+          "release_date": "1997-05-28",
+          "release_date_precision": "day",
+          "restrictions": {
+            "reason": "market"
+          },
+          "type": "album",
+          "uri": "spotify:album:6dVIqQ8qmQ5GBnJ9shOYGE",
+          "artists": [
+            {
+              "external_urls": {
+                "spotify": "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb"
+              },
+              "href": "https://api.spotify.com/v1/artists/4Z8W4fKeB5YxbusRsdQVPb",
+              "id": "4Z8W4fKeB5YxbusRsdQVPb",
+              "name": "Radiohead",
+              "type": "artist",
+              "uri": "spotify:artist:4Z8W4fKeB5YxbusRsdQVPb"
+            }
+          ]
+        },
+        "external_ids": {
+          "isrc": "GBAYE9700001"
+        },
+        "popularity": 71
+      }
+    },
+    {
+      "added_at": "2026-02-01T10:00:00Z",
+      "track": {
+        "artists": [
+          {
+            "external_urls": {
+              "spotify": "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb"
+            },
+            "href": "https://api.spotify.com/v1/artists/4Z8W4fKeB5YxbusRsdQVPb",
+            "id": "4Z8W4fKeB5YxbusRsdQVPb",
+            "name": "Radiohead",
+            "type": "artist",
+            "uri": "spotify:artist:4Z8W4fKeB5YxbusRsdQVPb"
+          },
+          {
+            "external_urls": {
+              "spotify": "https://open.spotify.com/artist/0000000000000000000003"
+            },
+            "href": "https://api.spotify.com/v1/artists/0000000000000000000003",
+            "id": "0000000000000000000003",
+            "name": "Guest Player",
+            "type": "artist",
+            "uri": "spotify:artist:0000000000000000000003"
+          }
+        ],
+        "disc_number": 1,
+        "duration_ms": 383600,
+        "explicit": false,
+        "external_urls": {
+          "spotify": "https://open.spotify.com/track/0000000000000000000102"
+        },
+        "href": "https://api.spotify.com/v1/tracks/0000000000000000000102",
+        "id": "0000000000000000000102",
+        "is_local": false,
+        "is_playable": true,
+        "name": "Paranoid Android",
+        "preview_url": null,
+        "track_number": 2,
+        "type": "track",
+        "uri": "spotify:track:0000000000000000000102",
+        "album": {
+          "album_type": "album",
+          "total_tracks": 2,
+          "external_urls": {
+            "spotify": "https://open.spotify.com/album/6dVIqQ8qmQ5GBnJ9shOYGE"
+          },
+          "href": "https://api.spotify.com/v1/albums/6dVIqQ8qmQ5GBnJ9shOYGE",
+          "id": "6dVIqQ8qmQ5GBnJ9shOYGE",
+          "images": [
+            {
+              "url": "https://i.scdn.co/image/ok",
+              "height": 640,
+              "width": 640
+            }
+          ],
+          "name": "OK Computer",
+          "release_date": "1997-05-28",
+          "release_date_precision": "day",
+          "restrictions": {
+            "reason": "market"
+          },
+          "type": "album",
+          "uri": "spotify:album:6dVIqQ8qmQ5GBnJ9shOYGE",
+          "artists": [
+            {
+              "external_urls": {
+                "spotify": "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb"
+              },
+              "href": "https://api.spotify.com/v1/artists/4Z8W4fKeB5YxbusRsdQVPb",
+              "id": "4Z8W4fKeB5YxbusRsdQVPb",
+              "name": "Radiohead",
+              "type": "artist",
+              "uri": "spotify:artist:4Z8W4fKeB5YxbusRsdQVPb"
+            }
+          ]
+        },
+        "external_ids": {
+          "isrc": "GBAYE9700002"
+        },
+        "popularity": 72
+      }
+    }
+  ]
+}

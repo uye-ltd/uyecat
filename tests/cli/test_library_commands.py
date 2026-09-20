@@ -1,0 +1,397 @@
+"""The `library` and `auth` commands, against the in-memory doubles."""
+
+import json
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from typer.testing import CliRunner
+
+from spotify_scraper.cli.app import app
+from spotify_scraper.domain.models import Playlist, TaskStatus
+from spotify_scraper.infrastructure.spotify.user_auth import UserToken
+from tests.application.fakes import FakeCatalogRepository, FakeLibraryGateway, FakeTokenStore
+from tests.db.factories import (
+    ALBUM_ID,
+    ARTIST_ID,
+    PLAYLIST_ID,
+    make_album,
+    make_artist,
+    make_playlist_track,
+    make_track,
+    sid,
+)
+
+pytestmark = pytest.mark.usefixtures("context")
+ADDED = datetime(2026, 3, 1, tzinfo=UTC)
+
+
+def make_playlist(playlist_id: str = PLAYLIST_ID) -> Playlist:
+    return Playlist(source_id=sid(playlist_id), name="On Repeat", snapshot_id="snap-1")
+
+
+def authorize(store: FakeTokenStore, *scopes: str) -> None:
+    store.tokens["client"] = UserToken(
+        client_id="client",
+        access_token="access",
+        refresh_token="refresh",
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        scopes=tuple(scopes),
+        obtained_at=datetime.now(UTC),
+    )
+
+
+# --- scope enforcement -----------------------------------------------------
+
+
+def test_a_library_command_without_a_login_exits_non_zero(runner: CliRunner) -> None:
+    result = runner.invoke(app, ["library", "followed"])
+
+    assert result.exit_code == 1
+    assert "auth login" in result.output
+
+
+def test_a_missing_scope_names_the_command_that_grants_it(
+    runner: CliRunner, token_store: FakeTokenStore
+) -> None:
+    authorize(token_store, "user-library-read")
+
+    result = runner.invoke(app, ["library", "followed"])
+
+    assert result.exit_code == 1
+    assert "user-follow-read" in result.output
+
+
+def test_playlists_need_both_playlist_scopes(
+    runner: CliRunner, token_store: FakeTokenStore
+) -> None:
+    authorize(token_store, "playlist-read-private")
+
+    result = runner.invoke(app, ["library", "playlists"])
+
+    assert result.exit_code == 1
+    assert "playlist-read-collaborative" in result.output
+
+
+def test_owned_only_also_needs_the_profile_scope(
+    runner: CliRunner, token_store: FakeTokenStore
+) -> None:
+    authorize(token_store, "playlist-read-private", "playlist-read-collaborative")
+
+    result = runner.invoke(app, ["library", "playlists", "--owned-only"])
+
+    assert result.exit_code == 1
+    assert "user-read-private" in result.output
+
+
+# --- the sources -----------------------------------------------------------
+
+
+def test_followed_writes_the_artists(
+    runner: CliRunner,
+    token_store: FakeTokenStore,
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+) -> None:
+    authorize(token_store, "user-follow-read")
+    library.followed = [make_artist()]
+
+    result = runner.invoke(app, ["--output-format", "json", "library", "followed"])
+
+    assert result.exit_code == 0
+    payload = json.loads(result.output)
+    assert payload["source"] == "followed_artists"
+    assert payload["status"] == "succeeded"
+    assert payload["counters"]["artists"] == 1
+    assert ARTIST_ID in repository.artists
+
+
+def test_saved_tracks_writes_the_tracks(
+    runner: CliRunner,
+    token_store: FakeTokenStore,
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+) -> None:
+    authorize(token_store, "user-library-read")
+    library.saved_tracks = [(make_track(), ADDED)]
+
+    result = runner.invoke(app, ["--output-format", "json", "library", "saved-tracks"])
+
+    assert json.loads(result.output)["counters"]["tracks"] == 1
+    assert repository.tracks
+
+
+def test_saved_albums_writes_the_albums(
+    runner: CliRunner,
+    token_store: FakeTokenStore,
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+) -> None:
+    authorize(token_store, "user-library-read")
+    library.saved_albums = [(make_album(), ADDED)]
+
+    result = runner.invoke(app, ["--output-format", "json", "library", "saved-albums"])
+
+    assert json.loads(result.output)["counters"]["albums"] == 1
+    assert ALBUM_ID in repository.albums
+
+
+def test_playlists_writes_the_playlists(
+    runner: CliRunner,
+    token_store: FakeTokenStore,
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+) -> None:
+    authorize(token_store, "playlist-read-private", "playlist-read-collaborative")
+    library.playlists = [make_playlist()]
+    library.playlist_items = {PLAYLIST_ID: [make_playlist_track(make_track(), position=1)]}
+
+    result = runner.invoke(app, ["--output-format", "json", "library", "playlists"])
+
+    assert json.loads(result.output)["counters"]["playlists"] == 1
+    assert PLAYLIST_ID in repository.playlists
+
+
+def test_one_playlist_accepts_a_url(
+    runner: CliRunner, token_store: FakeTokenStore, library: FakeLibraryGateway
+) -> None:
+    authorize(token_store, "playlist-read-private")
+    library.playlists = [make_playlist()]
+    library.playlist_items = {PLAYLIST_ID: []}
+
+    result = runner.invoke(
+        app,
+        [
+            "--output-format",
+            "json",
+            "library",
+            "playlist",
+            f"https://open.spotify.com/playlist/{PLAYLIST_ID}",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert library.fetched_playlists == [PLAYLIST_ID]
+
+
+def test_a_malformed_playlist_reference_is_rejected(
+    runner: CliRunner, token_store: FakeTokenStore
+) -> None:
+    authorize(token_store, "playlist-read-private")
+
+    result = runner.invoke(app, ["library", "playlist", "not-a-playlist"])
+
+    assert result.exit_code != 0
+
+
+def test_followed_renders_a_table(
+    runner: CliRunner, token_store: FakeTokenStore, library: FakeLibraryGateway
+) -> None:
+    authorize(token_store, "user-follow-read")
+    library.followed = [make_artist()]
+
+    result = runner.invoke(app, ["library", "followed"])
+
+    assert result.exit_code == 0
+    assert "followed_artists" in result.output
+
+
+def test_an_invalid_deepen_scope_is_rejected(
+    runner: CliRunner, token_store: FakeTokenStore
+) -> None:
+    authorize(token_store, "user-follow-read")
+
+    result = runner.invoke(app, ["library", "deepen", "--artists", "sideways"])
+
+    assert result.exit_code != 0
+
+
+# --- auth ------------------------------------------------------------------
+
+
+def test_auth_status_without_a_login(runner: CliRunner) -> None:
+    result = runner.invoke(app, ["--output-format", "json", "auth", "status"])
+
+    assert result.exit_code == 0
+    assert json.loads(result.output)["logged_in"] is False
+
+
+def test_auth_status_reports_the_scopes(runner: CliRunner, token_store: FakeTokenStore) -> None:
+    authorize(token_store, "user-library-read")
+
+    result = runner.invoke(app, ["--output-format", "json", "auth", "status"])
+
+    payload = json.loads(result.output)
+    assert payload["logged_in"] is True
+    assert payload["scopes"] == ["user-library-read"]
+
+
+def test_auth_status_renders_a_table(runner: CliRunner, token_store: FakeTokenStore) -> None:
+    authorize(token_store, "user-library-read")
+
+    result = runner.invoke(app, ["auth", "status"])
+
+    assert result.exit_code == 0
+    assert "Authorized" in result.output
+
+
+def test_auth_logout_forgets_the_login(runner: CliRunner, token_store: FakeTokenStore) -> None:
+    authorize(token_store, "user-library-read")
+
+    result = runner.invoke(app, ["auth", "logout"])
+
+    assert result.exit_code == 0
+    assert token_store.tokens == {}
+
+
+def test_auth_login_needs_at_least_one_scope(runner: CliRunner) -> None:
+    result = runner.invoke(app, ["auth", "login"])
+
+    assert result.exit_code == 1
+    assert "no scopes requested" in result.output
+
+
+def test_a_missing_login_writes_no_task(
+    runner: CliRunner, repository: FakeCatalogRepository
+) -> None:
+    """Missing consent is not a scrape failure, so it must not leave a failed task behind."""
+    result = runner.invoke(app, ["library", "followed"])
+
+    assert result.exit_code == 1
+    assert repository.tasks == []
+
+
+def test_a_failed_scan_exits_non_zero(
+    runner: CliRunner, token_store: FakeTokenStore, repository: FakeCatalogRepository
+) -> None:
+    authorize(token_store, "playlist-read-private")
+
+    # A playlist id the gateway does not know about.
+    result = runner.invoke(app, ["library", "playlist", "0" * 22])
+
+    assert result.exit_code == 1
+    # Unlike a missing login, an upstream failure is recorded as a failed task.
+    assert repository.tasks[0].status is TaskStatus.failed
+
+
+def test_deepen_shows_up_as_a_task_tree(
+    runner: CliRunner, token_store: FakeTokenStore, library: FakeLibraryGateway
+) -> None:
+    authorize(token_store, "user-follow-read")
+    library.followed = [make_artist()]
+
+    runner.invoke(app, ["library", "followed"])
+    runner.invoke(app, ["library", "deepen", "--from", "followed"])
+    result = runner.invoke(app, ["--output-format", "json", "show", "tasks"])
+
+    roots = json.loads(result.output)
+    parent = next(t for t in roots if t["kind"] == "deepen")
+    assert len(parent["children"]) == 1
+    assert parent["children"][0]["kind"] == "artist_catalog"
+    assert parent["children"][0]["parent_id"] == parent["id"]
+
+
+# --- incremental sweeps -----------------------------------------------------
+
+
+def test_a_budget_stops_the_sweep_without_failing_it(
+    runner: CliRunner,
+    token_store: FakeTokenStore,
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+) -> None:
+    """A deliberate stop is not an error: the work is committed and the run is repeatable."""
+    authorize(token_store, "playlist-read-private", "playlist-read-collaborative")
+    library.playlists = [make_playlist(), make_playlist("second")]
+
+    result = runner.invoke(app, ["library", "playlists", "--max-playlists", "1"])
+
+    assert result.exit_code == 0
+    assert "budget" in result.output
+    assert repository.tasks[0].status is TaskStatus.partial
+
+
+def test_force_reaches_the_use_case(
+    runner: CliRunner,
+    token_store: FakeTokenStore,
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+) -> None:
+    authorize(token_store, "playlist-read-private", "playlist-read-collaborative")
+    repository.item_snapshots[PLAYLIST_ID] = "snap-1"
+    library.playlists = [make_playlist()]
+
+    runner.invoke(app, ["library", "playlists", "--force"])
+
+    assert library.items_requested == [PLAYLIST_ID]
+
+
+def test_an_unchanged_playlist_is_reported_as_skipped(
+    runner: CliRunner,
+    token_store: FakeTokenStore,
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+) -> None:
+    authorize(token_store, "playlist-read-private", "playlist-read-collaborative")
+    repository.item_snapshots[PLAYLIST_ID] = "snap-1"
+    library.playlists = [make_playlist()]
+
+    result = runner.invoke(app, ["--output-format", "json", "library", "playlists"])
+
+    assert json.loads(result.output)["counters"]["playlists_skipped"] == 1
+    assert library.items_requested == []
+
+
+# --- deepen and status ------------------------------------------------------
+
+
+def test_a_deepen_dry_run_only_counts(
+    runner: CliRunner, token_store: FakeTokenStore, library: FakeLibraryGateway
+) -> None:
+    authorize(token_store, "user-follow-read")
+    library.followed = [make_artist()]
+    runner.invoke(app, ["library", "followed"])
+
+    result = runner.invoke(
+        app, ["--output-format", "json", "library", "deepen", "--from", "followed", "--dry-run"]
+    )
+
+    report = json.loads(result.output)
+    assert report["dry_run"] is True
+    assert report["candidates"] == 1
+    assert report["child_task_ids"] == []
+
+
+def test_deepen_narrows_to_the_named_source(
+    runner: CliRunner, token_store: FakeTokenStore, library: FakeLibraryGateway
+) -> None:
+    authorize(token_store, "user-follow-read")
+    library.followed = [make_artist()]
+    runner.invoke(app, ["library", "followed"])
+
+    result = runner.invoke(
+        app,
+        ["--output-format", "json", "library", "deepen", "--from", "saved-albums", "--dry-run"],
+    )
+
+    assert json.loads(result.output)["candidates"] == 0
+
+
+def test_status_reports_what_is_stored(
+    runner: CliRunner, token_store: FakeTokenStore, library: FakeLibraryGateway
+) -> None:
+    authorize(token_store, "playlist-read-private", "playlist-read-collaborative")
+    library.playlists = [make_playlist()]
+    runner.invoke(app, ["library", "playlists"])
+
+    result = runner.invoke(app, ["--output-format", "json", "library", "status"])
+
+    view = json.loads(result.output)
+    assert view["playlists"] == 1
+    assert view["playlists_fresh"] == 1
+
+
+def test_status_renders_a_table(runner: CliRunner) -> None:
+    result = runner.invoke(app, ["library", "status"])
+
+    assert result.exit_code == 0
+    assert "deepen owed" in result.output

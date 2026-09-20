@@ -1,0 +1,19 @@
+from .auth import app as auth_app
+from .backfill import app as backfill_app
+from .completion import app as completion_app
+from .db import app as db_app
+from .library import app as library_app
+from .scrape import app as scrape_app
+from .search import app as search_app
+from .show import app as show_app
+
+__all__ = [
+    "auth_app",
+    "backfill_app",
+    "completion_app",
+    "db_app",
+    "library_app",
+    "scrape_app",
+    "search_app",
+    "show_app",
+]

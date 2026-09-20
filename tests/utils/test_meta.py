@@ -1,10 +1,10 @@
 import re
 
-from cli_app.utils.meta import Meta, MetaDict, get_project_meta
+from spotify_scraper.utils.meta import Meta, MetaDict, get_project_meta
 
 
 def test_fallback_meta() -> None:
-    meta = Meta._get_fallback_meta("MyPkg")  # noqa: SLF001
+    meta = Meta._get_fallback_meta("MyPkg")
     assert meta["name"] == "MyPkg (not installed)"
     assert meta["version"] == "0.0.0-dev"
     assert meta["dependencies"] == []
@@ -12,7 +12,7 @@ def test_fallback_meta() -> None:
 
 def test_load_from_installed_package_name_and_version() -> None:
     m = Meta.load_from_installed_package()
-    assert m["name"] == "cli-app"
+    assert m["name"] == "spotify-scraper"
     assert re.match(r"\d+\.\d+\.\d+", str(m["version"]))
 
 
@@ -36,18 +36,18 @@ def test_meta_str_contains_data() -> None:
 
 
 def test_get_installed_dependencies_empty_input() -> None:
-    deps = Meta._get_installed_dependencies([])  # noqa: SLF001
+    deps = Meta._get_installed_dependencies([])
     assert deps == []
 
 
 def test_get_installed_dependencies_known_package() -> None:
     # typer is a declared dependency of this project and must be installed.
-    deps = Meta._get_installed_dependencies(["typer>=0.16.0"])  # noqa: SLF001
+    deps = Meta._get_installed_dependencies(["typer>=0.16.0"])
     assert "typer" in {d["name"].lower() for d in deps}
 
 
 def test_get_installed_dependencies_returns_sorted() -> None:
-    deps = Meta._get_installed_dependencies(["typer>=0.16.0", "pydantic-settings>=2.0"])  # noqa: SLF001
+    deps = Meta._get_installed_dependencies(["typer>=0.16.0", "pydantic-settings>=2.0"])
     names = [d["name"] for d in deps]
     assert names == sorted(names)
 

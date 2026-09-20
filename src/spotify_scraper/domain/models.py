@@ -1,0 +1,358 @@
+"""Domain entities. Plain, immutable, and free of any I/O or framework types."""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from enum import StrEnum
+from typing import Any
+from uuid import UUID
+
+
+class AlbumGroup(StrEnum):
+    """Relationship between an artist and a release, from ``/artists/{id}/albums``."""
+
+    album = "album"
+    single = "single"
+    compilation = "compilation"
+    appears_on = "appears_on"
+
+
+class AlbumType(StrEnum):
+    album = "album"
+    single = "single"
+    compilation = "compilation"
+
+
+class ReleaseDatePrecision(StrEnum):
+    year = "year"
+    month = "month"
+    day = "day"
+
+
+class RestrictionReason(StrEnum):
+    market = "market"
+    product = "product"
+    explicit = "explicit"
+    unknown = "unknown"
+
+
+class EntityType(StrEnum):
+    artist = "artist"
+    album = "album"
+    track = "track"
+    playlist = "playlist"
+
+
+class DataSource(StrEnum):
+    """Where an entity's identity came from. Adding one is a member plus an ALTER TYPE.
+
+    Only ``spotify`` is scraped today; the others exist so the schema and its constraints
+    are exercised as the multi-source model they are meant to be.
+    """
+
+    spotify = "spotify"
+    musicbrainz = "musicbrainz"
+    discogs = "discogs"
+
+
+class TaskStatus(StrEnum):
+    running = "running"
+    succeeded = "succeeded"
+    partial = "partial"
+    failed = "failed"
+
+
+class TaskKind(StrEnum):
+    """What a task was asked to collect. Adding a kind is one member plus one ALTER TYPE."""
+
+    artist_catalog = "artist_catalog"
+    followed_artists = "followed_artists"
+    saved_tracks = "saved_tracks"
+    saved_albums = "saved_albums"
+    my_playlists = "my_playlists"
+    playlist = "playlist"
+    deepen = "deepen"
+
+
+class DeepScope(StrEnum):
+    """Which credited artists of a collection deserve a full catalog scrape.
+
+    ``primary`` is the first credit on an album or track — the act it is released under.
+    ``all`` adds every other credit, so features and album collaborators come too.
+    """
+
+    primary = "primary"
+    all = "all"
+
+
+class TaskEntityRole(StrEnum):
+    """Why a task is linked to an entity.
+
+    ``target`` is what the task was pointed at, ``member`` an item of the collection it
+    enumerated (a liked track, a followed artist), and ``discovered`` anything pulled in
+    transitively — credits, an album walked from an artist, a track inside a playlist.
+    """
+
+    target = "target"
+    member = "member"
+    discovered = "discovered"
+
+
+@dataclass(frozen=True, slots=True)
+class Image:
+    url: str
+    width: int | None = None
+    height: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Copyright:
+    text: str
+    type: str
+
+
+@dataclass(frozen=True, slots=True)
+class ExternalIds:
+    isrc: str | None = None
+    ean: str | None = None
+    upc: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SourceId:
+    """An entity's identity at one provider, plus that provider's links to it.
+
+    Always known: it is what the API answers with. Entities are written by ``SourceId`` and
+    never by their internal ``id``, which the store assigns.
+    """
+
+    value: str
+    source: DataSource = DataSource.spotify
+    uri: str | None = None
+    href: str | None = None
+    external_url: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ArtistCredit:
+    """A credited artist as embedded in album and track payloads."""
+
+    source_id: SourceId
+    name: str
+    id: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Artist:
+    """``id`` is the internal key: ``None`` until stored, always set on reads."""
+
+    source_id: SourceId
+    name: str
+    id: int | None = None
+    # True while only the identity and name are known, with no full fetch behind them.
+    is_stub: bool = False
+    popularity: int | None = None
+    followers_total: int | None = None
+    genres: tuple[str, ...] = ()
+    images: tuple[Image, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class Album:
+    """``id`` is the internal key: ``None`` until stored, always set on reads."""
+
+    source_id: SourceId
+    name: str
+    album_type: AlbumType
+    total_tracks: int
+    id: int | None = None
+    release_date_raw: str | None = None
+    release_date: date | None = None
+    release_date_precision: ReleaseDatePrecision | None = None
+    label: str | None = None
+    popularity: int | None = None
+    restriction_reason: RestrictionReason | None = None
+    external_ids: ExternalIds = field(default_factory=ExternalIds)
+    images: tuple[Image, ...] = ()
+    artists: tuple[ArtistCredit, ...] = ()
+    copyrights: tuple[Copyright, ...] = ()
+    available_markets: tuple[str, ...] = ()
+    # The tracks a full album payload carries inline, capped at one page by the provider.
+    # Empty on a simplified album, which lists no tracks at all.
+    tracks: tuple["Track", ...] = ()
+    # What the provider says the inline page is a part of, so a caller knows to page on.
+    tracks_total: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Track:
+    """``id`` is the internal key: ``None`` until stored, always set on reads."""
+
+    source_id: SourceId
+    album_source_id: SourceId
+    name: str
+    id: int | None = None
+    album_id: int | None = None
+    disc_number: int = 1
+    track_number: int = 1
+    duration_ms: int = 0
+    explicit: bool = False
+    is_local: bool = False
+    is_playable: bool | None = None
+    restriction_reason: RestrictionReason | None = None
+    popularity: int | None = None
+    preview_url: str | None = None
+    external_ids: ExternalIds = field(default_factory=ExternalIds)
+    artists: tuple[ArtistCredit, ...] = ()
+    available_markets: tuple[str, ...] = ()
+    # Relinking can point outside the scraped set, so this stays a provider id.
+    linked_from_id: str | None = None
+    # The album as the provider described it inline. Absent on the simplified tracks that
+    # /albums/{id}/tracks returns, where only the identifier is known.
+    album: "Album | None" = None
+
+
+@dataclass(frozen=True, slots=True)
+class PlaylistTrack:
+    """A track at a position in a playlist, with how it got there."""
+
+    track: "Track"
+    position: int
+    raw: "RawPayload"
+    added_at: datetime | None = None
+    added_by_id: str | None = None
+    is_local: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Playlist:
+    """``id`` is the internal key: ``None`` until stored, always set on reads."""
+
+    source_id: SourceId
+    name: str
+    id: int | None = None
+    description: str | None = None
+    owner_id: str | None = None
+    owner_name: str | None = None
+    public: bool | None = None
+    collaborative: bool = False
+    snapshot_id: str | None = None
+    total_tracks: int = 0
+    images: tuple[Image, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ArtistAlbumLink:
+    """Edge from ``/artists/{id}/albums``, carrying the ``album_group`` qualifier."""
+
+    artist_source_id: SourceId
+    album_source_id: SourceId
+    album_group: AlbumGroup
+
+
+@dataclass(frozen=True, slots=True)
+class RawPayload:
+    entity_type: EntityType
+    entity_source_id: SourceId
+    endpoint: str
+    payload: dict[str, Any]
+    fetched_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Fetched[T]:
+    """A domain object paired with the raw API response it was parsed from."""
+
+    value: T
+    raw: RawPayload
+
+
+@dataclass(frozen=True, slots=True)
+class SavedItem[T]:
+    """A library entry: the entity plus when it entered the collection."""
+
+    value: T
+    raw: RawPayload
+    added_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ReleaseSummary:
+    """Read model: one row per stored release of an artist. Internal ids are always set."""
+
+    album_id: int
+    album_source_id: str
+    name: str
+    album_type: AlbumType
+    album_group: AlbumGroup
+    release_date: date | None
+    total_tracks: int
+    tracks_stored: int
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryStatus:
+    """Read model: how much of the library is stored, and how much a sweep still owes."""
+
+    playlists: int
+    playlists_fresh: int
+    playlist_tracks: int
+    artists: int
+    artists_fetched: int
+    albums: int
+    tracks: int
+    deepen_remaining: int
+
+    @property
+    def playlists_stale(self) -> int:
+        return self.playlists - self.playlists_fresh
+
+    @property
+    def artists_never_fetched(self) -> int:
+        return self.artists - self.artists_fetched
+
+
+@dataclass(slots=True)
+class ScrapeTask:
+    """One unit of scraping work. ``target`` and ``params`` are interpreted per ``kind``."""
+
+    id: UUID
+    kind: TaskKind
+    status: TaskStatus
+    started_at: datetime
+    target: str | None = None
+    params: dict[str, Any] = field(default_factory=dict)
+    parent_id: UUID | None = None
+    finished_at: datetime | None = None
+    counters: dict[str, int] = field(default_factory=dict)
+    error: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EntityLink:
+    """One entity a task saw, with why it saw it and when it entered the collection."""
+
+    source_id: SourceId
+    role: TaskEntityRole = TaskEntityRole.discovered
+    added_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskEntityLink:
+    """Provenance edge: this task saw this entity. Links accumulate across tasks."""
+
+    task_id: UUID
+    entity_type: EntityType
+    entity_id: int
+    role: TaskEntityRole
+    first_seen_at: datetime
+    last_seen_at: datetime
+    added_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskSummary:
+    """Read model: a task, what it is linked to, and the subtasks it spawned."""
+
+    task: ScrapeTask
+    entity_counts: dict[str, int]
+    children: list[ScrapeTask] = field(default_factory=list)

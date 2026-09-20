@@ -1,0 +1,58 @@
+{
+  "href": "https://api.spotify.com/v1/artists/4Z8W4fKeB5YxbusRsdQVPb/albums?offset=0&limit=50",
+  "limit": 50,
+  "next": null,
+  "offset": 0,
+  "previous": null,
+  "total": 2,
+  "items": [
+    {
+      "album_group": "album",
+      "album_type": "album",
+      "artists": [
+        {
+          "external_urls": {"spotify": "https://open.spotify.com/artist/4Z8W4fKeB5YxbusRsdQVPb"},
+          "href": "https://api.spotify.com/v1/artists/4Z8W4fKeB5YxbusRsdQVPb",
+          "id": "4Z8W4fKeB5YxbusRsdQVPb",
+          "name": "Radiohead",
+          "type": "artist",
+          "uri": "spotify:artist:4Z8W4fKeB5YxbusRsdQVPb"
+        }
+      ],
+      "external_urls": {"spotify": "https://open.spotify.com/album/6dVIqQ8qmQ5GBnJ9shOYGE"},
+      "href": "https://api.spotify.com/v1/albums/6dVIqQ8qmQ5GBnJ9shOYGE",
+      "id": "6dVIqQ8qmQ5GBnJ9shOYGE",
+      "images": [{"url": "https://i.scdn.co/image/ok", "height": 640, "width": 640}],
+      "name": "OK Computer",
+      "release_date": "1997-05-28",
+      "release_date_precision": "day",
+      "total_tracks": 12,
+      "type": "album",
+      "uri": "spotify:album:6dVIqQ8qmQ5GBnJ9shOYGE"
+    },
+    {
+      "album_group": "appears_on",
+      "album_type": "compilation",
+      "artists": [
+        {
+          "external_urls": {"spotify": "https://open.spotify.com/artist/0000000000000000000002"},
+          "href": "https://api.spotify.com/v1/artists/0000000000000000000002",
+          "id": "0000000000000000000002",
+          "name": "Various Artists",
+          "type": "artist",
+          "uri": "spotify:artist:0000000000000000000002"
+        }
+      ],
+      "external_urls": {"spotify": "https://open.spotify.com/album/0000000000000000000009"},
+      "href": "https://api.spotify.com/v1/albums/0000000000000000000009",
+      "id": "0000000000000000000009",
+      "images": [],
+      "name": "Soundtrack Sampler",
+      "release_date": "2001",
+      "release_date_precision": "year",
+      "total_tracks": 1,
+      "type": "album",
+      "uri": "spotify:album:0000000000000000000009"
+    }
+  ]
+}

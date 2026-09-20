@@ -1,0 +1,31 @@
+from spotify_scraper.domain.errors import QuotaExhaustedError, ScraperError
+
+
+class SpotifyError(ScraperError):
+    """Base class for Spotify Web API failures."""
+
+
+class SpotifyAuthError(SpotifyError):
+    """Token acquisition failed or credentials are missing."""
+
+
+class SpotifyApiError(SpotifyError):
+    """Non-success HTTP response from the Web API."""
+
+    def __init__(self, status_code: int, message: str, endpoint: str) -> None:
+        super().__init__(f"{status_code} {endpoint}: {message}")
+        self.status_code = status_code
+        self.message = message
+        self.endpoint = endpoint
+
+
+class SpotifyNotFoundError(SpotifyApiError):
+    """The requested resource does not exist (HTTP 404)."""
+
+
+class SpotifyRateLimitError(SpotifyApiError, QuotaExhaustedError):
+    """Rate limit exhausted after the configured number of retries (HTTP 429)."""
+
+
+class SpotifyEndpointRetiredError(SpotifyApiError):
+    """A deprecated endpoint is no longer available to this app (HTTP 403/404/410)."""

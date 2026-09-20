@@ -1,25 +1,22 @@
 # PROJECT ----------------------------------------------------------------------
 [project]
-name = "cli-app"
-version = "0.4.4"
-description = "Add your description here"
+name = "spotify-scraper"
+version = "0.1.0"
+description = "Scrape Spotify catalog metadata for artists, releases and tracks into Postgres"
 authors = [
     { name = "Igor Lashkov", email = "rwrotson@yandex.ru" },
 ]
 maintainers = []
 keywords = [
-    "template",
-    "example",
+    "spotify",
+    "spotify-web-api",
+    "scraper",
+    "etl",
+    "postgres",
+    "sqlalchemy",
+    "alembic",
     "typer",
-    "structlog",
-    "pydantic-settings",
-    "uv",
-    "pytest",
-    "ruff",
-    "mypy",
-    "precommit",
-    "mkdocs",
-
+    "httpx",
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -29,7 +26,11 @@ classifiers = [
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "alembic>=1.16.5",
+    "asyncpg>=0.30.0",
+    "httpx>=0.28.1",
     "pydantic-settings>=2.14.2",
+    "sqlalchemy[asyncio]>=2.0.44",
     "structlog>=26.1.0",
     "typer>=0.26.8",
 ]
@@ -41,11 +42,14 @@ dev = [
     "mypy>=2.1.0",
     "pre-commit>=4.6.0",
     "pytest>=9.1.1",
+    "pytest-asyncio>=1.3.0",
     "pytest-cov>=7.1.0",
     "pytest-mock>=3.15.1",
     "pytest-xdist>=3.8.0",
+    "respx>=0.22.0",
     "ruff>=0.15.20",
     "taskipy>=1.14.1",
+    "testcontainers[postgres]>=4.14.0",
 ]
 docs = [
     "mkdocs-gen-files>=0.6.1",
@@ -56,7 +60,7 @@ docs = [
 ]
 
 [project.scripts]
-cli-app = "cli_app.main:main"
+spotify-scraper = "spotify_scraper.main:main"
 
 
 
@@ -66,17 +70,20 @@ requires = ["uv_build>=0.11.26,<0.12"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = "cli_app"
+module-name = "spotify_scraper"
 module-root = "src"
 
 
 # PYTEST -----------------------------------------------------------------------
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--maxfail=3 --tb=short --cov --cov-report=term-missing -n auto"
+addopts = "--maxfail=3 --tb=short --cov --cov-report=term-missing -n auto --dist loadgroup"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["db: requires a live Postgres container"]
 
 [tool.coverage.run]
-source = ["cli_app"]
+source = ["spotify_scraper"]
 omit = ["*/__init__.py"]
 parallel = true
 concurrency = ["multiprocessing"]
@@ -141,7 +148,7 @@ exclude = [
     "node_modules",
     "site-packages",
     "venv",
-    "migrations",
+    "migrations/versions",
 ]
 line-length = 100
 indent-width = 4
@@ -227,7 +234,14 @@ unfixable = []
 dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"  # Allow unused variables when underscore-prefixed.
 
 [tool.ruff.lint.isort]
-known-local-folder = ["cli_app"]
+known-local-folder = ["spotify_scraper", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/env.py" = ["INP001"]
+# Typer builds its interface from function parameters, so commands are inherently wide.
+"src/spotify_scraper/cli/commands/*.py" = ["PLR0917"]
+# Literal expectations, fake credentials and adapter internals are the point of a test.
+"tests/**/*.py" = ["PLR2004", "SLF001", "PLR0917", "S105", "S106", "S107"]
 
 [tool.ruff.format]
 quote-style = "double"
@@ -252,7 +266,11 @@ major_version_zero = true
 [tool.taskipy.tasks]
 lint = "ruff check ."
 fmt = "ruff format ."
-typecheck = "mypy src/"
+typecheck = "mypy src/ tests/"
 test = "pytest"
 test-fast = "pytest --no-cov -n auto"
 audit = "pip-audit"
+migrate = "alembic upgrade head"
+makemigration = "alembic revision --autogenerate -m"
+up = "docker compose up -d postgres"
+down = "docker compose down"

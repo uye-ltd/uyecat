@@ -1,13 +1,13 @@
 from unittest.mock import patch
 
-from cli_app.main import main
+from spotify_scraper.main import main
 
 
 def test_main_calls_startup_sequence() -> None:
     with (
-        patch("cli_app.main.setup_logging") as mock_logging,
-        patch("cli_app.main.get_console") as mock_console,
-        patch("cli_app.main.app") as mock_app,
+        patch("spotify_scraper.main.setup_logging") as mock_logging,
+        patch("spotify_scraper.main.get_console") as mock_console,
+        patch("spotify_scraper.main.app") as mock_app,
     ):
         main()
         mock_logging.assert_called_once()

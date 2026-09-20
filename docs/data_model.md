@@ -1,0 +1,176 @@
+# Data model
+
+## Identity
+
+Primary keys are surrogate `bigserial` values, and provider ids live beside them:
+
+```
+artists(id bigserial PK, name, popularity, followers_total, is_stub, …)
+artist_external_ids(source, external_id) PK, artist_id FK, uri, href, external_url
+  UNIQUE (artist_id, source)
+```
+
+The same shape holds for `albums`, `tracks` and `playlists`. An entity therefore has an identity
+of its own, independent of Spotify — which is what lets a second source (MusicBrainz, Discogs)
+describe the same artist later without either provider's id being privileged. Only Spotify is
+scraped today; the `data_source` enum already carries the others so the constraints are exercised.
+
+`UNIQUE (source, external_id)` means one provider id maps to exactly one entity, and
+`UNIQUE (entity_id, source)` means an entity has at most one id per provider.
+
+Writes always key off the provider id — it is the only thing the API gives us. Resolving it to an
+internal id is what `infrastructure/db/identity.py` does, batched and cached per unit of work.
+
+`isrc`, `upc` and `ean` stay as ordinary columns: an ISRC identifies a *recording*, and the same
+recording on two releases yields two tracks sharing one ISRC, so it cannot be an identity.
+
+Enumerations are native PostgreSQL types.
+
+## Tables
+
+| Table | Contents |
+|-------|----------|
+| `artists` | Name, URI, links, `popularity`, `followers_total`, `is_stub`, timestamps |
+| `genres` / `artist_genres` | Genre dimension and the artist ↔ genre edges |
+| `artist_images` | Artist images, widest first |
+| `albums` | Type, track total, release date (raw, normalised and precision), label, popularity, UPC/EAN/ISRC, restriction reason |
+| `album_images`, `album_copyrights`, `album_markets` | Album child collections |
+| `album_artists` | Artists credited on the release, with their order |
+| `artist_albums` | Edge from `/artists/{id}/albums`, carrying `album_group` |
+| `tracks` | Disc and track number, duration, explicit flag, playability, popularity, preview URL, ISRC/EAN/UPC, `linked_from_id` |
+| `track_artists`, `track_markets` | Track child collections |
+| `raw_payloads` | Verbatim API responses keyed by `(entity_type, entity_id, endpoint)` |
+| `playlists` (+ `playlist_external_ids`, `playlist_images`) | Name, owner, snapshot, visibility |
+| `playlist_tracks` | A playlist's contents by position, with `added_at` and `added_by_id` |
+| `oauth_tokens` | Your Spotify authorization — see [Authorization](auth.md) |
+| `tasks` | One row per scraping job: kind, target, params, status, counters, error |
+| `task_entities` | Which task saw which entity, in what role — accumulated across runs |
+
+## Tasks
+
+A task is one unit of scraping work. `kind` says what it was asked to collect (currently only
+`artist_catalog`), `target` is the thing it was pointed at, and `params` is a JSONB blob holding
+everything else — market, include groups, the flags in effect. Keeping parameters in JSONB means a
+new kind of task ("all artists in playlist N", "everyone with a release on label Z") needs a new
+enum value and nothing else in the schema.
+
+`parent_id` is reserved for composite jobs that will spawn one subtask per artist. It is always
+`NULL` today.
+
+## Provenance: `task_entities`
+
+Every artist, album and track written during a task gets a row here, so you can always ask which
+job brought an entity in — and, from the other side, exactly what a given task produced.
+
+Each link carries a **role** and, where the provider says so, an **`added_at`**:
+
+| Role | Meaning |
+|---|---|
+| `target` | What the task was pointed at — the artist of `scrape artist`, the playlist of `library playlist` |
+| `member` | An item of the collection the task enumerated — a liked track, a followed artist, a saved album |
+| `discovered` | Pulled in transitively — credits, an album walked from an artist, a track inside a playlist |
+
+`member` is what replaces a `saved_tracks` table: "what is in my library" is "what a `saved_tracks`
+task linked as a member", and `added_at` says when it got there. Roles only ever get *more*
+specific, so the order in which a task writes its links cannot demote one.
+
+**Links accumulate.** Entities are shared between tasks: an artist scraped by `artist_catalog`
+today may also turn up in a playlist sweep tomorrow. Both tasks keep their own row.
+
+Because every run is a new task, "what was in my library on date T" is "what task X linked", and
+un-liking shows up as a diff between two tasks of the same kind. No `removed_at` needed.
+
+- Writes go through `ON CONFLICT (task_id, entity_type, entity_id) DO UPDATE SET last_seen_at`.
+  `first_seen_at` is never rewritten.
+- Unlike images, copyrights, credits and markets, this table is **not** a child collection of the
+  entity and never takes part in the delete-then-insert that refreshes those. An entity upsert can
+  only ever add rows here.
+- The one removal path is the cascade from deleting the task itself; the entities survive.
+
+Because the table is polymorphic it cannot carry foreign keys to `artists`/`albums`/`tracks`, so
+deleting an album (and cascading to its tracks) would leave dangling rows behind. Entities are not
+deleted in normal operation.
+
+```sql
+-- Which tasks found this artist?
+select t.kind, t.started_at, e.first_seen_at
+from task_entities e join tasks t on t.id = e.task_id
+where e.entity_type = 'artist' and e.entity_id = '4Z8W4fKeB5YxbusRsdQVPb'
+order by t.started_at desc;
+
+-- What did this task produce?
+select entity_type, count(*) from task_entities where task_id = '...' group by entity_type;
+```
+
+## Backfilling from stored payloads
+
+`raw_payloads` is not just an archive: `spotify-scraper backfill` replays every stored response
+through the current schemas and mappers and re-upserts the result. No API calls, so it works with
+an exhausted quota.
+
+```bash
+spotify-scraper backfill --dry-run           # report without writing
+spotify-scraper backfill                     # apply
+spotify-scraper backfill --endpoint /me/tracks
+```
+
+Use it when a mapper learns to read a field the payloads already contained. It fills in attributes
+only — it creates no task and writes no provenance links, because it discovers nothing new; the
+entities keep the links of whatever task first fetched them. Running it twice changes nothing.
+
+Its reach is bounded by what was stored: an entity whose payload was never saved (or was saved with
+`SPOTIFY_SCRAPER_STORE_RAW_PAYLOADS=false`) can only be recovered by scraping it again.
+
+### Simplified albums never overwrite full ones
+
+A track embeds a *simplified* album: name, type, release date, images and artists, but no `label`,
+`popularity`, `copyrights` or `external_ids`. Writing one through the ordinary album upsert would
+null those out on an album fetched in full, so it goes through `upsert_album_stubs`, whose row
+dictionary omits the columns it does not know. `_upsert` builds its `SET` clause from the keys
+present, so the missing columns are never touched.
+
+`raw_payloads` deliberately has no `task_id`: it is a cache of the latest response per endpoint,
+overwritten on every fetch, not an entity a task discovered.
+
+## Task kinds
+
+`tasks.kind` says what a job was asked to collect: `artist_catalog`, `followed_artists`,
+`saved_tracks`, `saved_albums`, `my_playlists`, `playlist`. `target` is what it was pointed at and
+`params` is a JSONB blob of everything kind-specific, so a new kind needs an enum value and no
+schema change.
+
+`parent_id` links a child to the job that spawned it. A `library followed --deep` run is one
+`followed_artists` task with an `artist_catalog` child per artist, each with its own status and
+counters — so an interrupted sweep keeps the artists it finished.
+
+## Two kinds of artist link
+
+`album_artists` records who is **credited on the release**. `artist_albums` records that a release
+showed up in an artist's own `/artists/{id}/albums` listing, and carries `album_group`
+(`album`, `single`, `compilation`, `appears_on`). A feature on someone else's compilation appears in
+the second table but not the first.
+
+## Collaborators
+
+Artists encountered only as credits are written as placeholders: ID, name, URI, `is_stub = true`.
+They are inserted with `ON CONFLICT DO NOTHING`, so a placeholder can never overwrite an artist that
+was scraped in full. Scraping that artist later fills the row in and clears the flag.
+
+## Idempotency
+
+- Provider ids resolve to the same internal id every time, so re-scraping never duplicates an
+  entity or renumbers it.
+- Parent rows (`artists`, `albums`, `tracks`, `playlists`, `raw_payloads`, `tasks`) use
+  `INSERT … ON CONFLICT DO UPDATE`.
+- Child collections are deleted and re-inserted for the parents being written, so a release that
+  loses an image or a copyright line does not keep a stale row.
+- `task_entities` only ever grows, so a re-run adds provenance instead of replacing it.
+- Work is committed in batches — per release for `scrape artist`, per 200 items (or per playlist)
+  for a library sweep — so an interrupted run leaves finished work behind and a re-run picks up
+  without duplicating anything.
+
+## Raw payloads
+
+Every response is stored as JSONB alongside the normalised tables. A new field in the Spotify API
+can therefore be backfilled with SQL instead of a second scrape. Set
+`SPOTIFY_SCRAPER_STORE_RAW_PAYLOADS=false` to turn this off.

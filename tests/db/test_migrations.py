@@ -1,0 +1,80 @@
+"""Migration round trip, run against a throwaway database on the same server."""
+
+import asyncio
+from collections.abc import AsyncIterator
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import inspect, text
+from sqlalchemy.ext.asyncio import create_async_engine
+
+from spotify_scraper.infrastructure.db.models import Base
+from spotify_scraper.utils.misc import find_project_root
+
+pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
+
+SCRATCH_DB = "migration_round_trip"
+
+
+async def run_alembic(action: str, dsn: str, revision: str | None = None) -> None:
+    """Alembic's async env.py calls asyncio.run(), so it must not run on the test loop."""
+    config = alembic_config(dsn)
+    if revision is None:
+        await asyncio.to_thread(getattr(command, action), config)
+    else:
+        await asyncio.to_thread(getattr(command, action), config, revision)
+
+
+def alembic_config(dsn: str) -> Config:
+    config = Config(str(find_project_root() / "alembic.ini"))
+    config.set_main_option("script_location", str(find_project_root() / "migrations"))
+    config.set_main_option("sqlalchemy.url", dsn.replace("%", "%%"))
+    return config
+
+
+@pytest.fixture
+async def scratch_dsn(postgres_dsn: str) -> AsyncIterator[str]:
+    admin = create_async_engine(postgres_dsn, isolation_level="AUTOCOMMIT")
+    async with admin.connect() as connection:
+        await connection.execute(text(f'DROP DATABASE IF EXISTS "{SCRATCH_DB}" WITH (FORCE)'))
+        await connection.execute(text(f'CREATE DATABASE "{SCRATCH_DB}"'))
+    try:
+        yield postgres_dsn.rsplit("/", 1)[0] + f"/{SCRATCH_DB}"
+    finally:
+        async with admin.connect() as connection:
+            await connection.execute(text(f'DROP DATABASE IF EXISTS "{SCRATCH_DB}" WITH (FORCE)'))
+        await admin.dispose()
+
+
+async def table_names(dsn: str) -> set[str]:
+    engine = create_async_engine(dsn)
+    try:
+        async with engine.connect() as connection:
+            return set(await connection.run_sync(lambda sync: inspect(sync).get_table_names()))
+    finally:
+        await engine.dispose()
+
+
+async def test_upgrade_creates_every_mapped_table(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, "head")
+
+    assert {table.name for table in Base.metadata.sorted_tables} <= await table_names(scratch_dsn)
+
+
+async def test_downgrade_leaves_nothing_behind_and_upgrade_repeats(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, "head")
+    await run_alembic("downgrade", scratch_dsn, "base")
+
+    assert await table_names(scratch_dsn) == {"alembic_version"}
+
+    # Re-applying must succeed: enum types are dropped on the way down.
+    await run_alembic("upgrade", scratch_dsn, "head")
+
+    assert "artists" in await table_names(scratch_dsn)
+
+
+async def test_models_and_migrations_do_not_drift(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, "head")
+
+    await run_alembic("check", scratch_dsn)

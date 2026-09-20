@@ -1,178 +1,182 @@
-# typer-template
+# spotify-scraper
 
-A template for building Python CLI applications with [Typer](https://typer.tiangolo.com/), featuring Rich output, structured logging via structlog, and environment-based configuration.
+Scrape the Spotify catalog for a single artist — the artist, every release, every track and all
+credited collaborators — into a local PostgreSQL database.
 
-## Stack
+Built on [Typer](https://typer.tiangolo.com/) with Rich output, structlog logging, Pydantic
+Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 
-- **[Typer](https://typer.tiangolo.com/)** — CLI framework
-- **[Rich](https://rich.readthedocs.io/)** — terminal output and progress bars
-- **[structlog](https://www.structlog.org/)** — structured logging with context binding; dev console output or JSON for aggregators
-- **[Pydantic Settings](https://docs.pydantic.dev/latest/concepts/pydantic_settings/)** — environment-based configuration
-- **[uv](https://docs.astral.sh/uv/)** — package management
-- **[Ruff](https://docs.astral.sh/ruff/)** — linting and formatting
-- **[MyPy](https://mypy.readthedocs.io/)** — strict type checking
-- **[pytest](https://docs.pytest.org/)** + **[pytest-xdist](https://github.com/pytest-dev/pytest-xdist)** — parallel testing with coverage enforcement
-- **[commitizen](https://commitizen-tools.github.io/commitizen/)** — Conventional Commits + automated versioning and CHANGELOG
-- **[MkDocs Material](https://squidfunk.github.io/mkdocs-material/)** — documentation site
+> Catalog data comes from the **Spotify Web API**. Content is © Spotify and its licensors; attribute
+> it to Spotify wherever you surface it, and do not use it to train machine learning models. See the
+> [Spotify Developer Terms](https://developer.spotify.com/terms).
 
-## Requirements
+## Quick start
 
-- Python 3.13+
-- uv
+### 1. Create a Spotify app
 
-## Getting Started
+1. Open the [Developer Dashboard](https://developer.spotify.com/dashboard) → **Create app**.
+2. Set a **Redirect URI** of `http://127.0.0.1:8888/callback`. The Client Credentials flow used
+   here never redirects, but the dashboard requires at least one. Never use `localhost` or a
+   wildcard.
+3. Select **Web API** under *Which API/SDKs are you planning to use*.
+4. Copy the **Client ID** and **Client secret** from Settings.
+
+### 2. Configure
 
 ```bash
-# Clone the repo and install dependencies
-uv sync --all-extras
-
-# Run the CLI
-uv run cli-app --help
-
-# Install pre-commit hooks (enforces Conventional Commits)
-uv run pre-commit install
+cp .env.example .env
+# fill in SPOTIFY_SCRAPER_CLIENT_ID and SPOTIFY_SCRAPER_CLIENT_SECRET
 ```
+
+`.env` is git-ignored. Every setting is documented in [`.env.example`](.env.example).
+
+### 3. Authorize (only for `library` commands)
+
+The public catalog needs nothing. Reading **your own library** does:
+
+```bash
+uv run spotify-scraper auth login --scope user-follow-read --scope user-library-read
+```
+
+Run that on your own machine — it opens a browser and catches the redirect locally. The token is
+stored in Postgres, so containers pick it up with no extra plumbing. See [docs/auth.md](docs/auth.md).
+
+### 4. Run
+
+Everything in containers:
+
+```bash
+docker compose run --rm app scrape artist 4Z8W4fKeB5YxbusRsdQVPb
+docker compose run --rm app show artist 4Z8W4fKeB5YxbusRsdQVPb
+docker compose run --rm app show stats
+```
+
+`docker compose run` starts Postgres and applies migrations first, so no extra step is needed.
+
+Locally, against the containerised database only:
+
+```bash
+uv sync --all-extras
+docker compose up -d postgres
+uv run spotify-scraper db upgrade
+uv run spotify-scraper scrape artist "Radiohead"
+```
+
+## Commands
+
+| Command | Purpose |
+|---------|---------|
+| `scrape artist <id\|uri\|url\|name>` | Walk an artist's releases and tracks into Postgres |
+| `library followed` | Artists you follow |
+| `library saved-tracks` | Your Liked Songs, with their albums and artists |
+| `library saved-albums` | Your saved albums |
+| `library playlists` | Your playlists and their contents (`--owned-only` to skip followed ones) |
+| `library playlist <ref>` | One playlist, yours or anyone's |
+| `library deepen` | Walk the full catalog of artists your library already pointed at |
+| `library status` | What is stored and what a sweep still owes; no API calls |
+| `auth login` / `status` / `logout` | Authorize this machine (PKCE) |
+| `search artist <query>` | Look up artists in the Spotify catalog; writes nothing |
+| `show artist <id\|name>` | Print a stored artist, its releases and the tasks that found it |
+| `show task <uuid>` | One task: its parameters, counters and the entities it found |
+| `show stats` | Row counts per table and the most recent scrape tasks |
+| `backfill` | Replay stored API responses through the current mappers; no API calls |
+| `db upgrade` / `downgrade` / `current` / `reset` | Alembic wrappers |
+| `completion install` / `show` | Shell completion |
+
+Sweeps are incremental and interruptible. A playlist whose `snapshot_id` has not changed
+since its items were stored is skipped, so re-running the same command after an interrupted
+sweep continues where it stopped instead of paying for the library again; `--force` re-reads
+everything. `--max-playlists`, `--max-artists` and `--max-requests` cut a run down to a slice,
+and Ctrl-C or an exhausted quota ends the task as `partial` with its counters recorded rather
+than killing it mid-playlist. Re-running is how you resume — there is no cursor to manage.
+
+Walking each artist's full catalog is `library deepen`, a separate command because it is the
+slow half: tens of thousands of requests for a large library. It picks its artists by querying
+provenance (`--from saved-albums`, `--artists primary|all`) and skips anyone fetched within
+`--stale-after` days, which is what makes repeated runs add up. `library status` sizes the job
+first.
+
+Global options: `--output-format text|json`, `--verbose`, `--version`, `--authors`.
+
+Useful `scrape artist` flags:
+
+- `--market DE` — override the configured market.
+- `--include-groups album,single` — narrow which release groups are walked.
+- `--no-tracks` — stop at releases.
+- `--no-full-tracks` — skip the extra `GET /tracks/{id}` per track (drops ISRC and popularity).
+- `--dry-run` — resolve the artist and count releases without writing anything.
+
+## What gets stored
+
+Fully normalised tables (`artists`, `albums`, `tracks` plus images, copyrights, credits, markets and
+genres, playlists), a `raw_payloads` table holding the verbatim API responses, a `tasks` table
+describing each scraping job, and `task_entities` linking every entity back to the tasks that
+found it.
+
+Entities have surrogate primary keys with provider ids in companion tables, so the same artist can
+later carry a MusicBrainz id alongside its Spotify one without either being privileged.
+
+Re-running a scrape is idempotent: parents are upserted and child collections are replaced, so
+nothing duplicates and nothing is orphaned. Provenance is the exception — it accumulates, so a
+later task never erases what an earlier one recorded:
+
+Each link records *why* the task saw the entity — `target`, `member` or `discovered` — plus
+`added_at` where the API provides it. "What is in my library" is "what a `saved_tracks` task linked
+as a member".
+
+```bash
+spotify-scraper show task <uuid>       # what this task produced
+spotify-scraper show artist Radiohead  # how many tasks have touched this artist
+```
+
+See [docs/data_model.md](docs/data_model.md) for the table list.
+
+## Spotify API constraints
+
+The live OpenAPI schema marks a lot as deprecated, which shapes the design: the batch endpoints and
+several metadata fields are all flagged. They still answer for now, so
+`SPOTIFY_SCRAPER_ALLOW_DEPRECATED` defaults to `true` (~4x faster); set it to `false` to stay
+strictly on the non-deprecated endpoints — the stored result is the same either way. Details in
+[docs/spotify_api.md](docs/spotify_api.md).
 
 ## Development
 
-Tasks are available via [taskipy](https://github.com/taskipy/taskipy) — run with `uv run task <name>`:
+```bash
+uv sync --all-extras
+uv run task fmt        # ruff format .
+uv run task lint       # ruff check .
+uv run task typecheck  # mypy src/ tests/
+uv run task test       # pytest (parallel, 80% coverage enforced)
+uv run task audit      # pip-audit
+uv run pre-commit install
+```
+
+Database tests start a throwaway Postgres container through
+[testcontainers](https://testcontainers-python.readthedocs.io/), so Docker must be running. Point
+`SPOTIFY_SCRAPER_TEST_DB_URL` at an existing database to reuse one instead.
 
 ```bash
-uv run task lint        # ruff check
-uv run task fmt         # ruff format
-uv run task typecheck   # mypy src/
-uv run task test        # pytest (parallel, 80% coverage enforced)
-uv run task test-fast   # pytest --no-cov -n auto
-uv run task audit       # pip-audit dependency audit
+uv run --group docs mkdocs serve   # docs with live reload
+uv run cz bump                     # version, CHANGELOG and tag
 ```
 
-Or run the tools directly:
-
-```bash
-uv run pytest --no-cov -n auto          # fast parallel run
-uv run pytest tests/path/to/test.py     # single file
-```
-
-## Docs
-
-```bash
-uv run --group docs mkdocs serve      # live preview at http://127.0.0.1:8000
-uv run --group docs mkdocs build      # build static site to site/
-uv run --group docs mkdocs gh-deploy  # deploy to GitHub Pages (gh-pages branch)
-```
-
-Source is in `docs/`. Powered by [MkDocs Material](https://squidfunk.github.io/mkdocs-material/) with `mkdocstrings` for API reference generation.
-
-## Global CLI Flags
-
-The root app exposes flags available to every subcommand:
-
-| Flag | Short | Default | Effect |
-|------|-------|---------|--------|
-| `--verbose` | `-V` | off | Sets log level to DEBUG at runtime |
-| `--output-format` | `-f` | `text` | `text` (Rich) or `json` (machine-readable) |
-| `--version` | `-v` | — | Print version and dependency list, then exit |
-| `--authors` | `-A` | — | Print author contacts, then exit |
-
-```bash
-cli-app --verbose command example-command hello
-cli-app --output-format json command example-command hello
-echo "hello" | cli-app command example-command   # stdin piping
-```
-
-## Shell Completion
-
-```bash
-cli-app completion install           # install for the current shell
-cli-app completion install --shell zsh
-cli-app completion show              # print the completion script
-```
-
-Or directly via the built-in Typer flags:
-
-```bash
-cli-app --install-completion
-cli-app --show-completion
-```
-
-## Versioning & Changelog
-
-This template uses [Conventional Commits](https://www.conventionalcommits.org/) enforced by a `commit-msg` pre-commit hook.
-
-```bash
-# Bump version, update CHANGELOG, tag
-uv run cz bump
-
-# Preview changelog without bumping
-uv run cz changelog --dry-run
-```
-
-Bump type is inferred automatically: `fix:` → patch, `feat:` → minor, `feat!:` / `BREAKING CHANGE` → major.
-
-## Configuration
-
-Console and logging behaviour can be configured via environment variables or a `.env` file:
-
-| Prefix | Controls |
-|--------|----------|
-| `CLI_APP_CONSOLE_*` | Rich console settings (theme, colors, width) |
-| `CLI_APP_LOG_*` | Log level, file rotation, JSON output |
-
-```env
-CLI_APP_LOG_LEVEL=DEBUG
-CLI_APP_LOG_USE_JSON_FORMATTER=true   # emit JSON logs (for Datadog, Loki, etc.)
-CLI_APP_CONSOLE_WIDTH=120
-```
-
-## Project Structure
+## Architecture
 
 ```
-src/
-└── cli_app/
-    ├── main.py              # entry point
-    ├── cli/
-    │   ├── app.py           # root Typer app (--verbose, --output-format, --version, --authors)
-    │   ├── callbacks/       # eager option callbacks (--version, --authors)
-    │   └── commands/
-    │       ├── command.py   # example command group (stdin + output-format patterns)
-    │       └── completion.py # shell completion sub-app
-    ├── core/                # domain logic + Settings
-    └── utils/
-        ├── console.py       # singleton Rich Console
-        ├── log.py           # structlog setup (ConsoleRenderer dev / JSON prod)
-        ├── output.py        # OutputFormat enum, render_output(), echo_json()
-        ├── stdin.py         # is_stdin_piped(), read_stdin_if_piped(), iter_stdin_lines()
-        ├── meta.py          # distribution metadata at runtime
-        ├── format.py        # Rich Theme
-        ├── emoji.py         # Emoji StrEnum
-        ├── progress.py      # Rich Progress bar factory
-        └── misc.py          # find_project_root()
+src/spotify_scraper/
+  cli/             Typer commands, Rich rendering, async bridge
+  application/     Use cases: scrape_artist, scan_library, queries; task_scope decorator
+  domain/          Entities, ports (Protocols), errors — no I/O, no frameworks
+  infrastructure/
+    spotify/       Auth (app + PKCE), HTTP client, rate limiting, pagination, gateways
+    db/            SQLAlchemy models, identity resolution, repositories, unit of work
+  core/            Settings and the composition root
+  utils/           Console, logging, output formatting
+migrations/        Alembic (async)
 ```
 
-## CI/CD
+Dependencies point inwards: `domain` ← `application` ← `infrastructure`/`cli`.
 
-`.github/workflows/ci.yml` runs on every push/PR to `main` and `dev`:
+## License
 
-| Step | What it does |
-|------|-------------|
-| ruff format | formatting check |
-| ruff lint | linting |
-| mypy | strict type checking |
-| pytest | parallel tests, 80% coverage enforced |
-| pip-audit | known CVE check for dependencies |
-| trivy | filesystem vulnerability scan (CRITICAL/HIGH, fails build) |
-
-Dependabot opens weekly PRs for both pip packages and GitHub Actions.
-
-`.github/workflows/release.yml` runs on version tags (`v*`):
-
-| Job | What it does |
-|-----|-------------|
-| `publish` | builds the package and publishes to PyPI via OIDC trusted publisher (no secrets) |
-| `docs` | deploys MkDocs to GitHub Pages |
-
-PyPI publishing uses keyless OIDC — configure a trusted publisher on PyPI pointing to this repo with workflow file `release.yml`.
-
-## Author
-
-Igor Lashkov — rwrotson@yandex.ru
+MIT — see [LICENSE](LICENSE).

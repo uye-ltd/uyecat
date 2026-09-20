@@ -1,0 +1,110 @@
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import replace
+from uuid import UUID
+
+import pytest
+from typer.testing import CliRunner
+
+from spotify_scraper.application.stop import NO_LIMITS, RunLimits, StopController
+from spotify_scraper.core.container import AppContext, AuthMode
+from spotify_scraper.core.settings import Settings
+from spotify_scraper.domain.models import ExternalIds
+from spotify_scraper.domain.ports import UnitOfWork
+from tests.application.fakes import (
+    FakeCatalogRepository,
+    FakeGateway,
+    FakeLibraryGateway,
+    FakeTokenStore,
+    FakeUnitOfWork,
+    FakeUserTokens,
+    require_scopes,
+)
+from tests.conftest import make_settings
+from tests.db.factories import (
+    ALBUM_ID,
+    TRACK_ID,
+    make_album,
+    make_artist,
+    make_link,
+    make_track,
+)
+
+
+@pytest.fixture
+def runner() -> CliRunner:
+    return CliRunner()
+
+
+@pytest.fixture
+def repository() -> FakeCatalogRepository:
+    return FakeCatalogRepository()
+
+
+@pytest.fixture
+def gateway() -> FakeGateway:
+    return FakeGateway(
+        artist=make_artist(),
+        links=[make_link()],
+        albums={ALBUM_ID: make_album()},
+        album_tracks={ALBUM_ID: [make_track(external_ids=ExternalIds())]},
+        full_tracks={TRACK_ID: make_track()},
+        search_results=[make_artist()],
+    )
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return make_settings(client_id="client")
+
+
+@pytest.fixture
+def library() -> FakeLibraryGateway:
+    return FakeLibraryGateway()
+
+
+@pytest.fixture
+def token_store() -> FakeTokenStore:
+    return FakeTokenStore()
+
+
+@pytest.fixture
+def context(
+    monkeypatch: pytest.MonkeyPatch,
+    gateway: FakeGateway,
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+    token_store: FakeTokenStore,
+    settings: Settings,
+) -> AppContext:
+    """Replace the composition root so commands run against in-memory doubles."""
+
+    def uow_factory(task_id: UUID | None = None) -> UnitOfWork:
+        return FakeUnitOfWork(repository, task_id=task_id)
+
+    user_tokens = FakeUserTokens(token_store)
+
+    context = AppContext(
+        settings=settings,
+        gateway=gateway,
+        library=library,
+        uow_factory=uow_factory,
+        token_store=token_store,
+        user_tokens=user_tokens,
+        stop=StopController(),
+    )
+
+    @asynccontextmanager
+    async def fake_app_context(
+        _: Settings,
+        *,
+        auth: AuthMode = AuthMode.app,  # noqa: ARG001
+        scopes: Sequence[str] = (),
+        limits: RunLimits = NO_LIMITS,
+    ) -> AsyncIterator[AppContext]:
+        require_scopes(token_store, settings.api.client_id, scopes)
+        # A fresh controller per run, so a command's budget flags actually take effect.
+        yield replace(context, stop=StopController(limits))
+
+    monkeypatch.setattr("spotify_scraper.cli.runner.app_context", fake_app_context)
+    return context

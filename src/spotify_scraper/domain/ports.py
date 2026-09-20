@@ -1,0 +1,198 @@
+"""Protocols the application layer depends on. Implementations live in ``infrastructure``."""
+
+from collections.abc import AsyncIterator, Sequence
+from datetime import datetime
+from types import TracebackType
+from typing import Protocol, Self, runtime_checkable
+from uuid import UUID
+
+from spotify_scraper.domain.models import (
+    Album,
+    AlbumGroup,
+    Artist,
+    ArtistAlbumLink,
+    ArtistCredit,
+    DeepScope,
+    EntityLink,
+    EntityType,
+    Fetched,
+    LibraryStatus,
+    Playlist,
+    PlaylistTrack,
+    RawPayload,
+    ReleaseSummary,
+    SavedItem,
+    ScrapeTask,
+    SourceId,
+    TaskKind,
+    Track,
+)
+
+
+@runtime_checkable
+class CatalogGateway(Protocol):
+    """Read-only access to the upstream music catalog."""
+
+    async def search_artists(self, query: str, limit: int) -> list[Artist]: ...
+
+    async def get_artist(self, artist_id: str) -> Fetched[Artist]: ...
+
+    def iter_artist_albums(
+        self,
+        artist_id: str,
+        include_groups: Sequence[AlbumGroup],
+    ) -> AsyncIterator[ArtistAlbumLink]: ...
+
+    async def get_albums(self, album_ids: Sequence[str]) -> list[Fetched[Album]]: ...
+
+    def iter_album_tracks(self, album_id: str) -> AsyncIterator[Fetched[Track]]: ...
+
+    async def get_tracks(self, track_ids: Sequence[str]) -> list[Fetched[Track]]: ...
+
+
+@runtime_checkable
+class LibraryGateway(Protocol):
+    """Reads the signed-in user's own library. Requires user authorization."""
+
+    async def current_user_id(self) -> str: ...
+
+    def iter_followed_artists(self) -> AsyncIterator[Fetched[Artist]]: ...
+
+    def iter_saved_tracks(self) -> AsyncIterator[SavedItem[Track]]: ...
+
+    def iter_saved_albums(self) -> AsyncIterator[SavedItem[Album]]: ...
+
+    def iter_my_playlists(self) -> AsyncIterator[Fetched[Playlist]]: ...
+
+    async def get_playlist(self, playlist_id: str) -> Fetched[Playlist]: ...
+
+    def iter_playlist_items(self, playlist_id: str) -> AsyncIterator[PlaylistTrack]: ...
+
+
+@runtime_checkable
+class CatalogRepository(Protocol):
+    """Idempotent persistence of catalog entities."""
+
+    async def upsert_artists(self, artists: Sequence[Artist]) -> None: ...
+
+    async def upsert_artist_credits(self, artist_credits: Sequence[ArtistCredit]) -> None: ...
+
+    async def upsert_albums(self, albums: Sequence[Album]) -> None: ...
+
+    async def upsert_album_stubs(self, albums: Sequence[Album]) -> None: ...
+
+    async def upsert_artist_album_links(self, links: Sequence[ArtistAlbumLink]) -> None: ...
+
+    async def upsert_tracks(self, tracks: Sequence[Track]) -> None: ...
+
+    async def upsert_playlists(self, playlists: Sequence[Playlist]) -> None: ...
+
+    async def replace_playlist_tracks(
+        self,
+        playlist: SourceId,
+        entries: Sequence[PlaylistTrack],
+    ) -> None: ...
+
+    async def mark_playlist_items_fetched(
+        self,
+        playlist: SourceId,
+        snapshot_id: str | None,
+        fetched_at: datetime,
+    ) -> None: ...
+
+    async def playlist_item_snapshots(self) -> dict[str, str]: ...
+
+    async def upsert_raw_payloads(self, payloads: Sequence[RawPayload]) -> None: ...
+
+    def iter_raw_payloads(
+        self,
+        *,
+        endpoint: str | None = None,
+        batch_size: int = 500,
+    ) -> AsyncIterator[list[RawPayload]]: ...
+
+    async def link_entities(
+        self,
+        task_id: UUID,
+        entity_type: EntityType,
+        links: Sequence[EntityLink],
+    ) -> None: ...
+
+    async def save_task(self, task: ScrapeTask) -> None: ...
+
+    async def recent_tasks(self, limit: int) -> list[ScrapeTask]: ...
+
+    async def child_tasks(self, task_id: UUID) -> list[ScrapeTask]: ...
+
+    async def get_task(self, task_id: UUID) -> ScrapeTask | None: ...
+
+    async def task_entity_counts(self, task_id: UUID) -> dict[str, int]: ...
+
+    async def tasks_for_entity(
+        self,
+        entity_type: EntityType,
+        source_id: SourceId,
+    ) -> list[ScrapeTask]: ...
+
+    async def get_artist(self, source_id: SourceId) -> Artist | None: ...
+
+    async def find_artists_by_name(self, name: str, limit: int) -> list[Artist]: ...
+
+    async def artist_album_links(self, artist_id: int) -> list[ArtistAlbumLink]: ...
+
+    async def artist_releases(self, artist_id: int) -> list[ReleaseSummary]: ...
+
+    async def artists_to_deepen(
+        self,
+        *,
+        sources: Sequence[TaskKind],
+        scope: DeepScope,
+        stale_before: datetime,
+    ) -> list[SourceId]: ...
+
+    async def library_status(self, stale_before: datetime) -> LibraryStatus: ...
+
+    async def table_counts(self) -> dict[str, int]: ...
+
+
+@runtime_checkable
+class UnitOfWork(Protocol):
+    """Transaction boundary exposing the catalog repository."""
+
+    catalog: CatalogRepository
+
+    async def __aenter__(self) -> Self: ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+    async def commit(self) -> None: ...
+
+    async def rollback(self) -> None: ...
+
+
+class UnitOfWorkFactory(Protocol):
+    """Opens a unit of work, optionally scoped to the task that owns the writes."""
+
+    def __call__(self, task_id: UUID | None = None) -> UnitOfWork: ...
+
+
+@runtime_checkable
+class RequestMeter(Protocol):
+    """How many upstream requests a run has spent. Lets budgets stay out of infrastructure."""
+
+    @property
+    def request_count(self) -> int: ...
+
+
+@runtime_checkable
+class ProgressReporter(Protocol):
+    """Minimal progress sink, so the application layer stays free of any UI library."""
+
+    def set_total(self, total: int) -> None: ...
+
+    def advance(self, step: int = 1) -> None: ...
