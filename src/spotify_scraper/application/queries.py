@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from spotify_scraper.application.quota import QuotaView
 from spotify_scraper.domain.errors import ArtistNotFoundError, ScraperError
 from spotify_scraper.domain.models import (
     Artist,
@@ -12,6 +13,7 @@ from spotify_scraper.domain.models import (
     ReleaseSummary,
     ScrapeTask,
     SourceId,
+    TaskListFilter,
     TaskSummary,
 )
 from spotify_scraper.domain.ports import CatalogGateway, UnitOfWork, UnitOfWorkFactory
@@ -30,10 +32,11 @@ class ArtistView:
 
 
 @dataclass(frozen=True, slots=True)
-class TaskTree:
-    """Read model: recent tasks, each with the subtasks it spawned."""
-
-    roots: list[tuple[ScrapeTask, list[ScrapeTask]]]
+class TaskPage:
+    tasks: list[ScrapeTask]
+    total: int
+    limit: int
+    offset: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,18 +93,17 @@ class StatsUseCase:
 
 
 class ListTasksUseCase:
-    """Recent top-level tasks, each with its children."""
+    """Filtered task history, newest first."""
 
     def __init__(self, uow_factory: UnitOfWorkFactory) -> None:
         self._uow_factory = uow_factory
 
-    async def execute(self, limit: int = 20) -> TaskTree:
+    async def execute(
+        self, filters: TaskListFilter, *, limit: int = 20, offset: int = 0
+    ) -> TaskPage:
         async with self._uow_factory() as uow:
-            recent = await uow.catalog.recent_tasks(limit)
-            roots = [task for task in recent if task.parent_id is None]
-            return TaskTree(
-                roots=[(task, await uow.catalog.child_tasks(task.id)) for task in roots]
-            )
+            tasks, total = await uow.catalog.list_tasks(filters, limit=limit, offset=offset)
+            return TaskPage(tasks=tasks, total=total, limit=limit, offset=offset)
 
 
 class ShowTaskUseCase:
@@ -122,20 +124,68 @@ class ShowTaskUseCase:
             )
 
 
-# A rough per-artist cost: the artist, a page of releases, and the batched album and
-# track reads behind them. Only ever shown as an order of magnitude.
-REQUESTS_PER_ARTIST = 3
+# What one album costs once its ids are known: a twentieth of a batched `/albums` read,
+# plus one track page when full tracks are asked for. Measured, not guessed — see
+# `docs/spotify_api.md`.
+REQUESTS_PER_ALBUM = 0.05
+REQUESTS_PER_ALBUM_WITH_TRACKS = 1.05
+
+
+@dataclass(frozen=True, slots=True)
+class CostEstimate:
+    """What a deep pass over *artists* would spend, from what walks already cost.
+
+    ``None`` until at least one artist has been walked. A made-up constant was worse than
+    no answer: the old one said 3 requests per artist where the real figure is near 600,
+    so a run that looked trivial was in fact weeks of quota.
+    """
+
+    artists: int
+    albums_per_artist: float | None
+    requests_per_album: float
+
+    @property
+    def albums(self) -> int | None:
+        if self.albums_per_artist is None:
+            return None
+        return round(self.artists * self.albums_per_artist)
+
+    @property
+    def requests(self) -> int | None:
+        albums = self.albums
+        return None if albums is None else round(albums * self.requests_per_album)
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryView:
+    """What is stored, what is owed, and what the allowance currently forbids."""
+
+    status: LibraryStatus
+    quota: QuotaView
+    cost: CostEstimate
 
 
 class LibraryStatusUseCase:
     """How much of the library is stored, and what a sweep would still owe.
 
-    Reads only the database, so it answers with an exhausted quota and needs no scopes.
+    Reads only the database, so it answers with an exhausted quota and needs no scopes —
+    which is the point, since answering "when can I run again" must not need a request.
     """
 
     def __init__(self, uow_factory: UnitOfWorkFactory) -> None:
         self._uow_factory = uow_factory
 
-    async def execute(self, stale_after: timedelta) -> LibraryStatus:
+    async def execute(self, stale_after: timedelta) -> LibraryView:
+        now = datetime.now(UTC)
         async with self._uow_factory() as uow:
-            return await uow.catalog.library_status(datetime.now(UTC) - stale_after)
+            status = await uow.catalog.library_status(now - stale_after)
+            shape = await uow.catalog.catalog_shape()
+            return LibraryView(
+                status=status,
+                quota=QuotaView(limits=tuple(await uow.catalog.rate_limits()), now=now),
+                cost=CostEstimate(
+                    artists=status.deepen_remaining,
+                    albums_per_artist=shape.albums_per_artist,
+                    requests_per_album=REQUESTS_PER_ALBUM_WITH_TRACKS,
+                ),
+            )

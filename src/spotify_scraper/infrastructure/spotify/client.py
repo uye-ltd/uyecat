@@ -1,6 +1,7 @@
 import asyncio
 import random
 from collections.abc import Awaitable, Callable, Mapping
+from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 
 import httpx
@@ -38,6 +39,7 @@ class SpotifyHttpClient:
         *,
         bucket: AsyncTokenBucket | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._http = http
         self._tokens = tokens
@@ -45,6 +47,7 @@ class SpotifyHttpClient:
         self._bucket = bucket or AsyncTokenBucket(settings.requests_per_second)
         self._semaphore = asyncio.Semaphore(settings.concurrency)
         self._sleep = sleep
+        self._now = now
         self._requests = 0
 
     @property
@@ -83,6 +86,7 @@ class SpotifyHttpClient:
             httpx.codes.TOO_MANY_REQUESTS,
             f"giving up after {self._settings.max_retries} retries",
             path,
+            self._now(),
         )
 
     async def _send(self, url: str, query: QueryParams) -> httpx.Response:
@@ -114,12 +118,16 @@ class SpotifyHttpClient:
         """
         if retry_after <= self._settings.max_retry_after:
             return
+        resets_at = self._now() + timedelta(seconds=retry_after)
         raise SpotifyRateLimitError(
             httpx.codes.TOO_MANY_REQUESTS,
-            f"rate limited for {_humanize(retry_after)}; the app's quota looks exhausted. "
-            f"Re-run later — committed work is kept. Raise "
+            # The moment, not the duration: an operator has to decide when to come back,
+            # and "22.6h" makes them do the arithmetic that the header already answered.
+            f"rate limited until {resets_at:%H:%M UTC} (in {_humanize(retry_after)}); the "
+            f"app's quota looks exhausted. Re-run then — committed work is kept. Raise "
             f"SPOTIFY_SCRAPER_MAX_RETRY_AFTER above {retry_after:.0f} to wait it out instead",
             path,
+            resets_at,
         )
 
     async def _backoff(self, attempt: int, path: str, *, reason: str) -> None:

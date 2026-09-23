@@ -15,6 +15,7 @@ from spotify_scraper.domain.models import (
     Artist,
     ArtistAlbumLink,
     ArtistCredit,
+    CatalogShape,
     DeepScope,
     EntityLink,
     EntityType,
@@ -22,14 +23,17 @@ from spotify_scraper.domain.models import (
     LibraryStatus,
     Playlist,
     PlaylistTrack,
+    RateLimit,
     RawPayload,
     ReleaseSummary,
     SavedItem,
     ScrapeTask,
+    SearchPage,
     SourceId,
     TaskEntityLink,
     TaskEntityRole,
     TaskKind,
+    TaskListFilter,
     Track,
 )
 from spotify_scraper.domain.ports import CatalogRepository
@@ -65,6 +69,7 @@ class FakeCatalogRepository:
     item_snapshots: dict[str, str] = field(default_factory=dict)
     items_fetched_at: dict[str, datetime] = field(default_factory=dict)
     artist_fetched_at: dict[str, datetime] = field(default_factory=dict)
+    limits: dict[str, RateLimit] = field(default_factory=dict)
     raw: list[RawPayload] = field(default_factory=list)
     tasks: list[ScrapeTask] = field(default_factory=list)
     entity_links: dict[tuple[UUID, EntityType, int], TaskEntityLink] = field(default_factory=dict)
@@ -204,6 +209,23 @@ class FakeCatalogRepository:
     async def recent_tasks(self, limit: int) -> list[ScrapeTask]:
         return list(reversed(self.tasks))[:limit]
 
+    async def list_tasks(
+        self, filters: TaskListFilter, *, limit: int, offset: int
+    ) -> tuple[list[ScrapeTask], int]:
+        tasks = list(reversed(self.tasks))
+        if filters.statuses:
+            tasks = [task for task in tasks if task.status in filters.statuses]
+        if filters.kinds:
+            tasks = [task for task in tasks if task.kind in filters.kinds]
+        if filters.target:
+            needle = filters.target.lower()
+            tasks = [task for task in tasks if task.target and needle in task.target.lower()]
+        if filters.since:
+            tasks = [task for task in tasks if task.started_at >= filters.since]
+        if filters.until:
+            tasks = [task for task in tasks if task.started_at <= filters.until]
+        return tasks[offset : offset + limit], len(tasks)
+
     async def get_task(self, task_id: UUID) -> ScrapeTask | None:
         return next((task for task in self.tasks if task.id == task_id), None)
 
@@ -314,6 +336,16 @@ class FakeCatalogRepository:
         fetched = self.artist_fetched_at.get(value)
         return fetched is None or fetched < stale_before
 
+    async def record_rate_limit(self, limit: RateLimit) -> None:
+        self.limits[limit.endpoint_group] = limit
+
+    async def rate_limits(self) -> list[RateLimit]:
+        return sorted(self.limits.values(), key=lambda limit: limit.endpoint_group)
+
+    async def catalog_shape(self) -> CatalogShape:
+        artists = {artist_id for artist_id, _ in self.links}
+        return CatalogShape(walked_artists=len(artists), album_edges=len(self.links))
+
     async def library_status(self, stale_before: datetime) -> LibraryStatus:
         counts = await self.table_counts()
         return LibraryStatus(
@@ -388,15 +420,22 @@ class FakeGateway:
     album_batches: list[list[str]] = field(default_factory=list)
     track_batches: list[list[str]] = field(default_factory=list)
     album_track_calls: list[str] = field(default_factory=list)
+    artist_calls: int = 0
+    # Pages of candidate ids a label search hands back, keyed by label.
+    label_hits: dict[str, list[SearchPage]] = field(default_factory=dict)
+    label_searches: list[tuple[str, tuple[int, int] | None]] = field(default_factory=list)
     fail_on_album: str | None = None
-    # Raised instead of serving the artist, to stand in for an upstream refusal.
+    # Raised instead of serving the entity, to stand in for an upstream refusal.
     artist_failure: Exception | None = None
+    album_failure: Exception | None = None
+    label_search_failure: Exception | None = None
 
     async def search_artists(self, query: str, limit: int) -> list[Artist]:
         self.searched.append(query)
         return self.search_results[:limit]
 
     async def get_artist(self, artist_id: str) -> Fetched[Artist]:
+        self.artist_calls += 1
         if self.artist_failure is not None:
             raise self.artist_failure
         return wrap(self.artist, EntityType.artist, SourceId(value=artist_id))
@@ -410,6 +449,8 @@ class FakeGateway:
 
     async def get_albums(self, album_ids: Sequence[str]) -> list[Fetched[Album]]:
         self.album_batches.append(list(album_ids))
+        if self.album_failure is not None:
+            raise self.album_failure
         if self.fail_on_album in album_ids:
             raise RuntimeError("upstream exploded")
         return [
@@ -417,6 +458,18 @@ class FakeGateway:
             for i in album_ids
             if i in self.albums
         ]
+
+    async def iter_label_albums(
+        self,
+        label: str,
+        *,
+        years: tuple[int, int] | None = None,
+    ) -> AsyncIterator[SearchPage]:
+        self.label_searches.append((label, years))
+        if self.label_search_failure is not None:
+            raise self.label_search_failure
+        for page in self.label_hits.get(label, []):
+            yield page
 
     async def iter_album_tracks(self, album_id: str) -> AsyncIterator[Fetched[Track]]:
         self.album_track_calls.append(album_id)

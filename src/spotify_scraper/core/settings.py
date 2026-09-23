@@ -25,6 +25,9 @@ class ApiSettings(BaseSettings):
     # Spotify answers an exhausted daily quota with a Retry-After of many hours. Waiting
     # that out is indistinguishable from a hang, so past this the run stops instead.
     max_retry_after: float = Field(default=300.0, gt=0)
+    # Behaviour the OpenAPI schema does not describe, such as the `label:` search filter.
+    # Off by default: unlike a deprecated endpoint, it carries no promise at all.
+    allow_undocumented: bool = False
     # Loopback redirect for the PKCE login. Spotify rejects `localhost` and wildcards, so
     # this must stay an explicit 127.0.0.1 URL and match the Dashboard entry exactly.
     redirect_host: str = "127.0.0.1"
@@ -119,6 +122,12 @@ class ScrapeSettings(BaseSettings):
         if isinstance(value, str):
             return tuple(part.strip() for part in value.split(",") if part.strip())
         return tuple(value)
+
+
+def parse_album_groups(raw: str) -> tuple[AlbumGroup, ...]:
+    """Read a comma-separated list of release groups, falling back to the two core ones."""
+    groups = tuple(AlbumGroup(part.strip()) for part in raw.split(",") if part.strip())
+    return groups or DEFAULT_ALBUM_GROUPS
 
 
 class Settings(BaseSettings):

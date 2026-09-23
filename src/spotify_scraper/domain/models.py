@@ -71,6 +71,7 @@ class TaskKind(StrEnum):
     my_playlists = "my_playlists"
     playlist = "playlist"
     deepen = "deepen"
+    label = "label"
 
 
 class DeepScope(StrEnum):
@@ -241,6 +242,23 @@ class Playlist:
 
 
 @dataclass(frozen=True, slots=True)
+class SearchPage:
+    """One page of search hits, as identifiers only.
+
+    A search answers with simplified objects, so a hit is a candidate to be fetched rather
+    than an entity. ``truncated`` says the walk reached as far as the provider will page,
+    so there may be more hits that cannot be asked for.
+
+    There is no count here on purpose: Spotify's ``total`` for a search is a lower bound
+    that grows as you page (10, then 100, then 233 for one real label), so the only honest
+    end of a result set is the first empty page.
+    """
+
+    source_ids: tuple[SourceId, ...]
+    truncated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class ArtistAlbumLink:
     """Edge from ``/artists/{id}/albums``, carrying the ``album_group`` qualifier."""
 
@@ -290,6 +308,31 @@ class ReleaseSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class CatalogShape:
+    """How large a walked artist turns out to be, measured rather than assumed."""
+
+    walked_artists: int
+    album_edges: int
+
+    @property
+    def albums_per_artist(self) -> float | None:
+        """``None`` until something has been walked: there is nothing to average yet."""
+        if self.walked_artists == 0:
+            return None
+        return self.album_edges / self.walked_artists
+
+
+@dataclass(frozen=True, slots=True)
+class RateLimit:
+    """A refusal, remembered. The only evidence there is about the allowance."""
+
+    endpoint_group: str
+    endpoint: str
+    resets_at: datetime
+    observed_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class LibraryStatus:
     """Read model: how much of the library is stored, and how much a sweep still owes."""
 
@@ -325,6 +368,17 @@ class ScrapeTask:
     finished_at: datetime | None = None
     counters: dict[str, int] = field(default_factory=dict)
     error: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TaskListFilter:
+    """Optional predicates for browsing the local task history."""
+
+    statuses: tuple[TaskStatus, ...] = ()
+    kinds: tuple[TaskKind, ...] = ()
+    target: str | None = None
+    since: datetime | None = None
+    until: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

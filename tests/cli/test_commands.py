@@ -6,7 +6,7 @@ from typer.testing import CliRunner
 
 from spotify_scraper.cli.app import app
 from spotify_scraper.core.container import AppContext
-from spotify_scraper.domain.models import AlbumGroup
+from spotify_scraper.domain.models import AlbumGroup, TaskStatus
 from tests.application.fakes import FakeCatalogRepository, FakeGateway
 from tests.db.factories import ALBUM_ID, ARTIST_ID, make_album, make_artist, make_link, sid
 
@@ -208,11 +208,11 @@ def test_scrape_reports_the_task_id(runner: CliRunner) -> None:
     assert UUID(json.loads(result.output)["task_id"])
 
 
-def test_show_task_reports_linked_entity_counts(runner: CliRunner) -> None:
+def test_task_show_reports_linked_entity_counts(runner: CliRunner) -> None:
     scrape = runner.invoke(app, ["--output-format", "json", "scrape", "artist", ARTIST_ID])
     task_id = json.loads(scrape.output)["task_id"]
 
-    result = runner.invoke(app, ["--output-format", "json", "show", "task", task_id])
+    result = runner.invoke(app, ["--output-format", "json", "task", "show", task_id])
 
     payload = json.loads(result.output)
     assert payload["task"]["id"] == task_id
@@ -222,25 +222,25 @@ def test_show_task_reports_linked_entity_counts(runner: CliRunner) -> None:
     assert payload["entity_counts"]["artist"] >= 1
 
 
-def test_show_task_renders_a_table(runner: CliRunner) -> None:
+def test_task_show_renders_a_table(runner: CliRunner) -> None:
     scrape = runner.invoke(app, ["--output-format", "json", "scrape", "artist", ARTIST_ID])
     task_id = json.loads(scrape.output)["task_id"]
 
-    result = runner.invoke(app, ["show", "task", task_id])
+    result = runner.invoke(app, ["task", "show", task_id])
 
     assert result.exit_code == 0
     assert "Linked entities" in result.output
 
 
-def test_show_task_with_an_unknown_id_exits_non_zero(runner: CliRunner) -> None:
-    result = runner.invoke(app, ["show", "task", str(uuid4())])
+def test_task_show_with_an_unknown_id_exits_non_zero(runner: CliRunner) -> None:
+    result = runner.invoke(app, ["task", "show", str(uuid4())])
 
     assert result.exit_code == 1
     assert "no task with id" in result.output
 
 
-def test_show_task_rejects_a_malformed_id(runner: CliRunner) -> None:
-    assert runner.invoke(app, ["show", "task", "not-a-uuid"]).exit_code != 0
+def test_task_show_rejects_a_malformed_id(runner: CliRunner) -> None:
+    assert runner.invoke(app, ["task", "show", "not-a-uuid"]).exit_code != 0
 
 
 def test_two_scrapes_accumulate_tasks_on_the_artist(runner: CliRunner) -> None:
@@ -269,31 +269,75 @@ def test_show_stats_renders_a_table(runner: CliRunner, context: AppContext) -> N
     assert "Row counts" in result.output
 
 
-def test_show_tasks_lists_recent_tasks(runner: CliRunner) -> None:
+def test_task_list_lists_recent_tasks(runner: CliRunner) -> None:
     runner.invoke(app, ["scrape", "artist", ARTIST_ID])
 
-    result = runner.invoke(app, ["--output-format", "json", "show", "tasks"])
+    result = runner.invoke(app, ["--output-format", "json", "task", "list"])
 
     payload = json.loads(result.output)
-    assert len(payload) == 1
-    assert payload[0]["kind"] == "artist_catalog"
-    assert payload[0]["children"] == []
+    assert payload["total"] == 1
+    assert len(payload["tasks"]) == 1
+    assert payload["tasks"][0]["kind"] == "artist_catalog"
 
 
-def test_show_tasks_renders_a_tree(runner: CliRunner) -> None:
+def test_task_list_renders_a_table(runner: CliRunner) -> None:
     runner.invoke(app, ["scrape", "artist", ARTIST_ID])
 
-    result = runner.invoke(app, ["show", "tasks"])
+    result = runner.invoke(app, ["task", "list"])
 
     assert result.exit_code == 0
-    assert "Tasks" in result.output
+    assert "Tasks (1 matching)" in result.output
 
 
-def test_show_tasks_with_nothing_stored(runner: CliRunner) -> None:
-    result = runner.invoke(app, ["show", "tasks"])
+def test_task_list_with_nothing_stored(runner: CliRunner) -> None:
+    result = runner.invoke(app, ["task", "list"])
 
     assert result.exit_code == 0
-    assert "No tasks yet" in result.output
+    assert "No matching tasks" in result.output
+
+
+def test_task_list_filters_by_status_and_target(
+    runner: CliRunner, repository: FakeCatalogRepository
+) -> None:
+    runner.invoke(app, ["scrape", "artist", ARTIST_ID])
+    repository.tasks[0].status = TaskStatus.partial
+
+    result = runner.invoke(
+        app,
+        ["--output-format", "json", "task", "list", "--status", "partial", "--target", ARTIST_ID],
+    )
+
+    payload = json.loads(result.output)
+    assert payload["total"] == 1
+    assert payload["tasks"][0]["status"] == "partial"
+
+
+def test_task_resume_reuses_the_same_task_id(
+    runner: CliRunner, repository: FakeCatalogRepository
+) -> None:
+    scrape = runner.invoke(app, ["--output-format", "json", "scrape", "artist", ARTIST_ID])
+    task_id = json.loads(scrape.output)["task_id"]
+    repository.tasks[0].status = TaskStatus.partial
+
+    result = runner.invoke(app, ["--output-format", "json", "task", "resume", task_id])
+
+    payload = json.loads(result.output)
+    assert payload["task_id"] == task_id
+    assert repository.tasks[0].status is TaskStatus.succeeded
+    assert repository.tasks[0].counters["albums"] == 2
+
+
+def test_task_resume_running_requires_force(
+    runner: CliRunner, repository: FakeCatalogRepository
+) -> None:
+    scrape = runner.invoke(app, ["--output-format", "json", "scrape", "artist", ARTIST_ID])
+    task_id = json.loads(scrape.output)["task_id"]
+    repository.tasks[0].status = TaskStatus.running
+
+    result = runner.invoke(app, ["task", "resume", task_id])
+
+    assert result.exit_code == 1
+    assert "use --force" in result.output
 
 
 # --- backfill --------------------------------------------------------------

@@ -21,6 +21,12 @@ import structlog
 
 from spotify_scraper.application.dto import ScrapeReport, ScrapeRequest
 from spotify_scraper.application.progress import NullProgressReporter
+from spotify_scraper.application.queries import (
+    REQUESTS_PER_ALBUM,
+    REQUESTS_PER_ALBUM_WITH_TRACKS,
+    CostEstimate,
+)
+from spotify_scraper.application.quota import remember
 from spotify_scraper.application.scrape_artist import ScrapeArtistUseCase
 from spotify_scraper.application.stop import StopController, StopReason
 from spotify_scraper.domain.errors import QuotaExhaustedError, ScraperError
@@ -89,7 +95,10 @@ class DeepenRequest:
     market: str | None = None
     include_groups: tuple[AlbumGroup, ...] = (AlbumGroup.album, AlbumGroup.single)
     fetch_tracks: bool = True
-    fetch_full_tracks: bool = True
+    # Off where `ScrapeRequest` has it on. The per-track read buys ISRC and popularity and
+    # costs twenty times the rest of an album put together; at this scale that is the
+    # difference between a run of thousands of requests and one of millions.
+    fetch_full_tracks: bool = False
     store_raw_payloads: bool = True
     dry_run: bool = False
 
@@ -100,6 +109,7 @@ class DeepenReport:
     status: TaskStatus
     started_at: datetime
     candidates: int
+    estimate: CostEstimate
     finished_at: datetime | None = None
     counters: dict[str, int] = field(default_factory=dict)
     child_task_ids: tuple[UUID, ...] = ()
@@ -114,6 +124,8 @@ class DeepenReport:
             "started_at": self.started_at.isoformat(),
             "finished_at": self.finished_at.isoformat() if self.finished_at else None,
             "candidates": self.candidates,
+            "albums_per_artist": self.estimate.albums_per_artist,
+            "estimated_requests": self.estimate.requests,
             "counters": self.counters,
             "child_task_ids": [str(task_id) for task_id in self.child_task_ids],
             "stop_reason": self.stop_reason.value if self.stop_reason else None,
@@ -144,30 +156,41 @@ class DeepenUseCase:
         self._progress = progress or NullProgressReporter()
         self._clock = clock
 
-    async def execute(self, request: DeepenRequest) -> DeepenReport:
-        candidates = await self._candidates(request)
-        task = self._new_task(request, len(candidates))
+    async def execute(
+        self, request: DeepenRequest, *, existing_task: ScrapeTask | None = None
+    ) -> DeepenReport:
+        candidates, estimate = await self._survey(request)
+        task = existing_task or self._new_task(request, len(candidates))
+        if existing_task is not None:
+            _resume(task)
         if request.dry_run:
-            return self._report(task, TaskStatus.succeeded, Counter(), len(candidates), ())
+            return self._report(task, TaskStatus.succeeded, Counter(), estimate, ())
 
         async with self._uow_factory(task.id) as uow:
             await uow.catalog.save_task(task)
             await uow.commit()
 
-        counters: Counter[str] = Counter()
+        counters: Counter[str] = Counter(task.counters)
         children: list[UUID] = []
         status, error = await self._walk(task, request, candidates, counters, children)
-        return await self._finish(
-            task, status, counters, len(candidates), tuple(children), error=error
-        )
+        return await self._finish(task, status, counters, estimate, tuple(children), error=error)
 
-    async def _candidates(self, request: DeepenRequest) -> list[SourceId]:
+    async def _survey(self, request: DeepenRequest) -> tuple[list[SourceId], CostEstimate]:
+        """Who is owed, and what walking them would cost at the rate already observed."""
         async with self._uow_factory() as uow:
-            return await uow.catalog.artists_to_deepen(
+            candidates = await uow.catalog.artists_to_deepen(
                 sources=request.sources,
                 scope=request.scope,
                 stale_before=self._clock() - request.stale_after,
             )
+            shape = await uow.catalog.catalog_shape()
+        return candidates, CostEstimate(
+            artists=len(candidates),
+            albums_per_artist=shape.albums_per_artist,
+            requests_per_album=(
+                REQUESTS_PER_ALBUM_WITH_TRACKS if request.fetch_full_tracks else REQUESTS_PER_ALBUM
+            ),
+        )
 
     async def _walk(
         self,
@@ -186,6 +209,7 @@ class DeepenUseCase:
             except QuotaExhaustedError as exc:
                 self._stop.request(StopReason.quota)
                 log.warning("deepen stopped on quota", artist=source_id.value)
+                await remember(self._uow_factory, exc)
                 return TaskStatus.partial, str(exc)
             except ScraperError as exc:
                 log.exception("deepen failed", artist=source_id.value)
@@ -228,6 +252,10 @@ class DeepenUseCase:
                 "stale_after_days": request.stale_after.days,
                 "candidates": candidates,
                 "market": request.market,
+                "include_groups": [group.value for group in request.include_groups],
+                "fetch_tracks": request.fetch_tracks,
+                "fetch_full_tracks": request.fetch_full_tracks,
+                "store_raw_payloads": request.store_raw_payloads,
                 "dry_run": request.dry_run,
             },
         )
@@ -237,7 +265,7 @@ class DeepenUseCase:
         task: ScrapeTask,
         status: TaskStatus,
         counters: Counter[str],
-        candidates: int,
+        estimate: CostEstimate,
         children: tuple[UUID, ...],
         *,
         error: str | None = None,
@@ -249,14 +277,14 @@ class DeepenUseCase:
         async with self._uow_factory(task.id) as uow:
             await uow.catalog.save_task(task)
             await uow.commit()
-        return self._report(task, status, counters, candidates, children, error=error)
+        return self._report(task, status, counters, estimate, children, error=error)
 
     def _report(
         self,
         task: ScrapeTask,
         status: TaskStatus,
         counters: Counter[str],
-        candidates: int,
+        estimate: CostEstimate,
         children: tuple[UUID, ...],
         *,
         error: str | None = None,
@@ -266,10 +294,17 @@ class DeepenUseCase:
             status=status,
             started_at=task.started_at,
             finished_at=task.finished_at,
-            candidates=candidates,
+            candidates=estimate.artists,
+            estimate=estimate,
             counters=dict(counters),
             child_task_ids=children,
             stop_reason=self._stop.check(),
             error=error,
             dry_run=bool(task.params.get("dry_run")),
         )
+
+
+def _resume(task: ScrapeTask) -> None:
+    task.status = TaskStatus.running
+    task.finished_at = None
+    task.error = None

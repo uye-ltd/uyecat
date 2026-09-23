@@ -183,6 +183,10 @@ class ArtistSearchSchema(SpotifySchema):
     artists: PagingSchema[ArtistSchema] | None = None
 
 
+class AlbumSearchSchema(SpotifySchema):
+    albums: PagingSchema[SimplifiedAlbumSchema] | None = None
+
+
 class ApiErrorBodySchema(SpotifySchema):
     status: int | None = None
     message: str | None = None

@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 from spotify_scraper.domain.errors import QuotaExhaustedError, ScraperError
 
 
@@ -7,6 +9,10 @@ class SpotifyError(ScraperError):
 
 class SpotifyAuthError(SpotifyError):
     """Token acquisition failed or credentials are missing."""
+
+
+class SpotifyUndocumentedError(SpotifyError):
+    """A request was refused because the OpenAPI schema does not describe it."""
 
 
 class SpotifyApiError(SpotifyError):
@@ -25,6 +31,18 @@ class SpotifyNotFoundError(SpotifyApiError):
 
 class SpotifyRateLimitError(SpotifyApiError, QuotaExhaustedError):
     """Rate limit exhausted after the configured number of retries (HTTP 429)."""
+
+    def __init__(
+        self,
+        status_code: int,
+        message: str,
+        endpoint: str,
+        resets_at: datetime | None = None,
+    ) -> None:
+        SpotifyApiError.__init__(self, status_code, message, endpoint)
+        # Unknown when the refusal carried no Retry-After; treat that as "already over",
+        # since the only honest thing to report is that we cannot say.
+        self.resets_at = resets_at or datetime.now(UTC)
 
 
 class SpotifyEndpointRetiredError(SpotifyApiError):

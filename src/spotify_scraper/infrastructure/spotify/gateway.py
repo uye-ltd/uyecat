@@ -15,6 +15,7 @@ from spotify_scraper.domain.models import (
     EntityType,
     Fetched,
     RawPayload,
+    SearchPage,
     SourceId,
     Track,
 )
@@ -24,10 +25,16 @@ from spotify_scraper.infrastructure.spotify.errors import (
     SpotifyApiError,
     SpotifyEndpointRetiredError,
     SpotifyNotFoundError,
+    SpotifyUndocumentedError,
+)
+from spotify_scraper.infrastructure.spotify.labels import (
+    UNDOCUMENTED_LABEL_FILTER,
+    label_query,
 )
 from spotify_scraper.infrastructure.spotify.pagination import SAFE_PAGE_LIMIT, iter_items
 from spotify_scraper.infrastructure.spotify.schemas import (
     AlbumSchema,
+    AlbumSearchSchema,
     ArtistSchema,
     ArtistSearchSchema,
     SeveralAlbumsSchema,
@@ -41,6 +48,9 @@ log = structlog.get_logger(__name__)
 
 ALBUM_BATCH_SIZE = 20
 TRACK_BATCH_SIZE = 50
+
+# /search refuses an offset past this, so one query reaches at most 1000 hits.
+SEARCH_OFFSET_CAP = 1000
 
 
 class SpotifyCatalogGateway:
@@ -58,6 +68,7 @@ class SpotifyCatalogGateway:
         album_page_size: int = SAFE_PAGE_LIMIT,
         track_page_size: int = TRACK_BATCH_SIZE,
         allow_deprecated: bool = False,
+        allow_undocumented: bool = False,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._client = client
@@ -65,6 +76,7 @@ class SpotifyCatalogGateway:
         self._album_page_size = album_page_size
         self._track_page_size = track_page_size
         self._batch_enabled = allow_deprecated
+        self._allow_undocumented = allow_undocumented
         self._clock = clock
 
     async def search_artists(self, query: str, limit: int) -> list[Artist]:
@@ -85,6 +97,60 @@ class SpotifyCatalogGateway:
         page = ArtistSearchSchema.model_validate(payload).artists
         found = (mappers.to_artist(item) for item in (page.items if page else ()))
         return [artist for artist in found if artist is not None]
+
+    async def iter_label_albums(
+        self,
+        label: str,
+        *,
+        years: tuple[int, int] | None = None,
+    ) -> AsyncIterator[SearchPage]:
+        """Yield pages of album ids a label search returns.
+
+        Hits are simplified albums, which carry no ``label``, so these are candidates: the
+        caller confirms each one against the real field on the full album.
+
+        Paging runs until an empty page. Neither ``total`` nor ``next`` can be trusted to
+        say when that is — ``total`` is a lower bound that grows as you page, and ``next``
+        comes back null on the first page of a result set that has many more.
+        """
+        self._require_undocumented()
+        offset = 0
+        while offset < SEARCH_OFFSET_CAP:
+            source_ids = await self._search_albums(label, years, offset=offset)
+            if not source_ids:
+                return
+            offset += len(source_ids)
+            yield SearchPage(source_ids=source_ids, truncated=offset >= SEARCH_OFFSET_CAP)
+        log.warning(
+            "label search reached the offset cap; narrow it with a year range",
+            label=label,
+            years=years,
+            reachable=SEARCH_OFFSET_CAP,
+        )
+
+    async def _search_albums(
+        self,
+        label: str,
+        years: tuple[int, int] | None,
+        *,
+        offset: int,
+    ) -> tuple[SourceId, ...]:
+        params: dict[str, str | int | None] = {
+            "q": label_query(label, years),
+            "type": "album",
+            "limit": SAFE_PAGE_LIMIT,
+            "offset": offset,
+            "market": self._market,
+        }
+        payload = await self._client.get("/search", params)
+        page = AlbumSearchSchema.model_validate(payload).albums
+        return tuple(mappers.source_id_of(item) for item in (page.items if page else ()) if item.id)
+
+    def _require_undocumented(self) -> None:
+        """Refuse behaviour the OpenAPI schema does not describe unless it was asked for."""
+        if self._allow_undocumented:
+            return
+        raise SpotifyUndocumentedError(UNDOCUMENTED_LABEL_FILTER)
 
     async def get_artist(self, artist_id: str) -> Fetched[Artist]:
         endpoint = f"/artists/{artist_id}"

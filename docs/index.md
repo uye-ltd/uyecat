@@ -24,6 +24,7 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 | Command | Purpose |
 |---------|---------|
 | `scrape artist <id\|uri\|url\|name>` | Walk an artist's releases and tracks into Postgres |
+| `scrape label <name>` | A label's albums, confirmed against each album's own `label` |
 | `library followed` | Artists you follow |
 | `library saved-tracks` | Your Liked Songs, with their albums and artists |
 | `library saved-albums` | Your saved albums |
@@ -34,7 +35,9 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 | `auth login` / `status` / `logout` | Authorize this machine (PKCE) |
 | `search artist <query>` | Look up artists in the Spotify catalog; writes nothing |
 | `show artist <id\|name>` | Print a stored artist, its releases and the tasks that found it |
-| `show task <uuid>` | One task: its parameters, counters and the entities it found |
+| `task list` | Filterable, paginated local task history |
+| `task show <uuid>` | One task: its parameters, counters and the entities it found |
+| `task resume <uuid>` | Continue an incomplete task with the same UUID |
 | `show stats` | Row counts per table and the most recent scrape tasks |
 | `backfill` | Replay stored API responses through the current mappers; no API calls |
 | `db upgrade` / `downgrade` / `current` / `reset` | Alembic wrappers |

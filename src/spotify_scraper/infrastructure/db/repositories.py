@@ -13,6 +13,7 @@ from sqlalchemy import CompoundSelect, Select, Table, and_, case, delete, func, 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.elements import ColumnElement
 
 from spotify_scraper.domain.models import (
     Album,
@@ -21,6 +22,7 @@ from spotify_scraper.domain.models import (
     Artist,
     ArtistAlbumLink,
     ArtistCredit,
+    CatalogShape,
     DataSource,
     DeepScope,
     EntityLink,
@@ -29,12 +31,14 @@ from spotify_scraper.domain.models import (
     LibraryStatus,
     Playlist,
     PlaylistTrack,
+    RateLimit,
     RawPayload,
     ReleaseSummary,
     ScrapeTask,
     SourceId,
     TaskEntityRole,
     TaskKind,
+    TaskListFilter,
     Track,
 )
 from spotify_scraper.infrastructure.db import mappers
@@ -57,6 +61,7 @@ from spotify_scraper.infrastructure.db.models import (
     PlaylistImageRow,
     PlaylistRow,
     PlaylistTrackRow,
+    RateLimitRow,
     RawPayloadRow,
     TaskEntityRow,
     TaskRow,
@@ -510,6 +515,26 @@ class SqlAlchemyCatalogRepository:
         rows = (await self._session.execute(stmt)).scalars().all()
         return [mappers.to_task(row) for row in rows]
 
+    async def list_tasks(
+        self, filters: TaskListFilter, *, limit: int, offset: int
+    ) -> tuple[list[ScrapeTask], int]:
+        predicates: list[ColumnElement[bool]] = []
+        if filters.statuses:
+            predicates.append(TaskRow.status.in_(filters.statuses))
+        if filters.kinds:
+            predicates.append(TaskRow.kind.in_(filters.kinds))
+        if filters.target:
+            predicates.append(TaskRow.target.ilike(f"%{filters.target}%"))
+        if filters.since:
+            predicates.append(TaskRow.started_at >= filters.since)
+        if filters.until:
+            predicates.append(TaskRow.started_at <= filters.until)
+        stmt = select(TaskRow).where(*predicates).order_by(TaskRow.started_at.desc())
+        count_stmt = select(func.count()).select_from(TaskRow).where(*predicates)
+        rows = (await self._session.execute(stmt.limit(limit).offset(offset))).scalars().all()
+        total = (await self._session.execute(count_stmt)).scalar_one()
+        return [mappers.to_task(row) for row in rows], total
+
     async def child_tasks(self, task_id: UUID) -> list[ScrapeTask]:
         stmt = select(TaskRow).where(TaskRow.parent_id == task_id).order_by(TaskRow.started_at)
         rows = (await self._session.execute(stmt)).scalars().all()
@@ -695,6 +720,42 @@ class SqlAlchemyCatalogRepository:
             album_credits = album_credits.where(AlbumArtistRow.position == 0)
             track_credits = track_credits.where(TrackArtistRow.position == 0)
         return album_credits.union(track_credits, enumerated)
+
+    async def record_rate_limit(self, limit: RateLimit) -> None:
+        """Keep the newest refusal per group; an older one says nothing once it is stale."""
+        await self._upsert(
+            RateLimitRow,
+            [
+                {
+                    "endpoint_group": limit.endpoint_group,
+                    "endpoint": limit.endpoint,
+                    "resets_at": limit.resets_at,
+                    "observed_at": limit.observed_at,
+                }
+            ],
+        )
+
+    async def rate_limits(self) -> list[RateLimit]:
+        stmt = select(RateLimitRow).order_by(RateLimitRow.endpoint_group)
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [
+            RateLimit(
+                endpoint_group=row.endpoint_group,
+                endpoint=row.endpoint,
+                resets_at=row.resets_at,
+                observed_at=row.observed_at,
+            )
+            for row in rows
+        ]
+
+    async def catalog_shape(self) -> CatalogShape:
+        """Average an artist's release count from the walks already done."""
+        stmt = select(
+            func.count(func.distinct(ArtistAlbumRow.artist_id)),
+            func.count(),
+        ).select_from(ArtistAlbumRow)
+        artists, edges = (await self._session.execute(stmt)).one()
+        return CatalogShape(walked_artists=artists, album_edges=edges)
 
     async def library_status(self, stale_before: datetime) -> LibraryStatus:
         """One row of headline numbers, so a sweep can be sized before it is started."""

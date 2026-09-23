@@ -2,12 +2,15 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from spotify_scraper.core.settings import (
+    DEFAULT_ALBUM_GROUPS,
     DEFAULT_INCLUDE_GROUPS,
     ApiSettings,
     DbSettings,
     ScrapeSettings,
     get_settings,
+    parse_album_groups,
 )
+from spotify_scraper.domain.models import AlbumGroup
 from tests.conftest import make_api_settings
 
 
@@ -113,3 +116,24 @@ def test_page_sizes_are_capped_at_the_api_maximum() -> None:
 
 def test_get_settings_is_cached() -> None:
     assert get_settings() is get_settings()
+
+
+# --- release groups ---------------------------------------------------------
+
+
+def test_release_groups_are_read_from_a_list() -> None:
+    assert parse_album_groups("album,single") == (AlbumGroup.album, AlbumGroup.single)
+
+
+def test_spacing_around_release_groups_is_ignored() -> None:
+    assert parse_album_groups(" album , appears_on ") == (AlbumGroup.album, AlbumGroup.appears_on)
+
+
+def test_an_empty_list_of_release_groups_falls_back() -> None:
+    assert parse_album_groups("") == DEFAULT_ALBUM_GROUPS
+    assert parse_album_groups(" , ") == DEFAULT_ALBUM_GROUPS
+
+
+def test_an_unknown_release_group_is_rejected() -> None:
+    with pytest.raises(ValueError, match="sideways"):
+        parse_album_groups("album,sideways")

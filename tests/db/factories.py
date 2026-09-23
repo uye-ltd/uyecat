@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import uuid4
 
+from spotify_scraper.domain.errors import QuotaExhaustedError
 from spotify_scraper.domain.models import (
     Album,
     AlbumGroup,
@@ -153,3 +154,13 @@ def make_playlist_track(track: Track | None = None, **overrides: Any) -> Playlis
         ),
     }
     return PlaylistTrack(**(defaults | overrides))
+
+
+QUOTA_RESETS_AT = datetime(2026, 9, 21, 1, 40, tzinfo=UTC)
+
+
+def make_quota_error(
+    endpoint: str = "/me/playlists",
+    resets_at: datetime = QUOTA_RESETS_AT,
+) -> QuotaExhaustedError:
+    return QuotaExhaustedError(f"rate limited until {resets_at:%H:%M UTC}", endpoint, resets_at)

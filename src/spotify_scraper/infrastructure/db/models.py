@@ -257,6 +257,21 @@ class TrackRow(TimestampMixin, Base):
     )
 
 
+class RateLimitRow(Base):
+    """The newest refusal per endpoint group.
+
+    One row per group, replaced on each observation: an older refusal tells us nothing once
+    a newer one exists, and the allowance itself is never reported by the API.
+    """
+
+    __tablename__ = "rate_limits"
+
+    endpoint_group: Mapped[str] = mapped_column(Text, primary_key=True)
+    endpoint: Mapped[str] = mapped_column(Text)
+    resets_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PlaylistRow(TimestampMixin, Base):
     __tablename__ = "playlists"
 

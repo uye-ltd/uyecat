@@ -13,6 +13,7 @@ from spotify_scraper.cli.commands import (
     scrape_app,
     search_app,
     show_app,
+    task_app,
 )
 from spotify_scraper.utils.console import get_console
 from spotify_scraper.utils.output import OutputFormat
@@ -23,6 +24,7 @@ app.add_typer(library_app, name="library")
 app.add_typer(auth_app, name="auth")
 app.add_typer(search_app, name="search")
 app.add_typer(show_app, name="show")
+app.add_typer(task_app, name="task")
 app.add_typer(db_app, name="db")
 app.add_typer(backfill_app, name="backfill")
 app.add_typer(completion_app, name="completion")

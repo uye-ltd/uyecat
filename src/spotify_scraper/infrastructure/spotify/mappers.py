@@ -43,6 +43,11 @@ def _spotify_url(urls: ExternalUrlsSchema | None) -> str | None:
     return urls.spotify if urls else None
 
 
+def source_id_of(schema: AlbumBaseSchema) -> SourceId:
+    """Build just the identity of a hit, which is all a simplified object is wanted for."""
+    return _source_id(schema.id or "", schema.uri, schema.href, schema.external_urls)
+
+
 def _source_id(
     value: str,
     uri: str | None,

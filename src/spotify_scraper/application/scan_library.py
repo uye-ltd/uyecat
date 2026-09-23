@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 import structlog
 
 from spotify_scraper.application.progress import NullProgressReporter
+from spotify_scraper.application.quota import remember
 from spotify_scraper.application.stop import StopController, StopReason
 from spotify_scraper.domain.errors import QuotaExhaustedError, ScraperError
 from spotify_scraper.domain.models import (
@@ -185,9 +186,13 @@ class ScanLibraryUseCase:
         self._progress = progress or NullProgressReporter()
         self._clock = clock
 
-    async def execute(self, request: ScanRequest) -> ScanReport:
-        task = self._new_task(request)
-        counters: Counter[str] = Counter()
+    async def execute(
+        self, request: ScanRequest, *, existing_task: ScrapeTask | None = None
+    ) -> ScanReport:
+        task = existing_task or self._new_task(request)
+        if existing_task is not None:
+            _resume(task)
+        counters: Counter[str] = Counter(task.counters)
         async with self._uow_factory(task.id) as uow:
             await uow.catalog.save_task(task)
             await uow.commit()
@@ -201,6 +206,7 @@ class ScanLibraryUseCase:
             # Not a failure: the allowance is spent and everything committed is good.
             self._stop.request(StopReason.quota)
             log.warning("library scan stopped on quota", source=request.source.value)
+            await remember(self._uow_factory, exc)
             return await self._finish(task, request, counters, TaskStatus.partial, error=str(exc))
         except ScraperError as exc:
             log.exception("library scan failed", source=request.source.value)
@@ -401,6 +407,7 @@ class ScanLibraryUseCase:
                 "owned_only": request.owned_only,
                 "force": request.force,
                 "store_raw_payloads": request.store_raw_payloads,
+                "fetch_album_tracks": request.fetch_album_tracks,
             },
         )
 
@@ -431,6 +438,12 @@ class ScanLibraryUseCase:
             stop_reason=reason,
             error=error,
         )
+
+
+def _resume(task: ScrapeTask) -> None:
+    task.status = TaskStatus.running
+    task.finished_at = None
+    task.error = None
 
 
 def _is_current(playlist: Playlist, stored: dict[str, str]) -> bool:

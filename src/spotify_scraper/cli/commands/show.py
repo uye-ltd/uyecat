@@ -1,17 +1,13 @@
 from typing import Annotated, Any
-from uuid import UUID
 
 from rich.table import Table
 from typer import Argument, Context, Option, Typer
 
 from spotify_scraper.application.queries import (
     ArtistView,
-    ListTasksUseCase,
     ShowArtistUseCase,
-    ShowTaskUseCase,
     StatsUseCase,
     StatsView,
-    TaskTree,
 )
 from spotify_scraper.cli.runner import resolve_format, run_with_context
 from spotify_scraper.core.container import AppContext
@@ -81,45 +77,6 @@ def show_stats(
         "recent_tasks": [_task_payload(task) for task in view.recent_tasks],
     }
     render_output(payload, fmt, text_render=lambda: _render_stats(view))
-
-
-@app.command("tasks")
-def show_tasks(
-    ctx: Context,
-    limit: Annotated[int, Option("--limit", "-n", min=1, help="Recent tasks to list.")] = 20,
-) -> None:
-    """Print recent tasks as a tree, with the subtasks each one spawned."""
-    fmt = resolve_format(ctx)
-
-    async def handler(context: AppContext) -> TaskTree:
-        return await ListTasksUseCase(context.uow_factory).execute(limit)
-
-    tree = run_with_context(handler)
-    payload = [
-        {**_task_payload(task), "children": [_task_payload(child) for child in children]}
-        for task, children in tree.roots
-    ]
-    render_output(payload, fmt, text_render=lambda: _render_tree(tree))
-
-
-@app.command("task")
-def show_task(
-    ctx: Context,
-    task_id: Annotated[UUID, Argument(help="Task id, as printed by `scrape` or `show stats`.")],
-) -> None:
-    """Print one task and how many entities of each type it is linked to."""
-    fmt = resolve_format(ctx)
-
-    async def handler(context: AppContext) -> TaskSummary:
-        return await ShowTaskUseCase(context.uow_factory).execute(task_id)
-
-    summary = run_with_context(handler)
-    payload = {
-        "task": _task_payload(summary.task),
-        "entity_counts": summary.entity_counts,
-        "children": [_task_payload(child) for child in summary.children],
-    }
-    render_output(payload, fmt, text_render=lambda: _render_task(summary))
 
 
 def _task_payload(task: ScrapeTask) -> dict[str, Any]:
@@ -197,20 +154,6 @@ def _render_stats(view: StatsView) -> None:
             str(task.counters.get("tracks", 0)),
         )
     console.print(tasks)
-
-
-def _render_tree(tree: TaskTree) -> None:
-    if not tree.roots:
-        console.print("[warning]No tasks yet.[/warning]")
-        return
-    table = Table(title="Tasks")
-    for column in ("started", "kind", "target", "status", "counters"):
-        table.add_column(column)
-    for task, children in tree.roots:
-        table.add_row(*_task_row(task))
-        for child in children:
-            table.add_row(*_task_row(child, indent="  └ "))
-    console.print(table)
 
 
 def _task_row(task: ScrapeTask, indent: str = "") -> tuple[str, str, str, str, str]:

@@ -15,8 +15,8 @@ from spotify_scraper.application.deepen import (
 )
 from spotify_scraper.application.scrape_artist import ScrapeArtistUseCase
 from spotify_scraper.application.stop import RunLimits, StopController, StopReason
-from spotify_scraper.domain.errors import QuotaExhaustedError
 from spotify_scraper.domain.models import (
+    AlbumGroup,
     ArtistCredit,
     DeepScope,
     EntityLink,
@@ -37,10 +37,12 @@ from tests.db.factories import (
     ALBUM_ID,
     ARTIST_ID,
     GUEST_ID,
+    QUOTA_RESETS_AT,
     TRACK_ID,
     make_album,
     make_artist,
     make_link,
+    make_quota_error,
     make_track,
     sid,
 )
@@ -252,13 +254,43 @@ async def test_an_exhausted_quota_is_partial_not_failed(
     make_use_case: Callable[..., DeepenUseCase],
 ) -> None:
     await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
-    gateway.artist_failure = QuotaExhaustedError("rate limited for 23h")
+    gateway.artist_failure = make_quota_error()
 
     report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
 
     assert report.status is TaskStatus.partial
     assert report.stop_reason is StopReason.quota
     assert repository.tasks[-1].status is TaskStatus.partial
+
+
+async def test_a_quota_stops_the_walk_instead_of_grinding_through_the_rest(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    """The whole point: 10k candidates against a spent quota is hours of nothing."""
+    for value in (ARTIST_ID, GUEST_ID, "third-artist"):
+        await seen_by(repository, TaskKind.saved_albums, value)
+    gateway.artist_failure = make_quota_error()
+
+    report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert report.candidates == 3
+    assert report.counters.get("artists", 0) == 0
+    assert gateway.artist_calls == 1
+
+
+async def test_the_refusal_is_remembered(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    gateway.artist_failure = make_quota_error("/artists/abc")
+
+    await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert repository.limits["artists"].resets_at == QUOTA_RESETS_AT
 
 
 async def test_a_dry_run_writes_nothing(
@@ -297,3 +329,64 @@ def test_sources_are_merged_without_duplicates() -> None:
 
 def test_every_source_names_at_least_one_kind() -> None:
     assert all(source.kinds for source in DeepenSource)
+
+
+# --- what a run costs -------------------------------------------------------
+
+
+async def test_the_estimate_comes_from_walks_already_done(
+    repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
+) -> None:
+    """Measured, not assumed: the old constant was wrong by two orders of magnitude."""
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    repository.links[(ARTIST_ID, ALBUM_ID)] = make_link()
+    repository.links[(ARTIST_ID, GUEST_ID)] = make_link(album_source_id=sid(GUEST_ID))
+
+    report = await make_use_case().execute(
+        DeepenRequest(sources=(TaskKind.saved_albums,), dry_run=True)
+    )
+
+    assert report.estimate.albums_per_artist == 2.0
+    assert report.estimate.albums == 2
+
+
+async def test_nothing_walked_yet_means_no_estimate(
+    repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+
+    report = await make_use_case().execute(
+        DeepenRequest(sources=(TaskKind.saved_albums,), dry_run=True)
+    )
+
+    assert report.estimate.albums_per_artist is None
+    assert report.estimate.requests is None
+
+
+async def test_full_tracks_cost_twenty_times_more(
+    repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    repository.links[(ARTIST_ID, ALBUM_ID)] = make_link()
+
+    cheap = await make_use_case().execute(
+        DeepenRequest(sources=(TaskKind.saved_albums,), dry_run=True)
+    )
+    dear = await make_use_case().execute(
+        DeepenRequest(sources=(TaskKind.saved_albums,), fetch_full_tracks=True, dry_run=True)
+    )
+
+    assert dear.estimate.requests_per_album > cheap.estimate.requests_per_album
+
+
+async def test_the_request_carries_the_chosen_groups(
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+
+    await make_use_case().execute(
+        DeepenRequest(sources=(TaskKind.saved_albums,), include_groups=(AlbumGroup.album,))
+    )
+
+    assert repository.tasks[-1].kind is TaskKind.deepen

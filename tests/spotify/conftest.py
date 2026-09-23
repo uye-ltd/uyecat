@@ -1,4 +1,5 @@
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -60,6 +61,10 @@ async def http() -> AsyncIterator[httpx.AsyncClient]:
         yield client
 
 
+# A fixed clock, so a reset instant in a message is assertable.
+FROZEN_NOW = datetime(2026, 9, 21, 1, 0, tzinfo=UTC)
+
+
 @pytest.fixture
 def client(
     http: httpx.AsyncClient,
@@ -73,4 +78,5 @@ def client(
         api_settings,
         bucket=AsyncTokenBucket(1000.0),
         sleep=sleeper,
+        now=lambda: FROZEN_NOW,
     )

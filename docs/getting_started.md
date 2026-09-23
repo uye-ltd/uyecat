@@ -120,9 +120,22 @@ reached is committed.
 already stored is skipped, so each run takes the next slice.
 
 ```bash
-uv run spotify-scraper library status         # what is stored, what is owed
+uv run spotify-scraper library status         # what is stored, what is owed, what is blocked
 uv run spotify-scraper library playlists      # picks up where the last run stopped
 ```
+
+When the allowance runs out, the message says the moment it lifts rather than a duration,
+and `library status` remembers it afterwards — per endpoint group, because they are refused
+separately:
+
+```
+quota   me       blocked until 01:40 UTC (in 46m)
+        search   clear
+```
+
+So a blocked `library playlists` does not stop you scraping a label or running `deepen`;
+those go through different endpoints. There is no way to ask Spotify how much allowance is
+left, so a group only appears here once it has actually refused something.
 
 ## Going deep on the artists
 
@@ -144,6 +157,14 @@ uv run spotify-scraper library deepen --from saved-albums           # tomorrow: 
   counts either way.
 - `--stale-after DAYS` (default 30) — artists fetched more recently are skipped, which is what
   makes repeated runs add up. `0` refreshes everyone.
+- `--include-groups album,single` — worth passing. An average artist's 287 releases are 75%
+  `appears_on`: other people's compilations they feature on, not their catalogue.
+- `--full-tracks` — off by default here, unlike `scrape artist`. It buys ISRC (the key for
+  matching against MusicBrainz) at roughly twenty times the cost of everything else in an
+  album, which at this scale is the difference between thousands of requests and millions.
+
+`library status` and `--dry-run` size the job from walks already done rather than a guess,
+so they print a dash until at least one artist has been walked.
 
 Each artist becomes an `artist_catalog` child task of the deepen task.
 
@@ -151,10 +172,16 @@ Each artist becomes an `artist_catalog` child task of the deepen task.
 
 ```bash
 uv run spotify-scraper show stats                # row counts and recent tasks
-uv run spotify-scraper show task <task-id>       # what one task produced
+uv run spotify-scraper task list                  # task history; filter with --status, --kind or --target
+uv run spotify-scraper task show <task-id>        # what one task produced
+uv run spotify-scraper task resume <task-id>      # continue partial or failed work
 uv run spotify-scraper show artist "Radiohead"   # releases, plus the tasks that found the artist
 uv run spotify-scraper --output-format json show artist "Radiohead" | jq '.releases | length'
 ```
+
+`task resume` retains the task UUID and its already-recorded provenance; its counters accumulate
+across attempts. A task still marked `running` needs `--force`, which is only appropriate after
+confirming the original process has stopped.
 
 Straight SQL works too:
 
@@ -162,6 +189,33 @@ Straight SQL works too:
 docker compose exec postgres psql -U spotify -d spotify -c \
   "select name, release_date, total_tracks from albums order by release_date desc limit 10;"
 ```
+
+## Scraping a label
+
+```bash
+export SPOTIFY_SCRAPER_ALLOW_UNDOCUMENTED=true
+uv run spotify-scraper scrape label "Stroom" --dry-run     # how many, roughly how costly
+uv run spotify-scraper scrape label "Stroom"
+uv run spotify-scraper scrape label "Warp" --exact --year 1990-1999
+```
+
+Spotify has no label entity, so this searches for candidates and then confirms each one
+against the album's own `label`. It needs the opt-in above because the search filter it uses
+is absent from the OpenAPI schema. Confirmed albums are linked to the task as `member`,
+rejected candidates as `discovered` — both are stored:
+
+```bash
+uv run spotify-scraper --output-format json task show <task-id> | jq .entity_counts
+```
+
+`--dry-run` pages the search to its end to count candidates exactly — Spotify's reported
+`total` is a lower bound that grows as you page, so there is no cheaper honest count. If a
+label has more hits than search will page through, the report says `truncated`; narrow it
+with `--year 1990-1999` and run the spans separately.
+
+Read `docs/spotify_api.md` before relying on the results: the search cap, the loose filter
+and the messy label strings all mean this is what Spotify returns and confirms, not a
+guaranteed complete catalogue.
 
 ## Backfilling
 

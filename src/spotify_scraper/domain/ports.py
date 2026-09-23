@@ -12,6 +12,7 @@ from spotify_scraper.domain.models import (
     Artist,
     ArtistAlbumLink,
     ArtistCredit,
+    CatalogShape,
     DeepScope,
     EntityLink,
     EntityType,
@@ -19,12 +20,15 @@ from spotify_scraper.domain.models import (
     LibraryStatus,
     Playlist,
     PlaylistTrack,
+    RateLimit,
     RawPayload,
     ReleaseSummary,
     SavedItem,
     ScrapeTask,
+    SearchPage,
     SourceId,
     TaskKind,
+    TaskListFilter,
     Track,
 )
 
@@ -42,6 +46,13 @@ class CatalogGateway(Protocol):
         artist_id: str,
         include_groups: Sequence[AlbumGroup],
     ) -> AsyncIterator[ArtistAlbumLink]: ...
+
+    def iter_label_albums(
+        self,
+        label: str,
+        *,
+        years: tuple[int, int] | None = None,
+    ) -> AsyncIterator[SearchPage]: ...
 
     async def get_albums(self, album_ids: Sequence[str]) -> list[Fetched[Album]]: ...
 
@@ -122,6 +133,10 @@ class CatalogRepository(Protocol):
 
     async def recent_tasks(self, limit: int) -> list[ScrapeTask]: ...
 
+    async def list_tasks(
+        self, filters: TaskListFilter, *, limit: int, offset: int
+    ) -> tuple[list[ScrapeTask], int]: ...
+
     async def child_tasks(self, task_id: UUID) -> list[ScrapeTask]: ...
 
     async def get_task(self, task_id: UUID) -> ScrapeTask | None: ...
@@ -149,6 +164,12 @@ class CatalogRepository(Protocol):
         scope: DeepScope,
         stale_before: datetime,
     ) -> list[SourceId]: ...
+
+    async def record_rate_limit(self, limit: RateLimit) -> None: ...
+
+    async def rate_limits(self) -> list[RateLimit]: ...
+
+    async def catalog_shape(self) -> CatalogShape: ...
 
     async def library_status(self, stale_before: datetime) -> LibraryStatus: ...
 

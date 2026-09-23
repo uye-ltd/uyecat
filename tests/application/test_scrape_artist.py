@@ -4,7 +4,11 @@ import pytest
 
 from spotify_scraper.application.dto import ScrapeRequest
 from spotify_scraper.application.scrape_artist import ScrapeArtistUseCase
-from spotify_scraper.domain.errors import ArtistNotFoundError
+from spotify_scraper.domain.errors import (
+    ArtistNotFoundError,
+    CatalogUnavailableError,
+    QuotaExhaustedError,
+)
 from spotify_scraper.domain.models import AlbumGroup, ArtistCredit, ExternalIds, TaskStatus
 from spotify_scraper.domain.ports import UnitOfWork, UnitOfWorkFactory
 from tests.application.fakes import FakeCatalogRepository, FakeGateway, FakeUnitOfWork
@@ -16,6 +20,7 @@ from tests.db.factories import (
     make_album,
     make_artist,
     make_link,
+    make_quota_error,
     make_track,
     sid,
 )
@@ -283,3 +288,32 @@ async def test_progress_is_reported_per_release(
 
     assert progress.total == 4
     assert progress.advanced == 4
+
+
+async def test_an_exhausted_quota_is_not_the_artists_fault(
+    gateway: FakeGateway,
+    repository: FakeCatalogRepository,
+    uow_factory: UnitOfWorkFactory,
+) -> None:
+    """It must escape: a failed report here would tell `deepen` to try the next artist."""
+    gateway.album_failure = make_quota_error("/albums")
+
+    with pytest.raises(QuotaExhaustedError):
+        await ScrapeArtistUseCase(gateway, uow_factory).execute(ScrapeRequest(reference=ARTIST_ID))
+
+    # The task is still closed rather than left saying `running`.
+    assert repository.tasks[0].status is TaskStatus.partial
+    assert repository.tasks[0].finished_at is not None
+
+
+async def test_an_ordinary_upstream_failure_is_still_the_artists(
+    gateway: FakeGateway,
+    uow_factory: UnitOfWorkFactory,
+) -> None:
+    gateway.album_failure = CatalogUnavailableError("upstream exploded")
+
+    report = await ScrapeArtistUseCase(gateway, uow_factory).execute(
+        ScrapeRequest(reference=ARTIST_ID)
+    )
+
+    assert report.status is TaskStatus.failed

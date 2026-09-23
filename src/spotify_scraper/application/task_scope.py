@@ -9,17 +9,20 @@ from spotify_scraper.domain.models import (
     Artist,
     ArtistAlbumLink,
     ArtistCredit,
+    CatalogShape,
     DeepScope,
     EntityLink,
     EntityType,
     LibraryStatus,
     Playlist,
     PlaylistTrack,
+    RateLimit,
     RawPayload,
     ReleaseSummary,
     ScrapeTask,
     SourceId,
     TaskKind,
+    TaskListFilter,
     Track,
 )
 from spotify_scraper.domain.ports import CatalogRepository
@@ -129,6 +132,11 @@ class TaskScopedCatalogRepository:
     async def recent_tasks(self, limit: int) -> list[ScrapeTask]:
         return await self._inner.recent_tasks(limit)
 
+    async def list_tasks(
+        self, filters: TaskListFilter, *, limit: int, offset: int
+    ) -> tuple[list[ScrapeTask], int]:
+        return await self._inner.list_tasks(filters, limit=limit, offset=offset)
+
     async def child_tasks(self, task_id: UUID) -> list[ScrapeTask]:
         return await self._inner.child_tasks(task_id)
 
@@ -167,6 +175,15 @@ class TaskScopedCatalogRepository:
         return await self._inner.artists_to_deepen(
             sources=sources, scope=scope, stale_before=stale_before
         )
+
+    async def record_rate_limit(self, limit: RateLimit) -> None:
+        await self._inner.record_rate_limit(limit)
+
+    async def rate_limits(self) -> list[RateLimit]:
+        return await self._inner.rate_limits()
+
+    async def catalog_shape(self) -> CatalogShape:
+        return await self._inner.catalog_shape()
 
     async def library_status(self, stale_before: datetime) -> LibraryStatus:
         return await self._inner.library_status(stale_before)

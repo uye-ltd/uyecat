@@ -2,37 +2,35 @@
 
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import replace
 from datetime import UTC, datetime
 from itertools import batched
 from uuid import UUID, uuid4
 
 import structlog
 
+from spotify_scraper.application.albums import DEFAULT_ALBUM_BATCH, AlbumBatch, AlbumFetcher
 from spotify_scraper.application.dto import ScrapeReport, ScrapeRequest
 from spotify_scraper.application.progress import NullProgressReporter
-from spotify_scraper.domain.errors import ArtistNotFoundError, ScraperError
+from spotify_scraper.domain.errors import (
+    ArtistNotFoundError,
+    QuotaExhaustedError,
+    ScraperError,
+)
 from spotify_scraper.domain.models import (
-    Album,
     Artist,
     ArtistAlbumLink,
-    ArtistCredit,
     EntityLink,
     EntityType,
     Fetched,
-    RawPayload,
     ScrapeTask,
     TaskEntityRole,
     TaskKind,
     TaskStatus,
-    Track,
 )
 from spotify_scraper.domain.ports import CatalogGateway, ProgressReporter, UnitOfWorkFactory
 from spotify_scraper.infrastructure.spotify.refs import parse_artist_ref
 
 log = structlog.get_logger(__name__)
-
-DEFAULT_ALBUM_BATCH = 20
 
 
 class ScrapeArtistUseCase:
@@ -56,12 +54,15 @@ class ScrapeArtistUseCase:
         request: ScrapeRequest,
         *,
         parent_id: UUID | None = None,
+        existing_task: ScrapeTask | None = None,
     ) -> ScrapeReport:
         artist_id = await self._resolve_artist_id(request)
         fetched_artist = await self._gateway.get_artist(artist_id)
         artist = fetched_artist.value
-        task = self._new_task(artist, request, parent_id)
-        counters: Counter[str] = Counter()
+        task = existing_task or self._new_task(artist, request, parent_id)
+        if existing_task is not None:
+            _resume(task)
+        counters: Counter[str] = Counter(task.counters)
 
         links = await self._collect_links(artist, request)
         counters["releases_found"] = len(links)
@@ -107,6 +108,13 @@ class ScrapeArtistUseCase:
             for chunk in batched(links, self._album_batch_size, strict=False):
                 await self._process_album_batch(task, request, chunk, counters)
                 self._progress.advance(len(chunk))
+        except QuotaExhaustedError:
+            # Caught before the general handler and re-raised on purpose. Swallowing it
+            # into a failed report would tell a caller the artist was the problem, and
+            # `deepen` would grind through every remaining artist against a spent quota.
+            log.warning("artist scrape stopped on quota", artist=task.target)
+            await self._persist_finish(_stopped(task, counters, self._clock()))
+            raise
         except ScraperError as exc:
             log.exception("scrape failed", error=str(exc))
             return TaskStatus.failed, str(exc)
@@ -121,51 +129,18 @@ class ScrapeArtistUseCase:
         links: Sequence[ArtistAlbumLink],
         counters: Counter[str],
     ) -> None:
-        fetched_albums = await self._gateway.get_albums(
-            [link.album_source_id.value for link in links]
+        fetcher = AlbumFetcher(
+            self._gateway,
+            fetch_tracks=request.fetch_tracks,
+            fetch_full_tracks=request.fetch_full_tracks,
         )
-        albums = [item.value for item in fetched_albums]
-        raw: list[RawPayload] = [item.raw for item in fetched_albums]
-        counters["albums"] += len(albums)
-        counters["albums_missing"] += len(links) - len(albums)
-
-        tracks: list[Track] = []
-        for album in albums:
-            album_tracks, album_raw = await self._album_tracks(album, request, counters)
-            tracks.extend(album_tracks)
-            raw.extend(album_raw)
-        counters["tracks"] += len(tracks)
-
-        known = {album.source_id.value for album in albums}
+        batch = await fetcher.fetch([link.album_source_id.value for link in links], counters)
+        known = {album.source_id.value for album in batch.albums}
         await self._persist_batch(
             task,
             request,
-            albums=albums,
+            batch,
             links=[link for link in links if link.album_source_id.value in known],
-            tracks=tracks,
-            raw=raw,
-        )
-
-    async def _album_tracks(
-        self,
-        album: Album,
-        request: ScrapeRequest,
-        counters: Counter[str],
-    ) -> tuple[list[Track], list[RawPayload]]:
-        if not request.fetch_tracks:
-            return [], []
-        simplified = [item async for item in self._gateway.iter_album_tracks(album.source_id.value)]
-        if not request.fetch_full_tracks or not simplified:
-            return [item.value for item in simplified], [item.raw for item in simplified]
-
-        full = await self._gateway.get_tracks([item.value.source_id.value for item in simplified])
-        counters["tracks_missing"] += len(simplified) - len(full)
-        by_id: dict[str, Fetched[Track]] = {item.value.source_id.value: item for item in full}
-        chosen = [by_id.get(item.value.source_id.value, item) for item in simplified]
-        # Keep the album we walked: a compilation track resolves to the same release.
-        return (
-            [replace(item.value, album_source_id=album.source_id) for item in chosen],
-            [item.raw for item in chosen],
         )
 
     async def _persist_start(
@@ -195,19 +170,17 @@ class ScrapeArtistUseCase:
         self,
         task: ScrapeTask,
         request: ScrapeRequest,
+        batch: AlbumBatch,
         *,
-        albums: Sequence[Album],
         links: Sequence[ArtistAlbumLink],
-        tracks: Sequence[Track],
-        raw: Sequence[RawPayload],
     ) -> None:
         async with self._uow_factory(task.id) as uow:
-            await uow.catalog.upsert_artist_credits(_credited_artists(albums, tracks))
-            await uow.catalog.upsert_albums(albums)
+            await uow.catalog.upsert_artist_credits(batch.credits)
+            await uow.catalog.upsert_albums(batch.albums)
             await uow.catalog.upsert_artist_album_links(links)
-            await uow.catalog.upsert_tracks(tracks)
+            await uow.catalog.upsert_tracks(batch.tracks)
             if request.store_raw_payloads:
-                await uow.catalog.upsert_raw_payloads(raw)
+                await uow.catalog.upsert_raw_payloads(batch.raw)
             await uow.commit()
 
     async def _persist_finish(self, task: ScrapeTask) -> None:
@@ -264,11 +237,16 @@ class ScrapeArtistUseCase:
         )
 
 
-def _credited_artists(albums: Sequence[Album], tracks: Sequence[Track]) -> list[ArtistCredit]:
-    """Collaborators seen on releases and tracks, stored as placeholders."""
-    seen: dict[str, ArtistCredit] = {}
-    for album in albums:
-        seen.update({credit.source_id.value: credit for credit in album.artists})
-    for track in tracks:
-        seen.update({credit.source_id.value: credit for credit in track.artists})
-    return list(seen.values())
+def _stopped(task: ScrapeTask, counters: Counter[str], now: datetime) -> ScrapeTask:
+    """Close a task the quota cut short, so it is never left saying `running`."""
+    task.status = TaskStatus.partial
+    task.counters = dict(counters)
+    task.finished_at = now
+    return task
+
+
+def _resume(task: ScrapeTask) -> None:
+    """Reopen the same logical task while retaining its accumulated work."""
+    task.status = TaskStatus.running
+    task.finished_at = None
+    task.error = None

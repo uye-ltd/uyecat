@@ -12,7 +12,6 @@ from spotify_scraper.application.scan_library import (
     ScanRequest,
 )
 from spotify_scraper.application.stop import RunLimits, StopController, StopReason
-from spotify_scraper.domain.errors import QuotaExhaustedError
 from spotify_scraper.domain.models import (
     ArtistCredit,
     EntityType,
@@ -31,10 +30,12 @@ from tests.db.factories import (
     ALBUM_ID,
     ARTIST_ID,
     GUEST_ID,
+    QUOTA_RESETS_AT,
     TRACK_ID,
     make_album,
     make_artist,
     make_playlist_track,
+    make_quota_error,
     make_track,
     sid,
 )
@@ -477,13 +478,14 @@ async def test_an_exhausted_quota_is_partial_not_failed(
     make_use_case: Callable[..., ScanLibraryUseCase],
 ) -> None:
     library.playlists = [make_playlist()]
-    library.playlist_failure = QuotaExhaustedError("rate limited for 23h")
+    library.playlist_failure = make_quota_error()
 
     report = await make_use_case().execute(ScanRequest(source=LibrarySource.my_playlists))
 
     assert report.status is TaskStatus.partial
     assert report.stop_reason is StopReason.quota
     assert repository.tasks[0].status is TaskStatus.partial
+    assert repository.limits["me"].resets_at == QUOTA_RESETS_AT
 
 
 # --- tracks that came with a saved album ------------------------------------

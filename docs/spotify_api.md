@@ -103,6 +103,32 @@ is kept. Raise SPOTIFY_SCRAPER_MAX_RETRY_AFTER above 85014 to wait it out instea
 Because writes are committed in batches, everything already fetched stays in the database and a
 later re-run continues from there. Raise the setting if you would rather have it wait.
 
+### The window is 24 hours, rolling, and per endpoint group
+
+Measured twice against the same exhaustion:
+
+| observed | `Retry-After` | points at |
+|---|---|---|
+| 2026-09-20 03:01:52 UTC | 81539 (22.6 h) | **2026-09-21 01:40:51 UTC** |
+| 2026-09-21 00:53:40 UTC | 2831 (47 min) | **2026-09-21 01:40:51 UTC** |
+
+The same instant to the second, so this is not a daily reset at a fixed hour: the allowance
+frees up 24 hours after the burst that consumed it — a library sweep that began around
+01:40 UTC the previous day.
+
+It is also **not one pool**. At 00:53 UTC on the 21st, `/me/playlists` answered 429 while
+`/search` and `/artists/{id}` served normally, which is why a `scrape label` run had gone
+through untouched the evening before. Refusals are therefore filed per endpoint group (the
+first path segment) and one blocked group says nothing about the others.
+
+Nothing reports a remaining allowance, so the only evidence is a refusal. Each one is stored
+in `rate_limits` — newest per group — and `library status` reads it back:
+
+```
+quota   me       blocked until 01:40 UTC (in 46m)
+        search   clear
+```
+
 The use cases treat this as a **stop, not a failure**: the task is closed as `partial` with its
 counters, and the CLI exits 0 with the reason printed. See "Stopping, resuming and budgets" in
 the getting-started guide.
@@ -121,6 +147,98 @@ Spotify's own advice, in order of effect:
    tracks and a track brings its album; both are stored rather than read again, and
    `spotify-scraper backfill` recovers them from `raw_payloads` with no requests at all.
 
+
+## Labels: no entity, no documented filter
+
+There is no `/labels/{id}`, and the only trace of a label anywhere in the API is
+`album.label` — free text, present **only** on a full album, absent from the simplified one
+a search returns.
+
+The OpenAPI schema lists the search filters as `album`, `artist`, `track`, `year`, `upc`,
+`tag:hipster`, `tag:new`, `isrc` and `genre`. **`label` is not among them**, although
+`q=label:"Warp"&type=album` does work today. Undocumented behaviour carries no promise, so
+`scrape label` refuses to run unless `SPOTIFY_SCRAPER_ALLOW_UNDOCUMENTED=true`. That is a
+stricter default than `ALLOW_DEPRECATED`, deliberately: a deprecated endpoint is in the
+schema and marked, this is not in it at all.
+
+Three consequences shape the command:
+
+| | |
+|---|---|
+| search `limit` is 10, `offset` ≤ 1000 | one query reaches at most 1000 hits |
+| hits are simplified albums | they carry no `label`, so a hit is a *candidate* |
+| the filter is loose | the candidate must be checked against the real field |
+
+So every hit is fetched in full and kept or rejected on what the album itself says. A
+rejected candidate is still stored — it was paid for and it is a real album — but linked to
+the task as `discovered`, while confirmed ones are `member`. "The label's catalogue" is the
+`member` set.
+
+### Neither `total` nor `next` says where a search ends
+
+Measured against a real label: `label:"Stroom"` reports `total: 10` on the first page with
+`next: null`, then `total: 100` at offset 10, `200` at offset 100, and finally `233` — the
+true count — only once paging reaches the end. `total` is a lower bound that grows as you
+page, and `next` is null on a first page with 22 more pages behind it.
+
+So the walk ignores both and pages until the **first empty page**, which is exact. Nothing
+in the code may branch on a search `total`; the reason `SearchPage` carries no count is to
+stop that from being tried.
+
+The consequence for the 1000 cap is that it cannot be predicted, only hit. When the walk
+reaches it, the report sets `truncated` and says to narrow the query with `--year` — which
+is a documented filter. Splitting automatically would mean paging the first 1000 hits again
+inside each half, for no new information.
+
+Label strings are messy — "Warp", "Warp Records", "WARP RECORDS LTD." — so comparison folds
+case, punctuation and trailing corporate words (`normalize_label`). `--exact` turns that
+off. The fold never drops a distinguishing word, so "Mute" does not match "Muted Vision".
+
+**This is not a complete catalogue** and should not be read as one. For that, a label is a
+proper entity with an MBID in MusicBrainz, whose `/ws/2/release?label=<mbid>` is documented
+and uncapped — and the schema is already built for a second source.
+
+## What a deep walk actually costs
+
+Measured over three artists: **287 releases each**, 861 albums, ~1765 requests, 425 seconds —
+4.15 req/s, which is what the token bucket allows once latency is counted. The breakdown is
+the point:
+
+| album_group | per artist | |
+|---|---|---|
+| `appears_on` | 216 | 75% — other people's records the artist features on |
+| `album` | 37 | |
+| `compilation` | 23 | |
+| `single` | 19 | |
+
+So `--include-groups album,single` removes three quarters of the work without touching the
+artist's own catalogue, which is why `library deepen` takes that flag.
+
+### Tracks come with the album
+
+A full album payload carries its first page of tracks, and **98.8% of albums have 50 or
+fewer** — so that page is all of them. Those are the same `SimplifiedTrack` objects
+`/albums/{id}/tracks` would serve, which makes the second request pure waste.
+`AlbumFetcher` now takes the inline page whenever `tracks_total` says it is complete, and
+pages only the 1.2% that are longer.
+
+Those inline tracks get no `raw_payloads` row of their own; the album's stored response
+already contains them, and that is what `backfill` reads them back out of.
+
+### The per-track read is the expensive half
+
+`/tracks?ids=` adds exactly three fields over the simplified track — `album`,
+`external_ids`, `popularity` — of which only **ISRC** matters, as the key for matching
+against MusicBrainz later. It also doubles the cost of every album:
+
+| | requests per album |
+|---|---|
+| batched `/albums?ids=` (20 at a time) | 0.05 |
+| per-track read | 1.00 |
+
+`library deepen` therefore leaves it **off** by default and `scrape artist` leaves it on:
+one is a targeted request, the other is tens of thousands of artists. `--full-tracks`
+turns it back on.
 
 ## Nullable everything
 

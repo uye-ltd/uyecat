@@ -7,7 +7,7 @@ import pytest
 from typer.testing import CliRunner
 
 from spotify_scraper.cli.app import app
-from spotify_scraper.domain.models import Playlist, TaskStatus
+from spotify_scraper.domain.models import Playlist, RateLimit, TaskStatus
 from spotify_scraper.infrastructure.spotify.user_auth import UserToken
 from tests.application.fakes import FakeCatalogRepository, FakeLibraryGateway, FakeTokenStore
 from tests.db.factories import (
@@ -16,6 +16,7 @@ from tests.db.factories import (
     PLAYLIST_ID,
     make_album,
     make_artist,
+    make_link,
     make_playlist_track,
     make_track,
     sid,
@@ -281,13 +282,15 @@ def test_deepen_shows_up_as_a_task_tree(
 
     runner.invoke(app, ["library", "followed"])
     runner.invoke(app, ["library", "deepen", "--from", "followed"])
-    result = runner.invoke(app, ["--output-format", "json", "show", "tasks"])
+    result = runner.invoke(app, ["--output-format", "json", "task", "list"])
 
-    roots = json.loads(result.output)
-    parent = next(t for t in roots if t["kind"] == "deepen")
-    assert len(parent["children"]) == 1
-    assert parent["children"][0]["kind"] == "artist_catalog"
-    assert parent["children"][0]["parent_id"] == parent["id"]
+    parent = next(task for task in json.loads(result.output)["tasks"] if task["kind"] == "deepen")
+    result = runner.invoke(app, ["--output-format", "json", "task", "show", parent["id"]])
+
+    children = json.loads(result.output)["children"]
+    assert len(children) == 1
+    assert children[0]["kind"] == "artist_catalog"
+    assert children[0]["parent_id"] == parent["id"]
 
 
 # --- incremental sweeps -----------------------------------------------------
@@ -395,3 +398,100 @@ def test_status_renders_a_table(runner: CliRunner) -> None:
 
     assert result.exit_code == 0
     assert "deepen owed" in result.output
+
+
+# --- quota ------------------------------------------------------------------
+
+
+def blocked(repository: FakeCatalogRepository, group: str, minutes: int) -> None:
+    now = datetime.now(UTC)
+    repository.limits[group] = RateLimit(
+        endpoint_group=group,
+        endpoint=f"/{group}/playlists",
+        resets_at=now + timedelta(minutes=minutes),
+        observed_at=now,
+    )
+
+
+def test_status_says_when_a_blocked_group_lifts(
+    runner: CliRunner, repository: FakeCatalogRepository
+) -> None:
+    """The question this answers is "when can I run again", so it prints the moment."""
+    blocked(repository, "me", minutes=46)
+
+    result = runner.invoke(app, ["library", "status"])
+
+    assert "blocked until" in result.output
+    assert "UTC" in result.output
+
+
+def test_status_shows_an_elapsed_refusal_as_clear(
+    runner: CliRunner, repository: FakeCatalogRepository
+) -> None:
+    blocked(repository, "search", minutes=-120)
+
+    result = runner.invoke(app, ["library", "status"])
+
+    assert "clear" in result.output
+    assert "blocked until" not in result.output
+
+
+def test_status_reports_quota_as_json(runner: CliRunner, repository: FakeCatalogRepository) -> None:
+    blocked(repository, "me", minutes=46)
+    blocked(repository, "search", minutes=-120)
+
+    result = runner.invoke(app, ["--output-format", "json", "library", "status"])
+
+    quota = json.loads(result.output)["quota"]
+    assert quota["me"]["blocked"] is True
+    assert quota["search"]["blocked"] is False
+
+
+def test_status_without_any_refusal_says_so(runner: CliRunner) -> None:
+    result = runner.invoke(app, ["library", "status"])
+
+    assert result.exit_code == 0
+    assert "nothing refused yet" in result.output
+
+
+# --- deepen cost ------------------------------------------------------------
+
+
+def test_deepen_narrows_the_release_groups(
+    runner: CliRunner, token_store: FakeTokenStore, library: FakeLibraryGateway
+) -> None:
+    """`appears_on` is three quarters of an average artist and is other people's records."""
+    authorize(token_store, "user-follow-read")
+    library.followed = [make_artist()]
+    runner.invoke(app, ["library", "followed"])
+
+    result = runner.invoke(
+        app,
+        ["library", "deepen", "--from", "followed", "--include-groups", "album,single"],
+    )
+
+    assert result.exit_code == 0
+
+
+def test_an_unknown_release_group_is_rejected(runner: CliRunner) -> None:
+    result = runner.invoke(app, ["library", "deepen", "--include-groups", "sideways"])
+
+    assert result.exit_code != 0
+
+
+def test_status_admits_it_cannot_estimate_yet(runner: CliRunner) -> None:
+    """Nothing walked means no average; a dash beats a number we invented."""
+    result = runner.invoke(app, ["library", "status"])
+
+    assert "nothing walked yet" in result.output
+
+
+def test_status_estimates_from_walks_already_done(
+    runner: CliRunner, repository: FakeCatalogRepository
+) -> None:
+    repository.links[(ARTIST_ID, ALBUM_ID)] = make_link()
+
+    result = runner.invoke(app, ["--output-format", "json", "library", "status"])
+
+    assert json.loads(result.output)["deepen_remaining"] >= 0
+    assert "deepen cost" not in result.output

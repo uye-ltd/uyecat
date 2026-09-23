@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -15,6 +15,7 @@ from spotify_scraper.domain.models import (
     EntityType,
     ExternalIds,
     Image,
+    RateLimit,
     TaskEntityRole,
     TaskKind,
     TaskStatus,
@@ -673,3 +674,66 @@ async def test_status_counts_what_is_stored_and_what_is_owed(
     # The album's credited artist is a stub, so it has never been fetched and is owed.
     assert status.artists_never_fetched == 1
     assert status.deepen_remaining == 1
+
+
+# --- remembered refusals ----------------------------------------------------
+
+
+def a_limit(group: str = "me", minutes: int = 40) -> RateLimit:
+    return RateLimit(
+        endpoint_group=group,
+        endpoint=f"/{group}/playlists",
+        resets_at=MARKED_AT + timedelta(minutes=minutes),
+        observed_at=MARKED_AT,
+    )
+
+
+async def test_a_refusal_is_readable_back(repository: SqlAlchemyCatalogRepository) -> None:
+    await repository.record_rate_limit(a_limit())
+
+    stored = await repository.rate_limits()
+
+    assert [limit.endpoint_group for limit in stored] == ["me"]
+    assert stored[0].resets_at == MARKED_AT + timedelta(minutes=40)
+
+
+async def test_a_newer_refusal_replaces_the_group(
+    repository: SqlAlchemyCatalogRepository,
+) -> None:
+    """An older refusal says nothing once the same group has been refused again."""
+    await repository.record_rate_limit(a_limit(minutes=40))
+
+    await repository.record_rate_limit(a_limit(minutes=90))
+
+    stored = await repository.rate_limits()
+    assert len(stored) == 1
+    assert stored[0].resets_at == MARKED_AT + timedelta(minutes=90)
+
+
+async def test_groups_are_kept_apart(repository: SqlAlchemyCatalogRepository) -> None:
+    await repository.record_rate_limit(a_limit("me"))
+    await repository.record_rate_limit(a_limit("search"))
+
+    assert [limit.endpoint_group for limit in await repository.rate_limits()] == ["me", "search"]
+
+
+async def test_catalog_shape_averages_the_walks_done(
+    repository: SqlAlchemyCatalogRepository,
+) -> None:
+    await repository.upsert_albums([make_album(), make_album(source_id=sid(GUEST_ID))])
+    await repository.upsert_artist_album_links(
+        [make_link(), make_link(album_source_id=sid(GUEST_ID))]
+    )
+
+    shape = await repository.catalog_shape()
+
+    assert shape.walked_artists == 1
+    assert shape.album_edges == 2
+    assert shape.albums_per_artist == 2.0
+
+
+async def test_an_unwalked_catalog_has_no_average(
+    repository: SqlAlchemyCatalogRepository,
+) -> None:
+    """A dash beats a made-up number: the old constant was wrong by 200x."""
+    assert (await repository.catalog_shape()).albums_per_artist is None

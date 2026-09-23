@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 import httpx
 import pytest
 import respx
@@ -11,7 +13,7 @@ from spotify_scraper.infrastructure.spotify.errors import (
     SpotifyRateLimitError,
 )
 from spotify_scraper.infrastructure.spotify.ratelimit import AsyncTokenBucket
-from tests.spotify.conftest import BASE_URL, RecordingSleeper, StubTokenProvider
+from tests.spotify.conftest import BASE_URL, FROZEN_NOW, RecordingSleeper, StubTokenProvider
 
 ENDPOINT = f"{BASE_URL}/artists/abc"
 
@@ -258,6 +260,21 @@ async def test_an_exhausted_quota_stops_instead_of_sleeping(
     assert "23.6h" in str(excinfo.value)
     assert "quota looks exhausted" in str(excinfo.value)
     assert sleeper.delays == []
+
+
+@respx.mock
+async def test_the_refusal_names_the_moment_it_lifts(
+    client: SpotifyHttpClient,
+) -> None:
+    """An operator has to decide when to come back; a duration makes them do the sum."""
+    respx.get(ENDPOINT).mock(return_value=httpx.Response(429, headers={"Retry-After": "2831"}))
+
+    with pytest.raises(SpotifyRateLimitError) as excinfo:
+        await client.get("/artists/abc")
+
+    assert excinfo.value.resets_at == FROZEN_NOW + timedelta(seconds=2831)
+    assert excinfo.value.endpoint == "/artists/abc"
+    assert "until 01:47 UTC" in str(excinfo.value)
 
 
 @respx.mock

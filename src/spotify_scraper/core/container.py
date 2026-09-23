@@ -94,6 +94,7 @@ async def app_context(
                 album_page_size=settings.scrape.album_page_size,
                 track_page_size=settings.scrape.track_page_size,
                 allow_deprecated=settings.api.allow_deprecated,
+                allow_undocumented=settings.api.allow_undocumented,
             ),
             library=SpotifyLibraryGateway(client, market=settings.scrape.market),
             uow_factory=uow_factory,
