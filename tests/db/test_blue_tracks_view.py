@@ -1,0 +1,136 @@
+"""Round-trip the blue_tracks catalog contract on PostgreSQL."""
+
+import re
+from typing import Any
+
+import pytest
+from sqlalchemy import NullPool, text
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+
+from tests.db.test_migrations import (
+    run_alembic,
+    scratch_dsn,  # noqa: F401 - exposes the fixture to pytest
+)
+
+pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
+
+_PREVIOUS = "ab1200000003"
+_REVISION = "ab1200000004"
+_COLUMNS = ["artists", "track", "album", "year"]
+
+
+async def seed_catalog(dsn: str) -> None:
+    engine = create_async_engine(dsn)
+    statements = (
+        "INSERT INTO artists (id, name) VALUES (10, 'Jane'), (11, 'Doe')",
+        """
+        INSERT INTO albums (id, name, release_date, label, album_type)
+        VALUES (10, 'Zebra', '2020-03-01', 'Independent', 'album'),
+               (11, 'Alpha', '2020-03-02', NULL, 'single'),
+               (12, 'Early', '2000-01-01', NULL, 'compilation'),
+               (13, 'Undated', NULL, NULL, NULL),
+               (14, 'Zebra Later', '2020-03-01', NULL, 'album')
+        """,
+        """
+        INSERT INTO tracks (id, album_id, name, duration_ms, disc_number, track_number,
+                            explicit, is_local)
+        SELECT demo.*, 1, 1, false, false
+        FROM (VALUES (10, 10, 'Deep Blue', 120000), (11, 11, 'Deep Blue', 125000),
+                     (12, 12, 'Blue', 130000), (13, 13, 'Deep Blue', 125500),
+                     (14, 14, 'Deep Blue', 120500), (15, 10, 'Blues', 110000),
+                     (16, NULL, 'Blue', 140000)) AS demo
+        """,
+        """
+        INSERT INTO track_external_ids (source, external_id, track_id)
+        VALUES ('spotify', 'b', 10), ('spotify', 'c', 11), ('spotify', 'early', 12),
+               ('spotify', 'unknown', 13), ('spotify', 'a', 14), ('spotify', 'excluded', 15),
+               ('spotify', 'uncatalogued', 16)
+        """,
+        """
+        INSERT INTO track_artists (track_id, artist_id, position)
+        VALUES (10, 11, 1), (10, 10, 0), (11, 10, 0), (11, 11, 1),
+               (12, 10, 0), (13, 10, 0), (13, 11, 1), (14, 10, 0), (14, 11, 1)
+        """,
+        """
+        INSERT INTO album_images (album_id, url, position)
+        VALUES (10, 'https://i.scdn.co/secondary', 1), (10, 'https://i.scdn.co/cover', 0)
+        """,
+    )
+    try:
+        async with engine.begin() as connection:
+            for statement in statements:
+                await connection.execute(text(statement))
+    finally:
+        await engine.dispose()
+
+
+async def read_catalog(
+    connection: AsyncConnection,
+) -> tuple[list[str], list[dict[str, Any]]]:
+    result = await connection.execute(text("SELECT * FROM public.blue_tracks"))
+    return list(result.keys()), [dict(row) for row in result.mappings()]
+
+
+async def test_blue_tracks_keeps_legacy_values_and_lists_stable_versions(
+    scratch_dsn: str,
+) -> None:
+    await run_alembic("upgrade", scratch_dsn, _PREVIOUS)
+    await seed_catalog(scratch_dsn)
+    engine = create_async_engine(scratch_dsn, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            legacy_columns, legacy_rows = await read_catalog(connection)
+
+        await run_alembic("upgrade", scratch_dsn, _REVISION)
+        async with engine.begin() as connection:
+            columns, rows = await read_catalog(connection)
+            assert legacy_columns == _COLUMNS
+            assert columns == [*_COLUMNS, "catalog_id", "versions"]
+            assert [{column: row[column] for column in _COLUMNS} for row in rows] == legacy_rows
+            assert len(rows) == 3
+
+            entry = next(row for row in rows if row["track"] == "Deep Blue")
+            assert entry["artists"] == "Jane, Doe"
+            assert entry["album"] == "Alpha"
+            catalog_id = entry["catalog_id"]
+            assert re.fullmatch(r"[a-f0-9]{64}", catalog_id)
+            assert len({row["catalog_id"] for row in rows}) == len(rows)
+
+            versions = entry["versions"]
+            assert [version["spotify_id"] for version in versions] == [
+                "a",
+                "b",
+                "c",
+                "unknown",
+            ]
+            assert versions[1] == {
+                "spotify_id": "b",
+                "album": "Zebra",
+                "year": 2020,
+                "duration_ms": 120000,
+                "label": "Independent",
+                "album_type": "album",
+                "cover_url": "https://i.scdn.co/cover",
+            }
+            assert versions[-1]["year"] is None
+            assert versions[-1]["cover_url"] is None
+
+            await connection.execute(
+                text("UPDATE albums SET release_date = '2021-01-01' WHERE id = 14")
+            )
+            _, updated_rows = await read_catalog(connection)
+            updated_entry = next(row for row in updated_rows if row["track"] == "Deep Blue")
+            assert updated_entry["catalog_id"] == catalog_id
+            assert updated_entry["versions"][0]["spotify_id"] == "b"
+
+        await run_alembic("downgrade", scratch_dsn, _PREVIOUS)
+        async with engine.connect() as connection:
+            assert await read_catalog(connection) == (legacy_columns, legacy_rows)
+        await run_alembic("upgrade", scratch_dsn, _REVISION)
+        async with engine.connect() as connection:
+            _, rows = await read_catalog(connection)
+            assert (
+                next(row for row in rows if row["track"] == "Deep Blue")["catalog_id"] == catalog_id
+            )
+    finally:
+        await engine.dispose()
