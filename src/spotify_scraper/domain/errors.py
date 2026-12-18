@@ -76,3 +76,11 @@ class CatalogBuildError(ScraperError):
 
 class CatalogBusyError(CatalogBuildError):
     """Another build is running."""
+
+
+class InvalidSourceKeyError(ScraperError):
+    """The text is not a ``source:key`` of the kind it was given for."""
+
+
+class UnknownSourceKeyError(ScraperError):
+    """The key is well formed, but nothing stored has it."""

@@ -12,6 +12,7 @@ nav:
   - Getting Started: getting_started.md
   - Authorization: auth.md
   - Data Model: data_model.md
+  - Catalog: catalog.md
   - Spotify API Notes: spotify_api.md
   - Discogs API Notes: discogs_api.md
   - Bandcamp: bandcamp.md

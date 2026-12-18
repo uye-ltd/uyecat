@@ -15,6 +15,7 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 
 - [Getting Started](getting_started.md) — credentials, first scrape, inspecting the result.
 - [Data Model](data_model.md) — what lands in PostgreSQL and how re-runs stay idempotent.
+- [Catalog](catalog.md) — linking artists, labels and releases across sources.
 - [Spotify API Notes](spotify_api.md) — deprecations, rate limits, market behaviour.
 - [Configuration](configuration.md) — every environment variable.
 - [API Reference](reference/index.md) — generated from the source.
@@ -40,7 +41,11 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 | `task resume <uuid>` | Continue an incomplete task with the same UUID |
 | `show stats` | Row counts per table and the most recent scrape tasks |
 | `backfill` | Replay stored API responses through the current mappers; no API calls |
-| `db upgrade` / `downgrade` / `current` / `reset` | Alembic wrappers |
+| `catalog build` | Link the same artists, labels and releases across the sources; offline, prints counters |
+| `catalog review` | Suggested matches awaiting your word (`--kind`, `--limit`); Discogs as ids and links only |
+| `catalog link\|reject <kind> <source:key> <source:key>` | Say that two records are the same, or are not; applied by the next build |
+| `catalog undecide <kind> <source:key> <source:key>` | Forget such a decision |
+| `db upgrade` / `downgrade` / `current` / `reset` | Alembic wrappers; `reset` keeps your login and match decisions |
 | `completion install` / `show` | Shell completion |
 
 Sweeps are incremental and interruptible. A playlist whose `snapshot_id` has not changed

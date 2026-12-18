@@ -81,6 +81,17 @@ async def schema_names(dsn: str) -> set[str]:
         await engine.dispose()
 
 
+async def catalog_views(dsn: str) -> set[str]:
+    engine = create_async_engine(dsn)
+    try:
+        async with engine.connect() as connection:
+            return set(
+                await connection.run_sync(lambda sync: inspect(sync).get_view_names("catalog"))
+            )
+    finally:
+        await engine.dispose()
+
+
 async def test_upgrade_creates_every_mapped_table(scratch_dsn: str) -> None:
     await run_alembic("upgrade", scratch_dsn, "head")
 
@@ -123,6 +134,19 @@ async def test_the_bandcamp_migration_steps_down_cleanly(scratch_dsn: str) -> No
     await run_alembic("upgrade", scratch_dsn, "head")
 
     assert "bandcamp.account_listings" in await table_names(scratch_dsn)
+
+
+async def test_the_discography_views_step_down_and_up(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, "head")
+    both = {"artist_discography", "label_discography"}
+    assert await catalog_views(scratch_dsn) == both
+
+    await run_alembic("downgrade", scratch_dsn, "ab1200000009")
+    assert await catalog_views(scratch_dsn) == set()
+    assert "catalog.match_decisions" in await table_names(scratch_dsn)
+
+    await run_alembic("upgrade", scratch_dsn, "head")
+    assert await catalog_views(scratch_dsn) == both
 
 
 async def test_models_and_migrations_do_not_drift(scratch_dsn: str) -> None:

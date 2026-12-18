@@ -48,7 +48,7 @@ class SqlAlchemyTokenStore:
             await session.commit()
 
     async def load_all(self) -> list[UserToken]:
-        """Every stored authorization, used to carry logins across a schema reset."""
+        """Every stored authorization."""
         async with self._session_factory() as session:
             rows = (await session.execute(select(OAuthTokenRow))).scalars().all()
             return [_to_token(row) for row in rows]

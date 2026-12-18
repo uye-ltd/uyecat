@@ -242,6 +242,18 @@ artist picked up by several tasks remembers all of them:
 uv run spotify-scraper --output-format json show artist "Radiohead" | jq '.tasks | length'
 ```
 
+## Linking the sources
+
+Once more than one source is collected:
+
+```bash
+uv run spotify-scraper catalog build      # offline
+uv run spotify-scraper catalog review     # suggestions, with the commands to decide on them
+uv run spotify-scraper catalog build      # applies the decisions
+```
+
+See [Catalog](catalog.md).
+
 ## Schema management
 
 ```bash
@@ -250,6 +262,9 @@ uv run spotify-scraper db upgrade
 uv run spotify-scraper db downgrade -- -1     # `--` is needed for relative revisions
 uv run spotify-scraper db reset --yes         # drops every table, then re-applies
 ```
+
+`db reset` deletes everything collected from Spotify, Discogs and Bandcamp, and the catalog. Only
+your login and your match decisions are [carried across](data_model.md#what-db-reset-keeps).
 
 New migrations are generated with Alembic directly:
 

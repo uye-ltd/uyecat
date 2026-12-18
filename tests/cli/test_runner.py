@@ -18,7 +18,7 @@ from spotify_scraper.core.container import AppContext, AuthMode
 from spotify_scraper.core.settings import Settings
 from spotify_scraper.domain.errors import ArtistNotFoundError
 from spotify_scraper.utils.output import OutputFormat
-from tests.app.fakes import FakeTokenStore
+from tests.app.fakes import FakeResetStash, FakeTokenStore
 
 
 class FakeContext:
@@ -56,6 +56,7 @@ def patched_context(monkeypatch: pytest.MonkeyPatch, settings: Settings) -> None
             uow_factory=None,  # type: ignore[arg-type]
             token_store=FakeTokenStore(),
             user_tokens=None,  # type: ignore[arg-type]
+            reset_stash=FakeResetStash(),
             stop=StopController(limits),
         )
 

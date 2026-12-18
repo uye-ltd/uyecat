@@ -124,6 +124,37 @@ class MatchDecision:
         return cls(kind, left, right, decision)
 
 
+class DecisionChange(StrEnum):
+    """What storing or removing a decision did."""
+
+    recorded = "recorded"
+    changed = "changed"
+    unchanged = "unchanged"
+    removed = "removed"
+    absent = "absent"
+
+
+@dataclass(frozen=True, slots=True)
+class PendingPair:
+    """A suggestion of the last build nobody has decided on yet."""
+
+    kind: CatalogKind
+    first: SourceKey
+    second: SourceKey
+    method: MatchMethod
+    confidence: float
+
+
+@dataclass(frozen=True, slots=True)
+class SourceInfo:
+    """What may be shown about a Spotify or Bandcamp entity. There is none for Discogs."""
+
+    name: str
+    artists: str = ""
+    year: int | None = None
+    url: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class SourceArtist:
     """``names`` are comparison keys: the name and, on Discogs, its variations in credits."""

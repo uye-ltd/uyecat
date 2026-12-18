@@ -87,7 +87,11 @@ uv run spotify-scraper scrape artist "Radiohead"
 | `task resume <uuid>` | Continue an incomplete task with the same UUID |
 | `show stats` | Row counts per table and the most recent scrape tasks |
 | `backfill` | Replay stored API responses through the current mappers; no API calls |
-| `db upgrade` / `downgrade` / `current` / `reset` | Alembic wrappers |
+| `catalog build` | Link the same artists, labels and releases across the sources; offline, prints counters |
+| `catalog review` | Suggested matches awaiting your word (`--kind`, `--limit`); Discogs as ids and links only |
+| `catalog link\|reject <kind> <source:key> <source:key>` | Say that two records are the same, or are not; applied by the next build |
+| `catalog undecide <kind> <source:key> <source:key>` | Forget such a decision |
+| `db upgrade` / `downgrade` / `current` / `reset` | Alembic wrappers; `reset` keeps your login and match decisions |
 | `completion install` / `show` | Shell completion |
 
 Sweeps are incremental and interruptible. A playlist whose `snapshot_id` has not changed
@@ -112,6 +116,11 @@ Bandcamp is a scaffold: the `bandcamp` schema, use cases and commands exist, but
 automated collection, so no fetcher or parser is installed and nothing is requested or stored until
 Bandcamp permits it (see `docs/bandcamp.md`).
 
+To bring the sources together, work in this order: collect, `catalog build`, `catalog review`,
+`catalog link` or `reject`, then `catalog build` again. The result is the `catalog` schema with the
+views `catalog.artist_discography` and `catalog.label_discography`. They hold Discogs data, so they
+are for queries inside the database and no command prints them (see `docs/catalog.md`).
+
 Global options: `--output-format text|json`, `--verbose`, `--version`, `--authors`.
 
 Useful `scrape artist` flags:
@@ -129,8 +138,8 @@ genres, playlists), a `raw_payloads` table holding the verbatim API responses, a
 describing each scraping job, and `task_entities` linking every entity back to the tasks that
 found it.
 
-Entities have surrogate primary keys with provider ids in companion tables, so the same artist can
-later carry a MusicBrainz id alongside its Spotify one without either being privileged.
+Each source has its own PostgreSQL schema (`spotify`, `discogs`, `bandcamp`), and the `catalog`
+schema links the same artists, labels and releases across them.
 
 Re-running a scrape is idempotent: parents are upserted and child collections are replaced, so
 nothing duplicates and nothing is orphaned. Provenance is the exception — it accumulates, so a

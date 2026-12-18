@@ -20,6 +20,7 @@ from spotify_scraper.domain.ports import (
     CatalogGateway,
     LibraryGateway,
     PayloadDecoder,
+    ResetStash,
     UnitOfWork,
     UnitOfWorkFactory,
 )
@@ -28,6 +29,7 @@ from spotify_scraper.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
 from spotify_scraper.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
 from spotify_scraper.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 from spotify_scraper.infra.db.engine import create_engine, create_session_factory
+from spotify_scraper.infra.db.reset_stash import SqlAlchemyResetStash
 from spotify_scraper.infra.db.token_store import SqlAlchemyTokenStore
 from spotify_scraper.infra.db.uow import SqlAlchemyUnitOfWork
 from spotify_scraper.infra.discogs.client import DiscogsHttpClient
@@ -81,6 +83,7 @@ class AppContext:
     uow_factory: UnitOfWorkFactory
     token_store: TokenStore
     user_tokens: UserAuthenticator
+    reset_stash: ResetStash
     # Shared by every use case in this run, and wired to the client that spends the budget.
     stop: StopController
     parse_reference: Callable[[str], ArtistReference] = parse_artist_ref
@@ -130,6 +133,7 @@ async def app_context(
             uow_factory=uow_factory,
             token_store=token_store,
             user_tokens=user_tokens,
+            reset_stash=SqlAlchemyResetStash(session_factory),
             stop=stop,
         )
     finally:

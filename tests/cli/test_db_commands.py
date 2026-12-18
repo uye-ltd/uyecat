@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 from spotify_scraper.cli.app import app
 from spotify_scraper.cli.commands import db as db_command
 from spotify_scraper.infra.spotify.user_auth import UserToken
-from tests.app.fakes import FakeTokenStore
+from tests.app.fakes import FakeResetStash, FakeTokenStore
 
 # `db reset` reads and restores logins through the app context, so it must be the fake one.
 pytestmark = pytest.mark.usefixtures("context")
@@ -81,6 +81,30 @@ def test_reset_asks_before_dropping_anything(runner: CliRunner, alembic: Recordi
 
     assert result.exit_code != 0
     assert alembic.calls == []
+
+
+def test_the_reset_prompt_names_what_is_lost_and_what_is_kept(
+    runner: CliRunner, alembic: RecordingAlembic, reset_stash: FakeResetStash
+) -> None:
+    result = runner.invoke(app, ["db", "reset"], input="n\n")
+
+    prompt = " ".join(result.output.split())
+    for word in ("Spotify", "Discogs", "Bandcamp", "catalog", "login", "match decisions"):
+        assert word in prompt
+    assert alembic.calls == []
+    assert reset_stash.calls == []
+
+
+@pytest.mark.usefixtures("alembic")
+def test_reset_carries_match_decisions_across(
+    runner: CliRunner, reset_stash: FakeResetStash
+) -> None:
+    reset_stash.decisions = 3
+
+    result = runner.invoke(app, ["db", "reset", "--yes"])
+
+    assert reset_stash.calls == ["stash", "restore"]
+    assert "Kept 3 match decision(s)" in result.output
 
 
 def test_reset_rebuilds_the_schema_once_confirmed(

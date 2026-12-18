@@ -4,8 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-A Typer CLI that scrapes the Spotify Web API catalog for a single artist — artist, releases, tracks
-and credited collaborators — into a local PostgreSQL database.
+A Typer CLI that collects music catalogs into a local PostgreSQL database: Spotify (artists,
+releases, tracks, credits, your library) and Discogs (artists and labels), with a scaffold for
+Bandcamp. `catalog build` links the same artists, labels and releases across the sources.
 
 Distribution name: `spotify-scraper` | Python package: `spotify_scraper` | Entry point: `spotify-scraper`
 
@@ -71,15 +72,18 @@ src/spotify_scraper/
   main.py                        Entry point: setup_logging(), get_console(), app()
   cli/
     app.py                       Root Typer app; global options; registers command groups
-    runner.py                    run_with_context()/run_with_discogs()/run_with_bandcamp(): asyncio bridge + exit 1
+    runner.py                    run_with_context()/_discogs()/_bandcamp()/_catalog(): asyncio bridge + exit 1
     progress.py                  Rich adapter for the ProgressReporter port
-    callbacks/, commands/        Eager option callbacks; scrape, search, show, db, discogs, bandcamp, completion
+    callbacks/, commands/        Eager option callbacks; scrape, search, show, db, discogs, bandcamp, catalog, …
   app/
     albums.py                    AlbumFetcher — album ids to stored albums and tracks
     scrape_artist.py             ScrapeArtistUseCase — orchestration only
     scrape_label.py              ScrapeLabelUseCase — search candidates, confirm, store
     scrape_discogs.py            ScrapeDiscogsUseCase — listing, masters' editions, releases
     scrape_bandcamp.py           ScrapeBandcampUseCase — account, listing, releases via the ports
+    build_catalog.py             BuildCatalogUseCase — read all sources, match, replace the catalog
+    catalog_content.py           Clusters -> catalog rows; stable ids (assign_ids)
+    decide.py                    ReviewMatchesUseCase / DecideMatchUseCase — match decisions
     scan_library.py              ScanLibraryUseCase — one source per task, snapshot-gated
     deepen.py                    DeepenUseCase — full catalogue per owed artist, in slices
     backfill.py                  BackfillUseCase — bounded replay of raw_payloads
@@ -95,6 +99,10 @@ src/spotify_scraper/
     discogs.py, discogs_ports.py Discogs entities and repository/unit-of-work protocols
     bandcamp.py, bandcamp_ports.py Bandcamp entities; BandcampFetcher/BandcampParser contracts
     barcodes.py                  normalize_barcode (UPC-12 == EAN-13), shared with the catalog
+    catalog.py, catalog_ports.py Catalog entities, links, decisions; store and decision ports
+    matching.py, clustering.py, resolution.py  Pairwise rules, constrained union-find, their order
+    normalization.py, versions.py Comparison keys for names; title versions (live, remix, reissue)
+    source_keys.py               `source:key` as the user types it; page URLs built from a key
     errors.py                    ScraperError hierarchy
   infra/
     spotify/                     auth (app-only), user_auth + pkce + callback (PKCE),
@@ -107,9 +115,12 @@ src/spotify_scraper/
                                  repository_set, uow, token_store
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
     db/bandcamp/                 models (schema `bandcamp`), mappers, repository, uow
+    db/catalog/                  models (schema `catalog`), sources (reader), repository (build),
+                                 decisions (review, match_decisions), uow
+    db/reset_stash.py            What `db reset` carries across: logins and match decisions
   core/
     settings.py                  ApiSettings | DbSettings | ScrapeSettings | DiscogsSettings | BandcampSettings
-    container.py                 Composition root: app_context(), discogs_context(), bandcamp_context()
+    container.py                 Composition root: app_context(), discogs_/bandcamp_/catalog_context()
   utils/                         console, log, output, stdin, meta, format, emoji, progress, misc
 migrations/                      Alembic (async env.py)
 docker/Dockerfile, compose.yaml
@@ -147,7 +158,9 @@ so a deep library sweep needs one client, not two.
 
 Scopes are declared per command and checked **eagerly in `app_context`**, before a task row
 exists — a missing consent is not a failed scrape. The token lives in `oauth_tokens` in the same
-database, which is why containers need no extra plumbing, and `db reset` carries it across.
+database, which is why containers need no extra plumbing, and `db reset` carries it across,
+together with `catalog.match_decisions`: both are copied to the schema `db_reset_stash` first and
+restored from it, so a failed reset loses neither (`infra/db/reset_stash.py`).
 See `docs/auth.md` before touching `user_auth.py`, `pkce.py` or `callback.py`.
 
 ### Spotify API constraints
@@ -242,13 +255,14 @@ not, because an artist walk records `artist_albums` edges and a label search has
 
 ### Identity and multi-source
 
-Spotify tables live in the Postgres schema `spotify`; enum types, `alembic_version` and the
-`blue_tracks` view (read by a sibling project) stay in `public`. Raw SQL must schema-qualify.
+One Postgres schema per source (`spotify`, `discogs`, `bandcamp`) plus `catalog`, which links them;
+enum types, `alembic_version` and the `blue_tracks` view (read by a sibling project) stay in
+`public`. Raw SQL must schema-qualify. **Never connect `public.blue_tracks`, or anything else in
+`public`, to `catalog`**: that would display Discogs data through the sibling project.
 
-Primary keys are surrogate `bigserial`; provider ids live in `*_external_ids` with
-`UNIQUE(source, external_id)` and `UNIQUE(entity_id, source)`. That is what lets a second source
-(MusicBrainz, Discogs — already in the `data_source` enum) describe the same entity later. Only
-Spotify is scraped today and no cross-source matching exists yet.
+In `spotify`, primary keys are surrogate `bigserial`; provider ids live in `*_external_ids` with
+`UNIQUE(source, external_id)` and `UNIQUE(entity_id, source)`. Only Spotify data goes there: the
+other sources have tables keyed by their own ids, and cross-source matching happens in `catalog`.
 
 The internal id is **through-going**: domain entities carry `id: int | None`, `None` until stored
 and always set on reads. Writes key off `SourceId`, never `id` — it is all the API gives us.
@@ -297,6 +311,27 @@ spaces); seller account and artist text are separate columns. Use cases follow t
 patterns (stubs, `sync_state`, `gone_at`, resumable queues); `BandcampBlockedError` ends the run as
 `failed` and is never retried. See `docs/bandcamp.md`.
 
+### Catalog
+
+`catalog build` reads the three source schemas, decides in memory (`domain/resolution.py`, pure)
+and replaces every `catalog` table but `match_decisions` in one transaction. It is offline and
+idempotent. A wrong merge is worse than a missed one, so doubtful matches become `pending` links,
+which join nothing: every query on a `*_links` table must filter `status <> 'pending'`.
+
+`match_decisions` is the user's data and cannot be rebuilt. The build only reads it, it names
+source keys rather than catalog ids, and the pair is stored sorted (`MatchDecision.of`).
+`catalog link|reject|undecide` write it; nothing changes in the catalog until the next build.
+
+The views `catalog.artist_discography` (one row per artist and group) and
+`catalog.label_discography` (one row per label, release and catalogue number) exist in migration
+`ab1200000010` only. Each list is its own lateral subquery so that joins cannot multiply rows.
+
+**Stored Discogs data is never displayed**, because the API terms forbid showing data more than six
+hours behind the site. This covers `catalog` too, since its names and titles may come from Discogs.
+So there are no `catalog artist|label` commands, `catalog review` shows a Discogs id and link only,
+and `describe` in `infra/db/catalog/decisions.py` has no query for Discogs. Keep it that way in
+text, JSON, errors and logs. See `docs/catalog.md`.
+
 ### Persistence
 
 Native PG enums. Parents are upserted with
@@ -336,7 +371,10 @@ out method by method rather than proxied, so mypy catches a port method the deco
 
 Migrations are hand-checked after autogeneration: Alembic does not emit `DROP TYPE` for enums, so
 the initial migration drops them explicitly in `downgrade()` via its `ENUM_TYPES` tuple. `tests/db/test_migrations.py` runs
-`alembic check` to catch model/migration drift.
+`alembic check` to catch model/migration drift. It does not see views: change one in a new migration
+and test its rows (`tests/db/test_catalog_views.py`). A new schema must be added to
+`MANAGED_SCHEMAS` in `migrations/env.py`. `db downgrade` below `ab1200000009` drops the match
+decisions; only `db reset` carries them across.
 
 ### Logging
 
@@ -351,7 +389,8 @@ tests/unit/         Pure logic: refs, rate limiting, schema -> domain mappers
 tests/spotify/      respx-mocked HTTP: auth, client, pagination, gateway
 tests/app/  Use cases and the provenance decorator against in-memory fakes (fakes.py)
 tests/db/           Real Postgres via testcontainers: repositories, identity, multisource,
-                    task links, token store, migrations, end-to-end scrape
+                    task links, token store, migrations, end-to-end scrape, catalog build,
+                    views and decisions, db reset
 tests/cli/          CliRunner with the composition root patched to the fakes
 tests/core/         Settings and container wiring
 tests/fixtures/spotify/  Recorded API payloads, shaped from the OpenAPI schema

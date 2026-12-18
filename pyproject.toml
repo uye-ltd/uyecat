@@ -86,7 +86,9 @@ markers = ["db: requires a live Postgres container"]
 source = ["spotify_scraper"]
 omit = ["*/__init__.py"]
 parallel = true
-concurrency = ["multiprocessing"]
+# "greenlet": SQLAlchemy runs async database code in greenlets; without it whole modules that
+# the tests do run are reported as missed.
+concurrency = ["multiprocessing", "thread", "greenlet"]
 
 [tool.coverage.report]
 show_missing = true

@@ -8,6 +8,7 @@ from typing import Protocol
 
 import structlog
 import typer
+from rich.markup import escape
 
 from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
 from spotify_scraper.core.container import (
@@ -55,7 +56,7 @@ def _run[C: _Stoppable, T](
     try:
         return asyncio.run(main())
     except ScraperError as exc:
-        get_console().print(f"[danger]{exc}[/danger]")
+        get_console().print(f"[danger]{escape(str(exc))}[/danger]")
         raise typer.Exit(1) from exc
 
 

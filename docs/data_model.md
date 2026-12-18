@@ -1,6 +1,21 @@
 # Data model
 
-## Identity
+## Schemas
+
+One database, one PostgreSQL schema per source, and one that brings them together:
+
+| Schema | Contents | Filled by |
+|---|---|---|
+| `spotify` | Everything from Spotify, plus tasks, provenance and your login | `scrape`, `library`, `auth` |
+| `discogs` | Discogs artists, labels, masters and releases | `discogs` |
+| `bandcamp` | Bandcamp accounts and releases (scaffold, empty for now) | `bandcamp` |
+| `catalog` | The same artists, labels and releases linked across sources | `catalog build` |
+| `public` | Enum types, `alembic_version` and the `blue_tracks` view | migrations |
+
+A source never writes to another one's schema, and only `catalog build` reads them all. Raw SQL
+must name the schema. `public.blue_tracks` reads `spotify` only and is not connected to `catalog`.
+
+## Identity (schema `spotify`)
 
 Primary keys are surrogate `bigserial` values, and provider ids live beside them:
 
@@ -11,9 +26,8 @@ artist_external_ids(source, external_id) PK, artist_id FK, uri, href, external_u
 ```
 
 The same shape holds for `albums`, `tracks` and `playlists`. An entity therefore has an identity
-of its own, independent of Spotify — which is what lets a second source (MusicBrainz, Discogs)
-describe the same artist later without either provider's id being privileged. Only Spotify is
-scraped today; the `data_source` enum already carries the others so the constraints are exercised.
+of its own, independent of Spotify's id. These tables hold Spotify data only: Discogs and Bandcamp
+have schemas of their own, keyed by their own ids, and are linked in [`catalog`](#catalog-schema-catalog).
 
 `UNIQUE (source, external_id)` means one provider id maps to exactly one entity, and
 `UNIQUE (entity_id, source)` means an entity has at most one id per provider.
@@ -220,6 +234,73 @@ Keys are Bandcamp's own numeric ids, and **albums and tracks are separate id spa
 - Stubs follow the Discogs rules (`is_stub` / `fetched_at`, a stub never overwrites a fetched row).
   `releases.gone_at` marks a release the source no longer has, so it is not asked again until
   `--force`.
+
+## Catalog (schema `catalog`)
+
+Built from the three source schemas by `catalog build`; the rules are in [Catalog](catalog.md).
+
+| Table | One row is |
+|---|---|
+| `artists`, `labels` | An artist or label, with one display name |
+| `release_groups` | An album as a work: title, type, earliest known year |
+| `releases` | One edition of a group: year, date, barcode, country, formats (Discogs), popularity and cover (Spotify), buy URL and tags (Bandcamp) |
+| `group_artists` | A credit of a group, in order; `role` is `main` or `appearance`. `artist_id` is NULL for "Various" |
+| `release_labels` | A label and catalogue number of an edition |
+| `artist_links`, `label_links`, `group_links`, `release_links` | Which source record belongs to which entry, with method, confidence and status |
+| `match_decisions` | Your word on one pair of source records |
+
+**Links and decisions.** Links are the result of a build and are rewritten by the next one. A
+source record has exactly one link that is `auto` or `confirmed`: the entry it belongs to.
+`pending` links come on top and are only suggestions, so always filter them out
+(`status <> 'pending'`). Decisions are yours: a build reads them and never writes them, and
+`db reset` carries them across. They name source keys, not catalog ids.
+
+**Ids are stable.** A rebuild keeps an entry's id while its members stay together. On a merge the
+id with more members survives, on a split the larger part keeps it, and a retired id is never
+reused. For a lasting reference store a source key.
+
+There are no foreign keys to the source schemas, so the catalog can be rebuilt on its own.
+
+### Views
+
+Both are plain views over the tables above and need no refreshing. They contain Discogs content,
+so they are for queries inside the database, [not for display](catalog.md#why-discogs-names-are-not-shown).
+
+`catalog.artist_discography` has one row per `(artist_id, group_id)`: `artist_name`, `title`,
+`type`, `year`, `role`, `editions` (how many releases the group has), `labels` (distinct names over
+all editions) and `source_ids`, for example `{"spotify": ["…"], "discogs": ["master:5"]}`.
+
+`catalog.label_discography` has one row per `(label_id, release_id, catno)`: `label_name`,
+`group_id`, `title`, `artists` (main credits, in order), `year` (of the edition), `format`,
+`country` and `sources`. A release with two catalogue numbers on a label has two rows.
+
+```sql
+-- One artist, found by its Spotify id.
+select year, title, type, role, editions, labels
+from catalog.artist_discography
+where artist_id = (
+    select artist_id from catalog.artist_links
+    where source = 'spotify' and source_key = '0uCCBpmg6MrPb1KY2msceF' and status <> 'pending'
+)
+order by role desc, year, title;
+
+-- One label, found by its Discogs id.
+select catno, artists, title, year, format, country, sources
+from catalog.label_discography
+where label_id = (
+    select label_id from catalog.label_links
+    where source = 'discogs' and source_key = '1234' and status <> 'pending'
+)
+order by year, catno;
+```
+
+## What `db reset` keeps
+
+`db reset` drops all four schemas and recreates them empty. Two tables come back with their rows:
+`spotify.oauth_tokens` and `catalog.match_decisions`. They are first copied to the schema
+`db_reset_stash`, which no migration touches and which is dropped once the rows are restored. If
+the reset fails after dropping the tables, the copy stays and the next `db reset` restores it.
+`db downgrade` has no such protection: going below `ab1200000009` drops the decisions.
 
 ## Raw payloads
 

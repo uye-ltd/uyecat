@@ -44,6 +44,7 @@ from spotify_scraper.domain.models import (
 from spotify_scraper.domain.ports import (
     CatalogQueries,
     CatalogRepository,
+    Kept,
     ProvenanceRepository,
     QuotaRepository,
     RawPayloadRepository,
@@ -641,6 +642,25 @@ class FakeTokenStore:
 
     async def load_all(self) -> list[UserToken]:
         return list(self.tokens.values())
+
+
+@dataclass
+class FakeResetStash:
+    """Moves logins aside and back, like the real one; ``decisions`` is only a count."""
+
+    store: FakeTokenStore = field(default_factory=FakeTokenStore)
+    decisions: int = 0
+    calls: list[str] = field(default_factory=list)
+    _held: dict[str, UserToken] = field(default_factory=dict)
+
+    async def stash(self) -> None:
+        self.calls.append("stash")
+        self._held, self.store.tokens = self.store.tokens, {}
+
+    async def restore(self) -> Kept:
+        self.calls.append("restore")
+        self.store.tokens |= self._held
+        return Kept(logins=len(self._held), decisions=self.decisions)
 
 
 class FakeUserTokens:

@@ -1,4 +1,3 @@
-from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Annotated
 
@@ -9,8 +8,6 @@ from alembic.config import Config
 from typer import Argument, Option, Typer
 
 from spotify_scraper.cli.runner import run_with_context
-from spotify_scraper.core.container import AppContext
-from spotify_scraper.infra.spotify.user_auth import UserToken
 from spotify_scraper.utils.console import get_console
 from spotify_scraper.utils.misc import find_project_root
 
@@ -54,31 +51,48 @@ def current() -> None:
     command.current(alembic_config(), verbose=True)
 
 
+RESET_WARNING = (
+    "This drops all tables: everything collected from Spotify, Discogs and Bandcamp, and the"
+    " catalog built from it. Only your Spotify login and your match decisions are kept. Continue?"
+)
+RESET_FAILED = (
+    "[danger]The reset failed after dropping the tables. Your logins and match decisions are"
+    " safe in the database schema db_reset_stash: fix the cause and run `db reset` again to get"
+    " them back.[/danger]"
+)
+
+
 @app.command("reset")
 def reset(
     yes: Annotated[bool, Option("--yes", "-y", help="Skip the confirmation prompt.")] = False,
 ) -> None:
-    """Drop every table and re-apply all migrations. This deletes all scraped data.
+    """Drop every table and re-apply all migrations.
 
-    Your Spotify login is carried across: resetting the scrape is not the same as
-    unlinking the account. Use `auth logout` for that.
+    This deletes all data collected from Spotify, Discogs and Bandcamp, and the catalog.
+
+    Your Spotify login and your match decisions (`catalog link`, `catalog reject`) are carried
+    across. Use `auth logout` to unlink the account.
     """
     if not yes:
-        typer.confirm("This drops all tables and their data. Continue?", abort=True)
+        typer.confirm(RESET_WARNING, abort=True)
 
-    tokens = run_with_context(lambda ctx: ctx.token_store.load_all())
     config = alembic_config()
-    command.downgrade(config, "base")
-    command.upgrade(config, "head")
-    if tokens:
-        run_with_context(_restore(tokens))
-        console.print(f"[info]Kept {len(tokens)} stored login(s).[/info]")
+    run_with_context(lambda ctx: ctx.reset_stash.stash())
+    try:
+        command.downgrade(config, "base")
+    except BaseException:
+        # One transaction for all migrations: everything is still there, so drop the copy.
+        console.print("[danger]The reset failed before dropping anything.[/danger]")
+        run_with_context(lambda ctx: ctx.reset_stash.restore())
+        raise
+    try:
+        command.upgrade(config, "head")
+        kept = run_with_context(lambda ctx: ctx.reset_stash.restore())
+    except BaseException:
+        console.print(RESET_FAILED)
+        raise
+    if kept.logins:
+        console.print(f"[info]Kept {kept.logins} stored login(s).[/info]")
+    if kept.decisions:
+        console.print(f"[info]Kept {kept.decisions} match decision(s).[/info]")
     console.print("[info]Schema reset to head.[/info]")
-
-
-def _restore(tokens: Sequence[UserToken]) -> Callable[[AppContext], Awaitable[None]]:
-    async def handler(context: AppContext) -> None:
-        for token in tokens:
-            await context.token_store.save(token)
-
-    return handler

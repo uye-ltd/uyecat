@@ -29,7 +29,8 @@ Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
 
 The API terms do not allow showing data that lags the site by more than **six hours**. This
 project stores Discogs data and never displays it: the collecting commands print counters and
-ids, and nothing reads the `discogs` schema back out to a user. Only `discogs search` prints
+ids, `catalog review` prints an id and a link to the Discogs page, and nothing reads stored
+Discogs content back out to a user. That includes the `catalog` schema, which is built from it. Only `discogs search` prints
 Discogs content, and it is live. Every stored row has `fetched_at`, so if display is ever added
 the age of each value is known and anything older than six hours can be refetched or hidden.
 Caching for the application's own use is a separate allowance in the terms.

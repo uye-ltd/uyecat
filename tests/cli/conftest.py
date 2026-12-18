@@ -15,6 +15,7 @@ from tests.app.fakes import (
     FakeCatalogRepository,
     FakeGateway,
     FakeLibraryGateway,
+    FakeResetStash,
     FakeTokenStore,
     FakeUnitOfWork,
     FakeUserTokens,
@@ -69,12 +70,18 @@ def token_store() -> FakeTokenStore:
 
 
 @pytest.fixture
+def reset_stash(token_store: FakeTokenStore) -> FakeResetStash:
+    return FakeResetStash(token_store)
+
+
+@pytest.fixture
 def context(
     monkeypatch: pytest.MonkeyPatch,
     gateway: FakeGateway,
     library: FakeLibraryGateway,
     repository: FakeCatalogRepository,
     token_store: FakeTokenStore,
+    reset_stash: FakeResetStash,
     settings: Settings,
 ) -> AppContext:
     """Replace the composition root so commands run against in-memory doubles."""
@@ -91,6 +98,7 @@ def context(
         uow_factory=uow_factory,
         token_store=token_store,
         user_tokens=user_tokens,
+        reset_stash=reset_stash,
         stop=StopController(),
     )
 

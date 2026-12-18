@@ -1,13 +1,16 @@
-"""Ports of the catalog build."""
+"""Ports of the catalog: its build, and the decisions that steer it."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import TracebackType
 from typing import Protocol, Self
 
 from spotify_scraper.domain.catalog import (
     CatalogContent,
     CatalogKind,
+    DecisionChange,
     MatchDecision,
+    PendingPair,
+    SourceInfo,
     SourceKey,
     SourceSnapshot,
 )
@@ -44,11 +47,42 @@ class CatalogStore(Protocol):
         ...
 
 
+class DecisionRepository(Protocol):
+    """The user's decisions, and what is needed to make them. Never writes the catalog."""
+
+    async def pending(
+        self, kind: CatalogKind | None, limit: int
+    ) -> tuple[int, Sequence[PendingPair]]:
+        """Return how many undecided suggestions there are, and the best *limit* of them."""
+        ...
+
+    async def describe(
+        self, kind: CatalogKind, keys: Iterable[SourceKey]
+    ) -> Mapping[SourceKey, SourceInfo]:
+        """Describe entities for display. Discogs keys are never described: see the docs."""
+        ...
+
+    async def exists(self, kind: CatalogKind, key: SourceKey) -> bool:
+        """Whether a source has stored such an entity, in the catalog already or not."""
+        ...
+
+    async def save(self, decision: MatchDecision) -> DecisionChange:
+        """Store a decision, replacing the opposite one on the same pair."""
+        ...
+
+    async def remove(self, kind: CatalogKind, first: SourceKey, second: SourceKey) -> bool:
+        """Forget the decision on a pair, given in either order; say whether there was one."""
+        ...
+
+
 class CatalogUnitOfWork(Protocol):
     """One transaction. Nothing is visible to others before ``commit``."""
 
     @property
     def catalog(self) -> CatalogStore: ...
+
+    @property
+    def decisions(self) -> DecisionRepository: ...
 
     async def __aenter__(self) -> Self: ...
 
