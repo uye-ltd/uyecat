@@ -232,6 +232,9 @@ not, because an artist walk records `artist_albums` edges and a label search has
 
 ### Identity and multi-source
 
+Spotify tables live in the Postgres schema `spotify`; enum types, `alembic_version` and the
+`blue_tracks` view (read by a sibling project) stay in `public`. Raw SQL must schema-qualify.
+
 Primary keys are surrogate `bigserial`; provider ids live in `*_external_ids` with
 `UNIQUE(source, external_id)` and `UNIQUE(entity_id, source)`. That is what lets a second source
 (MusicBrainz, Discogs — already in the `data_source` enum) describe the same entity later. Only

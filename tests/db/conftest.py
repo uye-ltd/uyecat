@@ -30,7 +30,7 @@ from spotify_scraper.utils.misc import find_project_root
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
-TABLES = ", ".join(table.name for table in reversed(Base.metadata.sorted_tables))
+TABLES = ", ".join(table.fullname for table in reversed(Base.metadata.sorted_tables))
 
 
 @pytest.fixture(scope="session")

@@ -1,7 +1,9 @@
 """SQLAlchemy mapping of the Spotify catalog.
 
-Primary keys are the natural Spotify IDs. Child collections (images, copyrights, credits,
-markets) are replaced wholesale when their parent is re-scraped, so they carry natural keys.
+Primary keys are surrogate ``bigserial`` values; provider ids live in the ``*_external_ids``
+tables. Child collections (images, copyrights, credits, markets) are replaced wholesale when
+their parent is re-scraped. Every table lives in the ``spotify`` schema; native enum types stay
+in ``public``.
 """
 
 from datetime import date, datetime
@@ -40,6 +42,8 @@ from spotify_scraper.domain.models import (
     TaskStatus,
 )
 
+SPOTIFY_SCHEMA = "spotify"
+
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",
     "uq": "uq_%(table_name)s_%(column_0_N_name)s",
@@ -60,7 +64,7 @@ _task_entity_role = Enum(TaskEntityRole, name="task_entity_role", native_enum=Tr
 
 
 class Base(DeclarativeBase):
-    metadata = MetaData(naming_convention=NAMING_CONVENTION)
+    metadata = MetaData(schema=SPOTIFY_SCHEMA, naming_convention=NAMING_CONVENTION)
 
 
 class TimestampMixin:

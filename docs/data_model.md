@@ -26,6 +26,10 @@ recording on two releases yields two tracks sharing one ISRC, so it cannot be an
 
 Enumerations are native PostgreSQL types.
 
+All tables below live in the PostgreSQL schema `spotify` (`spotify.artists`, …). The enum types,
+`alembic_version` and the `blue_tracks` view stay in `public`; the view reads the `spotify`
+tables and keeps its columns, because another project queries it.
+
 ## Tables
 
 | Table | Contents |
@@ -43,6 +47,8 @@ Enumerations are native PostgreSQL types.
 | `playlists` (+ `playlist_external_ids`, `playlist_images`) | Name, owner, snapshot, visibility |
 | `playlist_tracks` | A playlist's contents by position, with `added_at` and `added_by_id` |
 | `oauth_tokens` | Your Spotify authorization — see [Authorization](auth.md) |
+| `rate_limits` | The newest quota refusal per endpoint group, with when it resets |
+| `catalog_completions` | Which artists have had a full catalogue walk, per source and profile |
 | `tasks` | One row per scraping job: kind, target, params, status, counters, error |
 | `task_entities` | Which task saw which entity, in what role — accumulated across runs |
 
@@ -93,12 +99,14 @@ deleted in normal operation.
 ```sql
 -- Which tasks found this artist?
 select t.kind, t.started_at, e.first_seen_at
-from task_entities e join tasks t on t.id = e.task_id
-where e.entity_type = 'artist' and e.entity_id = '4Z8W4fKeB5YxbusRsdQVPb'
+from spotify.task_entities e
+join spotify.tasks t on t.id = e.task_id
+join spotify.artist_external_ids x on x.artist_id = e.entity_id and x.source = 'spotify'
+where e.entity_type = 'artist' and x.external_id = '4Z8W4fKeB5YxbusRsdQVPb'
 order by t.started_at desc;
 
 -- What did this task produce?
-select entity_type, count(*) from task_entities where task_id = '...' group by entity_type;
+select entity_type, count(*) from spotify.task_entities where task_id = '...' group by entity_type;
 ```
 
 ## Backfilling from stored payloads
@@ -134,7 +142,7 @@ overwritten on every fetch, not an entity a task discovered.
 ## Task kinds
 
 `tasks.kind` says what a job was asked to collect: `artist_catalog`, `followed_artists`,
-`saved_tracks`, `saved_albums`, `my_playlists`, `playlist`. `target` is what it was pointed at and
+`saved_tracks`, `saved_albums`, `my_playlists`, `playlist`, `deepen`, `label`. `target` is what it was pointed at and
 `params` is a JSONB blob of everything kind-specific, so a new kind needs an enum value and no
 schema change.
 

@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect, text
+from sqlalchemy import Connection, inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from spotify_scraper.infra.db.models import Base
@@ -47,11 +47,30 @@ async def scratch_dsn(postgres_dsn: str) -> AsyncIterator[str]:
         await admin.dispose()
 
 
+def _all_tables(sync: Connection) -> set[str]:
+    inspector = inspect(sync)
+    return {
+        f"{schema}.{name}" if schema else name
+        for schema in (None, *(s for s in inspector.get_schema_names() if s == "spotify"))
+        for name in inspector.get_table_names(schema=schema)
+    }
+
+
 async def table_names(dsn: str) -> set[str]:
+    """Schema-qualified names; tables in the default schema are left bare."""
     engine = create_async_engine(dsn)
     try:
         async with engine.connect() as connection:
-            return set(await connection.run_sync(lambda sync: inspect(sync).get_table_names()))
+            return await connection.run_sync(_all_tables)
+    finally:
+        await engine.dispose()
+
+
+async def schema_names(dsn: str) -> set[str]:
+    engine = create_async_engine(dsn)
+    try:
+        async with engine.connect() as connection:
+            return set(await connection.run_sync(lambda sync: inspect(sync).get_schema_names()))
     finally:
         await engine.dispose()
 
@@ -59,7 +78,9 @@ async def table_names(dsn: str) -> set[str]:
 async def test_upgrade_creates_every_mapped_table(scratch_dsn: str) -> None:
     await run_alembic("upgrade", scratch_dsn, "head")
 
-    assert {table.name for table in Base.metadata.sorted_tables} <= await table_names(scratch_dsn)
+    assert {table.fullname for table in Base.metadata.sorted_tables} <= await table_names(
+        scratch_dsn
+    )
 
 
 async def test_downgrade_leaves_nothing_behind_and_upgrade_repeats(scratch_dsn: str) -> None:
@@ -67,14 +88,43 @@ async def test_downgrade_leaves_nothing_behind_and_upgrade_repeats(scratch_dsn: 
     await run_alembic("downgrade", scratch_dsn, "base")
 
     assert await table_names(scratch_dsn) == {"alembic_version"}
+    assert "spotify" not in await schema_names(scratch_dsn)
 
     # Re-applying must succeed: enum types are dropped on the way down.
     await run_alembic("upgrade", scratch_dsn, "head")
 
-    assert "artists" in await table_names(scratch_dsn)
+    assert "spotify.artists" in await table_names(scratch_dsn)
 
 
 async def test_models_and_migrations_do_not_drift(scratch_dsn: str) -> None:
     await run_alembic("upgrade", scratch_dsn, "head")
 
     await run_alembic("check", scratch_dsn)
+
+
+async def test_enums_and_version_table_stay_in_public(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, "head")
+
+    engine = create_async_engine(scratch_dsn)
+    try:
+        async with engine.connect() as connection:
+            enum_schemas = {
+                row[0]
+                for row in await connection.execute(
+                    text(
+                        "SELECT n.nspname FROM pg_type t"
+                        " JOIN pg_namespace n ON n.oid = t.typnamespace"
+                        " WHERE t.typname IN ('data_source', 'task_kind', 'album_type')"
+                    )
+                )
+            }
+            leftovers = (
+                await connection.execute(
+                    text("SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")
+                )
+            ).scalar_one()
+    finally:
+        await engine.dispose()
+
+    assert enum_schemas == {"public"}
+    assert leftovers == 1  # alembic_version only

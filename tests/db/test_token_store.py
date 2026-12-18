@@ -102,7 +102,7 @@ async def test_a_login_can_be_carried_across_a_reset(
 
     async with session_factory() as session:
         # Stand in for the downgrade/upgrade cycle.
-        await session.execute(text("TRUNCATE oauth_tokens"))
+        await session.execute(text("TRUNCATE spotify.oauth_tokens"))
         await session.commit()
     assert await store.load_all() == []
 

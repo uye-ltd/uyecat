@@ -18,6 +18,21 @@ if not config.get_main_option("sqlalchemy.url", None):
 
 target_metadata = Base.metadata
 
+# Schemas whose tables this project owns. Later sources add their own name here.
+MANAGED_SCHEMAS = frozenset({"spotify"})
+
+
+def include_name(name: str | None, type_: str, _parent_names: dict[str, str | None]) -> bool:
+    """Limit autogenerate to our schemas.
+
+    Alembic reports the default schema (public) as ``None`` and filters on it too, so
+    ``None`` is refused: that keeps ``alembic_version`` and ``public.blue_tracks`` out of the
+    comparison. Enum types and the view are not tables, so nothing in ``public`` is managed.
+    """
+    if type_ == "schema":
+        return name in MANAGED_SCHEMAS
+    return True
+
 
 def run_migrations_offline() -> None:
     context.configure(
@@ -26,13 +41,21 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_schemas=True,
+        include_name=include_name,
     )
     with context.begin_transaction():
         context.run_migrations()
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        compare_type=True,
+        include_schemas=True,
+        include_name=include_name,
+    )
     with context.begin_transaction():
         context.run_migrations()
 

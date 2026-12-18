@@ -134,3 +134,34 @@ async def test_blue_tracks_keeps_legacy_values_and_lists_stable_versions(
             )
     finally:
         await engine.dispose()
+
+
+async def test_blue_tracks_survives_the_move_into_the_spotify_schema(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, _REVISION)
+    await seed_catalog(scratch_dsn)
+    engine = create_async_engine(scratch_dsn, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            before = await read_catalog(connection)
+
+        await run_alembic("upgrade", scratch_dsn, "head")
+        async with engine.connect() as connection:
+            assert await read_catalog(connection) == before
+            owner = await connection.execute(
+                text(
+                    "SELECT n.nspname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
+                    " WHERE c.relname = 'blue_tracks'"
+                )
+            )
+            assert owner.scalar_one() == "public"
+            moved = await connection.execute(text("SELECT count(*) FROM spotify.tracks"))
+            assert moved.scalar_one() == 7
+
+        await run_alembic("downgrade", scratch_dsn, _REVISION)
+        async with engine.connect() as connection:
+            assert await read_catalog(connection) == before
+        await run_alembic("upgrade", scratch_dsn, "head")
+        async with engine.connect() as connection:
+            assert await read_catalog(connection) == before
+    finally:
+        await engine.dispose()
