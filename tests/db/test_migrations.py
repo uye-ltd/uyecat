@@ -10,6 +10,7 @@ from sqlalchemy import Connection, inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from spotify_scraper.infra.db.bandcamp import models as _bandcamp_models  # noqa: F401
+from spotify_scraper.infra.db.catalog import models as _catalog_models  # noqa: F401
 from spotify_scraper.infra.db.discogs import models as _discogs_models  # noqa: F401
 from spotify_scraper.infra.db.models import Base
 from spotify_scraper.utils.misc import find_project_root
@@ -49,7 +50,7 @@ async def scratch_dsn(postgres_dsn: str) -> AsyncIterator[str]:
         await admin.dispose()
 
 
-OWNED_SCHEMAS = ("spotify", "discogs", "bandcamp")
+OWNED_SCHEMAS = ("spotify", "discogs", "bandcamp", "catalog")
 
 
 def _all_tables(sync: Connection) -> set[str]:

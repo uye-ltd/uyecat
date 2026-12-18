@@ -23,6 +23,7 @@ from testcontainers.community.postgres import PostgresContainer
 
 from spotify_scraper.domain.ports import UnitOfWork, UnitOfWorkFactory
 from spotify_scraper.infra.db.bandcamp import models as _bandcamp_models  # noqa: F401
+from spotify_scraper.infra.db.catalog import models as _catalog_models  # noqa: F401
 from spotify_scraper.infra.db.discogs import models as _discogs_models  # noqa: F401
 from spotify_scraper.infra.db.engine import create_session_factory
 from spotify_scraper.infra.db.models import Base

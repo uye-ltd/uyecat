@@ -14,9 +14,11 @@ from spotify_scraper.core.container import (
     AppContext,
     AuthMode,
     BandcampContext,
+    CatalogContext,
     DiscogsContext,
     app_context,
     bandcamp_context,
+    catalog_context,
     discogs_context,
 )
 from spotify_scraper.core.settings import Settings, get_settings
@@ -90,6 +92,15 @@ def run_with_bandcamp[T](
 ) -> T:
     """Like ``run_with_context`` for Bandcamp commands, which need no Spotify credentials."""
     return _run(lambda: bandcamp_context(settings or get_settings(), limits=limits), handler)
+
+
+def run_with_catalog[T](
+    handler: Callable[[CatalogContext], Awaitable[T]],
+    *,
+    settings: Settings | None = None,
+) -> T:
+    """Like ``run_with_context`` for catalog commands, which work offline."""
+    return _run(lambda: catalog_context(settings or get_settings()), handler)
 
 
 @contextmanager

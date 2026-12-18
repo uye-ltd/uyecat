@@ -68,3 +68,11 @@ class BandcampBlockedError(BandcampError):
 
 class BandcampParseError(BandcampError):
     """A document was fetched but is not something the parser can read at all."""
+
+
+class CatalogBuildError(ScraperError):
+    """The catalog was not rebuilt; the previous one is intact."""
+
+
+class CatalogBusyError(CatalogBuildError):
+    """Another build is running."""

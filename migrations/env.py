@@ -9,6 +9,9 @@ from spotify_scraper.core.settings import get_settings
 from spotify_scraper.infra.db.bandcamp import (
     models as bandcamp_models,  # noqa: F401  (registers tables)
 )
+from spotify_scraper.infra.db.catalog import (
+    models as catalog_models,  # noqa: F401  (registers tables)
+)
 from spotify_scraper.infra.db.discogs import (
     models as discogs_models,  # noqa: F401  (registers tables)
 )
@@ -25,7 +28,7 @@ if not config.get_main_option("sqlalchemy.url", None):
 target_metadata = Base.metadata
 
 # Schemas whose tables this project owns. Later sources add their own name here.
-MANAGED_SCHEMAS = frozenset({"spotify", "discogs", "bandcamp"})
+MANAGED_SCHEMAS = frozenset({"spotify", "discogs", "bandcamp", "catalog"})
 
 
 def include_name(name: str | None, type_: str, _parent_names: dict[str, str | None]) -> bool:

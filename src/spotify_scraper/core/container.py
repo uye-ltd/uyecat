@@ -13,6 +13,7 @@ from spotify_scraper.domain.bandcamp_ports import (
     BandcampParser,
     BandcampUnitOfWorkFactory,
 )
+from spotify_scraper.domain.catalog_ports import CatalogUnitOfWorkFactory
 from spotify_scraper.domain.discogs_ports import DiscogsGateway, DiscogsUnitOfWorkFactory
 from spotify_scraper.domain.models import ArtistReference
 from spotify_scraper.domain.ports import (
@@ -24,6 +25,7 @@ from spotify_scraper.domain.ports import (
 )
 from spotify_scraper.infra.bandcamp.factory import open_bandcamp
 from spotify_scraper.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
+from spotify_scraper.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
 from spotify_scraper.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 from spotify_scraper.infra.db.engine import create_engine, create_session_factory
 from spotify_scraper.infra.db.token_store import SqlAlchemyTokenStore
@@ -51,9 +53,11 @@ __all__ = [
     "AppContext",
     "AuthMode",
     "BandcampContext",
+    "CatalogContext",
     "DiscogsContext",
     "app_context",
     "bandcamp_context",
+    "catalog_context",
     "discogs_context",
 ]
 
@@ -208,5 +212,28 @@ async def bandcamp_context(
                 uow_factory=uow_factory,
                 stop=StopController(limits, meter=fetcher),
             )
+    finally:
+        await engine.dispose()
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogContext:
+    """Everything a catalog command needs: the database, and no credentials of any source."""
+
+    uow_factory: CatalogUnitOfWorkFactory
+    stop: StopController
+
+
+@asynccontextmanager
+async def catalog_context(settings: Settings) -> AsyncIterator[CatalogContext]:
+    """Build the database session factory; no HTTP client is ever created."""
+    engine = create_engine(settings.db)
+    try:
+        session_factory = create_session_factory(engine)
+
+        def uow_factory() -> SqlAlchemyCatalogUnitOfWork:
+            return SqlAlchemyCatalogUnitOfWork(session_factory)
+
+        yield CatalogContext(uow_factory=uow_factory, stop=StopController())
     finally:
         await engine.dispose()
