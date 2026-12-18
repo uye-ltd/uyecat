@@ -1,6 +1,6 @@
 import pytest
 
-from spotify_scraper.infrastructure.spotify.ratelimit import AsyncTokenBucket
+from spotify_scraper.infra.spotify.ratelimit import AsyncTokenBucket
 
 
 class FakeClock:

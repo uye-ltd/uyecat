@@ -143,3 +143,10 @@ class Settings(BaseSettings):
 @cache
 def get_settings() -> Settings:
     return Settings()
+
+
+def settings_for_market(market: str | None) -> Settings:
+    settings = get_settings()
+    return settings.model_copy(
+        update={"scrape": settings.scrape.model_copy(update={"market": market})}
+    )

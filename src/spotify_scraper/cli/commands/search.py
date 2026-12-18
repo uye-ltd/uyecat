@@ -3,7 +3,7 @@ from typing import Annotated
 from rich.table import Table
 from typer import Argument, Context, Option, Typer
 
-from spotify_scraper.application.queries import SearchArtistsUseCase
+from spotify_scraper.app.queries import SearchArtistsUseCase
 from spotify_scraper.cli.runner import resolve_format, run_with_context
 from spotify_scraper.core.container import AppContext
 from spotify_scraper.domain.models import Artist

@@ -13,7 +13,7 @@ from rich.progress import (
     TimeElapsedColumn,
 )
 
-from spotify_scraper.application.progress import NullProgressReporter
+from spotify_scraper.app.progress import NullProgressReporter
 from spotify_scraper.domain.ports import ProgressReporter
 from spotify_scraper.utils.output import OutputFormat
 from spotify_scraper.utils.progress import generate_progress_bar

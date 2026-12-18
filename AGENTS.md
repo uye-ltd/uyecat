@@ -63,7 +63,7 @@ Dependabot opens weekly PRs for pip packages and GitHub Actions (`.github/depend
 
 ## Architecture
 
-Clean architecture. Dependencies point inwards: `domain` ← `application` ← `infrastructure` / `cli`.
+Clean architecture. Dependencies point inwards: `domain` ← `app` ← `infra` / `cli`.
 `domain` imports nothing from the rest of the project.
 
 ```
@@ -74,28 +74,29 @@ src/spotify_scraper/
     runner.py                    run_with_context(): asyncio bridge + ScraperError -> exit 1
     progress.py                  Rich adapter for the ProgressReporter port
     callbacks/, commands/        Eager option callbacks; scrape, search, show, db, completion
-  application/
+  app/
     albums.py                    AlbumFetcher — album ids to stored albums and tracks
     scrape_artist.py             ScrapeArtistUseCase — orchestration only
     scrape_label.py              ScrapeLabelUseCase — search candidates, confirm, store
     scan_library.py              ScanLibraryUseCase — one source per task, snapshot-gated
     deepen.py                    DeepenUseCase — full catalogue per owed artist, in slices
-    backfill.py                  BackfillUseCase — replays raw_payloads through the mappers
+    backfill.py                  BackfillUseCase — bounded replay of raw_payloads
+    resume.py, tasks.py          Stored-task validation and shared task lifecycle
     stop.py                      StopController/RunLimits — cooperative stopping and budgets
     queries.py                   SearchArtists / ShowArtist / ShowTask / Stats use cases
     task_scope.py                TaskScopedCatalogRepository — provenance decorator
     dto.py, progress.py          ScrapeRequest/ScrapeReport; NullProgressReporter
   domain/
     models.py                    Frozen slotted dataclasses and StrEnums
-    ports.py                     Protocols: CatalogGateway, CatalogRepository, UnitOfWork,
-                                 UnitOfWorkFactory, ProgressReporter
+    ports.py                     Narrow repository, gateway, decoder, and progress protocols
+    harvest.py, labels.py        Derived payload data and pure label normalization
     errors.py                    ScraperError hierarchy
-  infrastructure/
+  infra/
     spotify/                     auth (app-only), user_auth + pkce + callback (PKCE),
                                  ratelimit, client, pagination, schemas, mappers,
                                  gateway (catalog), library_gateway (/me/*), refs
-    db/                          engine, models, identity, mappers, repositories, uow,
-                                 token_store
+    db/                          engine, models, identity, mappers, per-capability repositories,
+                                 repository_set, uow, token_store
   core/
     settings.py                  ApiSettings | DbSettings | ScrapeSettings composed into Settings
     container.py                 Composition root: app_context()
@@ -149,7 +150,7 @@ The live OpenAPI schema marks the batch endpoints (`GET /artists`, `/albums`, `/
 `SPOTIFY_SCRAPER_ALLOW_DEPRECATED` defaults to `true` (batch forms, ~4x faster end to end) with
 automatic fallback to the singular endpoints on the first 403/410. Set it to `false` for strict
 mode; the stored result is identical. Deprecated *fields* are always stored when present. See
-`docs/spotify_api.md` before touching `infrastructure/spotify/`.
+`docs/spotify_api.md` before touching `infra/spotify/`.
 
 All HTTP goes through `SpotifyHttpClient`, which owns auth, the token bucket, the concurrency
 semaphore, retries (429 `Retry-After`, 5xx backoff, one 401 refresh) and error mapping.
@@ -168,7 +169,7 @@ the gate.
 The allowance is a **rolling 24-hour window, per endpoint group** — verified twice against
 the same exhaustion, both `Retry-After` values pointing at the same second, while other
 groups served normally. Nothing reports what is left, so a refusal is the only evidence:
-`QuotaExhaustedError` carries `endpoint` and `resets_at`, `application/quota.py` files it
+`QuotaExhaustedError` carries `endpoint` and `resets_at`, `app/quota.py` files it
 under its first path segment, and `rate_limits` keeps the newest per group for
 `library status`. Messages name the moment, never a duration.
 
@@ -177,7 +178,7 @@ ScraperError`, on purpose: swallowing it into a failed report told callers the *
 at fault, and `deepen` would then grind through every remaining candidate against a spent
 quota.
 
-`StopController` (`application/stop.py`) carries a stop request — SIGINT/SIGTERM from
+`StopController` (`app/stop.py`) carries a stop request — SIGINT/SIGTERM from
 `cli/runner.py`, an exhausted quota, or a spent `RunLimits` budget — and use cases consult it
 **between** units of work, never inside one. A stopped run closes its task as `partial` with its
 counters; `failed` exits 1, `partial` exits 0, because committed work plus a repeatable command
@@ -188,9 +189,9 @@ Budgets are checked here rather than raised from the client so they can never tr
 the request count comes through the narrow `RequestMeter` port, which `SpotifyHttpClient`
 satisfies structurally.
 
-`DeepenUseCase` picks its artists with `artists_to_deepen`, a query over `task_entities` joined to
-credit position — not a list carried out of the sweep. That is what lets deepening run days later,
-from any source, in slices, and it is the main payoff of storing provenance.
+`DeepenUseCase` counts and pages artists with SQL queries over `task_entities` joined to credit
+position. A fixed stale cutoff and upper artist id bound keep each attempt bounded while allowing
+deepening to run days later, from any source, in slices.
 
 ### Labels
 
@@ -206,7 +207,7 @@ Spotify's `total` is a lower bound that grows as you page and `next` is null on 
 with more behind it, so neither may be branched on — `SearchPage` deliberately carries no
 count. Hitting the 1000-offset cap sets `truncated`, and narrowing is the operator's job via
 `--year`.
-Comparison goes through `normalize_label` (`infrastructure/spotify/labels.py`), which folds
+Comparison goes through `normalize_label` (`domain/labels.py`), which folds
 spellings without dropping distinguishing words. See `docs/spotify_api.md`.
 
 `AlbumFetcher` takes an album's tracks from the album payload itself when `tracks_total`
@@ -224,7 +225,7 @@ nothing has been walked the estimate is `None` and the CLI prints a dash.
 True: the per-track read buys only ISRC and popularity and costs twenty times the rest of an
 album. See `docs/spotify_api.md` for the measurements behind both.
 
-`AlbumFetcher` (`application/albums.py`) is the shared half: an artist walk and a label
+`AlbumFetcher` (`app/albums.py`) is the shared half: an artist walk and a label
 search differ only in where the album ids come from, so everything after that — batched
 album reads, track lists, the optional per-track ISRC fetch — lives there. Persistence does
 not, because an artist walk records `artist_albums` edges and a label search has none.
@@ -238,9 +239,10 @@ Spotify is scraped today and no cross-source matching exists yet.
 
 The internal id is **through-going**: domain entities carry `id: int | None`, `None` until stored
 and always set on reads. Writes key off `SourceId`, never `id` — it is all the API gives us.
-`infrastructure/db/identity.py` resolves provider ids to internal ones, batched and cached per
+`infra/db/identity.py` resolves provider ids to internal ones, batched and cached per
 unit of work; it mints a stub row (`is_stub = true`, empty name) for ids it has not seen. Adding an
-entity type means one line in its `REGISTRY`.
+entity type means one line in its `REGISTRY`. Every lookup and cache key includes the source;
+two providers can use the same external id for different entities.
 
 `isrc`/`upc`/`ean` stay ordinary columns: an ISRC identifies a recording, so two tracks can share
 one and it cannot serve as an identity.
@@ -253,6 +255,8 @@ deleted and re-inserted for the parents being written. Collaborator placeholders
 `ON CONFLICT DO NOTHING` so they never overwrite a fully scraped artist. `raw_payloads` keeps the
 verbatim JSON, and `spotify-scraper backfill` replays it through the current mappers with no API
 calls — that is what the table is for, so prefer improving a mapper plus a backfill over re-scraping.
+Raw rows carry their source and a stable `row_id`; backfill pages by `(fetched_at, row_id)` and
+commits each page independently while preserving the original fetch timestamp.
 
 A track embeds a *simplified* album (no `label`, `popularity`, `copyrights`, `external_ids`).
 Those go through `upsert_album_stubs`, whose row dict omits the unknown columns so `_upsert` leaves
@@ -261,9 +265,9 @@ See `docs/data_model.md`.
 
 ### Tasks and provenance
 
-`tasks` is the generic job record: `kind` (enum, currently only `artist_catalog`), `target`, and a
+`tasks` is the generic job record: `kind`, `target`, and a
 `params` JSONB holding everything kind-specific, so a new task kind needs an enum value and no
-schema change. `parent_id` is reserved for composite jobs and is always `NULL` today.
+schema change. `parent_id` links deepening to its child artist scrapes.
 
 `task_entities` records which task saw which entity, with a `role` (`target` / `member` /
 `discovered`) and `added_at` where the provider supplies it. `member` is what replaces a
@@ -274,7 +278,7 @@ writes are `ON CONFLICT … DO UPDATE SET last_seen_at` only, it takes no part i
 delete-then-insert used for child collections, and the only removal is the cascade from deleting
 the task. This rule is the point of the feature — see the docstring on `TaskEntityRow`.
 
-Provenance is applied by `TaskScopedCatalogRepository` (`application/task_scope.py`), a decorator
+Provenance is applied by `TaskScopedCatalogRepository` (`app/task_scope.py`), a decorator
 over the `CatalogRepository` port. `SqlAlchemyUnitOfWork` wraps the repository in it whenever the
 factory is given a `task_id`, so any use case that calls `upsert_*` gets provenance without knowing
 the decorator exists — that is how future task kinds inherit it for free. Delegation is spelled
@@ -295,7 +299,7 @@ File output is always JSON. Use `structlog.contextvars.bind_contextvars(...)` fo
 ```
 tests/unit/         Pure logic: refs, rate limiting, schema -> domain mappers
 tests/spotify/      respx-mocked HTTP: auth, client, pagination, gateway
-tests/application/  Use cases and the provenance decorator against in-memory fakes (fakes.py)
+tests/app/  Use cases and the provenance decorator against in-memory fakes (fakes.py)
 tests/db/           Real Postgres via testcontainers: repositories, identity, multisource,
                     task links, token store, migrations, end-to-end scrape
 tests/cli/          CliRunner with the composition root patched to the fakes

@@ -4,9 +4,9 @@ import httpx
 import pytest
 import respx
 
-from spotify_scraper.infrastructure.spotify.client import SpotifyHttpClient
-from spotify_scraper.infrastructure.spotify.errors import SpotifyApiError
-from spotify_scraper.infrastructure.spotify.pagination import SAFE_PAGE_LIMIT, iter_items
+from spotify_scraper.infra.spotify.client import SpotifyHttpClient
+from spotify_scraper.infra.spotify.errors import SpotifyApiError
+from spotify_scraper.infra.spotify.pagination import SAFE_PAGE_LIMIT, iter_items
 from tests.spotify.conftest import BASE_URL
 
 PATH = "/artists/abc/albums"

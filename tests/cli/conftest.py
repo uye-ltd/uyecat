@@ -6,12 +6,12 @@ from uuid import UUID
 import pytest
 from typer.testing import CliRunner
 
-from spotify_scraper.application.stop import NO_LIMITS, RunLimits, StopController
+from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController
 from spotify_scraper.core.container import AppContext, AuthMode
 from spotify_scraper.core.settings import Settings
 from spotify_scraper.domain.models import ExternalIds
 from spotify_scraper.domain.ports import UnitOfWork
-from tests.application.fakes import (
+from tests.app.fakes import (
     FakeCatalogRepository,
     FakeGateway,
     FakeLibraryGateway,

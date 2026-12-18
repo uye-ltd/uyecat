@@ -4,8 +4,8 @@ import respx
 from pydantic import SecretStr
 
 from spotify_scraper.core.settings import ApiSettings
-from spotify_scraper.infrastructure.spotify.auth import ClientCredentialsTokenProvider
-from spotify_scraper.infrastructure.spotify.errors import SpotifyAuthError
+from spotify_scraper.infra.spotify.auth import ClientCredentialsTokenProvider
+from spotify_scraper.infra.spotify.errors import SpotifyAuthError
 from tests.conftest import make_api_settings
 
 TOKEN_URL = "https://accounts.spotify.com/api/token"

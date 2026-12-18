@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 import pytest
 import typer
 
-from spotify_scraper.application.stop import (
+from spotify_scraper.app.stop import (
     NO_LIMITS,
     RunLimits,
     StopController,
@@ -18,7 +18,7 @@ from spotify_scraper.core.container import AppContext, AuthMode
 from spotify_scraper.core.settings import Settings
 from spotify_scraper.domain.errors import ArtistNotFoundError
 from spotify_scraper.utils.output import OutputFormat
-from tests.application.fakes import FakeTokenStore
+from tests.app.fakes import FakeTokenStore
 
 
 class FakeContext:

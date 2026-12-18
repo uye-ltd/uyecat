@@ -6,8 +6,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spotify_scraper.infrastructure.db.token_store import SqlAlchemyTokenStore
-from spotify_scraper.infrastructure.spotify.user_auth import UserToken
+from spotify_scraper.infra.db.token_store import SqlAlchemyTokenStore
+from spotify_scraper.infra.spotify.user_auth import UserToken
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

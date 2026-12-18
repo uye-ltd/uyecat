@@ -6,7 +6,7 @@ from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from spotify_scraper.core.settings import get_settings
-from spotify_scraper.infrastructure.db.models import Base
+from spotify_scraper.infra.db.models import Base
 
 config = context.config
 if config.config_file_name is not None:

@@ -19,7 +19,7 @@ scraped today; the `data_source` enum already carries the others so the constrai
 `UNIQUE (entity_id, source)` means an entity has at most one id per provider.
 
 Writes always key off the provider id — it is the only thing the API gives us. Resolving it to an
-internal id is what `infrastructure/db/identity.py` does, batched and cached per unit of work.
+internal id is what `infra/db/identity.py` does, batched and cached per unit of work.
 
 `isrc`, `upc` and `ean` stay as ordinary columns: an ISRC identifies a *recording*, and the same
 recording on two releases yields two tracks sharing one ISRC, so it cannot be an identity.
@@ -39,7 +39,7 @@ Enumerations are native PostgreSQL types.
 | `artist_albums` | Edge from `/artists/{id}/albums`, carrying `album_group` |
 | `tracks` | Disc and track number, duration, explicit flag, playability, popularity, preview URL, ISRC/EAN/UPC, `linked_from_id` |
 | `track_artists`, `track_markets` | Track child collections |
-| `raw_payloads` | Verbatim API responses keyed by `(entity_type, entity_id, endpoint)` |
+| `raw_payloads` | Verbatim API responses keyed by `(entity_type, entity_id, source, endpoint)`, with a replay cursor |
 | `playlists` (+ `playlist_external_ids`, `playlist_images`) | Name, owner, snapshot, visibility |
 | `playlist_tracks` | A playlist's contents by position, with `added_at` and `added_by_id` |
 | `oauth_tokens` | Your Spotify authorization — see [Authorization](auth.md) |
@@ -48,14 +48,13 @@ Enumerations are native PostgreSQL types.
 
 ## Tasks
 
-A task is one unit of scraping work. `kind` says what it was asked to collect (currently only
-`artist_catalog`), `target` is the thing it was pointed at, and `params` is a JSONB blob holding
+A task is one unit of scraping work. `kind` says what it was asked to collect, `target` is the
+thing it was pointed at, and `params` is a JSONB blob holding
 everything else — market, include groups, the flags in effect. Keeping parameters in JSONB means a
 new kind of task ("all artists in playlist N", "everyone with a release on label Z") needs a new
 enum value and nothing else in the schema.
 
-`parent_id` is reserved for composite jobs that will spawn one subtask per artist. It is always
-`NULL` today.
+`parent_id` links each full artist scrape to the deepening task that selected it.
 
 ## Provenance: `task_entities`
 

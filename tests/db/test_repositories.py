@@ -1,26 +1,32 @@
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from typing import TypedDict
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from spotify_scraper.app.tasks import commit_progress
 from spotify_scraper.domain.models import (
+    DEFAULT_CATALOG_PROFILE,
     Album,
     AlbumGroup,
     AlbumType,
+    CatalogProfile,
     DeepScope,
     EntityLink,
     EntityType,
     ExternalIds,
     Image,
     RateLimit,
+    RawCursor,
     TaskEntityRole,
     TaskKind,
     TaskStatus,
 )
-from spotify_scraper.infrastructure.db.models import (
+from spotify_scraper.domain.ports import UnitOfWorkFactory
+from spotify_scraper.infra.db.models import (
     AlbumArtistRow,
     AlbumCopyrightRow,
     AlbumExternalIdRow,
@@ -35,12 +41,16 @@ from spotify_scraper.infrastructure.db.models import (
     TrackArtistRow,
     TrackRow,
 )
-from spotify_scraper.infrastructure.db.repositories import SqlAlchemyCatalogRepository
+from spotify_scraper.infra.db.repository_set import SqlAlchemyRepositories
+from spotify_scraper.infra.db.uow import SqlAlchemyUnitOfWork
+from spotify_scraper.infra.spotify.mappers import to_track
+from spotify_scraper.infra.spotify.schemas import SimplifiedTrackSchema, TrackSchema
 from tests.db.factories import (
     ALBUM_ID,
     ARTIST_ID,
     GUEST_ID,
     PLAYLIST_ID,
+    TRACK_ID,
     make_album,
     make_artist,
     make_artist_credit,
@@ -60,25 +70,32 @@ MARKED_AT = datetime(2026, 9, 20, tzinfo=UTC)
 ALWAYS_STALE = datetime(2099, 1, 1, tzinfo=UTC)
 
 
+class _DeepenSelection(TypedDict):
+    sources: list[TaskKind]
+    scope: DeepScope
+    stale_before: datetime
+    profile: CatalogProfile
+
+
 async def count(session: AsyncSession, model: type[object]) -> int:
     return (await session.execute(select(func.count()).select_from(model))).scalar_one()
 
 
-async def seed_album(repository: SqlAlchemyCatalogRepository) -> None:
-    await repository.upsert_artists([make_artist()])
-    await repository.upsert_albums([make_album()])
-    await repository.upsert_artist_album_links([make_link()])
+async def seed_album(repository: SqlAlchemyRepositories) -> None:
+    await repository.catalog.upsert_artists([make_artist()])
+    await repository.catalog.upsert_albums([make_album()])
+    await repository.catalog.upsert_artist_album_links([make_link()])
 
 
 # --- artists ---------------------------------------------------------------
 
 
 async def test_artist_round_trips_with_genres_and_images(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_artists([make_artist()])
+    await repository.catalog.upsert_artists([make_artist()])
 
-    stored = await repository.get_artist(sid(ARTIST_ID))
+    stored = await repository.queries.get_artist(sid(ARTIST_ID))
 
     assert stored is not None
     assert stored.name == "Radiohead"
@@ -88,38 +105,40 @@ async def test_artist_round_trips_with_genres_and_images(
     assert stored.images == (Image(url="https://i.scdn.co/image/large", width=640, height=640),)
 
 
-async def test_unknown_artist_reads_as_none(repository: SqlAlchemyCatalogRepository) -> None:
-    assert await repository.get_artist(sid("missing")) is None
+async def test_unknown_artist_reads_as_none(repository: SqlAlchemyRepositories) -> None:
+    assert await repository.queries.get_artist(sid("missing")) is None
 
 
 async def test_re_upserting_an_artist_updates_instead_of_duplicating(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_artists([make_artist()])
-    await repository.upsert_artists([make_artist(name="Radiohead (remastered)", popularity=80)])
+    await repository.catalog.upsert_artists([make_artist()])
+    await repository.catalog.upsert_artists(
+        [make_artist(name="Radiohead (remastered)", popularity=80)]
+    )
 
-    stored = await repository.get_artist(sid(ARTIST_ID))
+    stored = await repository.queries.get_artist(sid(ARTIST_ID))
     assert stored is not None
     assert stored.name == "Radiohead (remastered)"
     assert stored.popularity == 80
-    assert (await repository.table_counts())["artists"] == 1
+    assert (await repository.queries.table_counts())["artists"] == 1
     assert await count(session, ArtistImageRow) == 1
 
 
 async def test_shrinking_a_collection_removes_the_stale_rows(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_artists([make_artist()])
-    await repository.upsert_artists([make_artist(genres=(), images=())])
+    await repository.catalog.upsert_artists([make_artist()])
+    await repository.catalog.upsert_artists([make_artist(genres=(), images=())])
 
     assert await count(session, ArtistGenreRow) == 0
     assert await count(session, ArtistImageRow) == 0
 
 
 async def test_genres_are_shared_between_artists(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_artists(
+    await repository.catalog.upsert_artists(
         [
             make_artist(genres=("art rock",)),
             make_artist(source_id=sid("other"), name="Other", genres=("art rock", "ambient")),
@@ -130,58 +149,58 @@ async def test_genres_are_shared_between_artists(
 
 
 async def test_collaborator_placeholders_are_inserted(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_artist_credits([make_artist_credit()])
+    await repository.catalog.upsert_artist_credits([make_artist_credit()])
 
-    stored = await repository.get_artist(sid(GUEST_ID))
+    stored = await repository.queries.get_artist(sid(GUEST_ID))
     assert stored is not None
     assert stored.name == "Guest Player"
 
 
 async def test_a_placeholder_never_downgrades_a_scraped_artist(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_artists([make_artist()])
-    await repository.upsert_artist_credits(
+    await repository.catalog.upsert_artists([make_artist()])
+    await repository.catalog.upsert_artist_credits(
         [make_artist_credit(source_id=sid(ARTIST_ID), name="stale")]
     )
 
-    stored = await repository.get_artist(sid(ARTIST_ID))
+    stored = await repository.queries.get_artist(sid(ARTIST_ID))
     assert stored is not None
     assert stored.name == "Radiohead"
     assert stored.popularity == 79
 
 
 async def test_duplicate_placeholders_in_one_call_are_collapsed(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_artist_credits(
+    await repository.catalog.upsert_artist_credits(
         [make_artist_credit(), make_artist_credit(name="Renamed")]
     )
 
-    assert (await repository.table_counts())["artists"] == 1
+    assert (await repository.queries.table_counts())["artists"] == 1
 
 
 async def test_find_artists_by_name_matches_case_insensitively(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_artists([make_artist()])
+    await repository.catalog.upsert_artists([make_artist()])
 
-    found = await repository.find_artists_by_name("radio", limit=5)
+    found = await repository.queries.find_artists_by_name("radio", limit=5)
     assert [a.source_id.value for a in found] == [ARTIST_ID]
-    assert await repository.find_artists_by_name("nobody", limit=5) == []
+    assert await repository.queries.find_artists_by_name("nobody", limit=5) == []
 
 
 async def test_find_artists_prefers_fully_scraped_rows(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_artist_credits(
+    await repository.catalog.upsert_artist_credits(
         [make_artist_credit(source_id=sid("stub-1"), name="Radio Stub")]
     )
-    await repository.upsert_artists([make_artist(name="Radio Full")])
+    await repository.catalog.upsert_artists([make_artist(name="Radio Full")])
 
-    matches = await repository.find_artists_by_name("Radio", limit=5)
+    matches = await repository.queries.find_artists_by_name("Radio", limit=5)
 
     assert matches[0].source_id.value == ARTIST_ID
 
@@ -190,10 +209,10 @@ async def test_find_artists_prefers_fully_scraped_rows(
 
 
 async def test_album_children_are_persisted(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_artists([make_artist()])
-    await repository.upsert_albums([make_album()])
+    await repository.catalog.upsert_artists([make_artist()])
+    await repository.catalog.upsert_albums([make_album()])
 
     assert await count(session, AlbumImageRow) == 1
     assert await count(session, AlbumCopyrightRow) == 1
@@ -201,27 +220,27 @@ async def test_album_children_are_persisted(
 
 
 async def test_album_credits_mint_the_artist_identity(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
     """Resolving credits creates the artist row, so a credit can never dangle."""
-    await repository.upsert_albums([make_album()])
+    await repository.catalog.upsert_albums([make_album()])
 
     assert await count(session, ArtistRow) == 1
     assert await count(session, AlbumArtistRow) == 1
-    stored = await repository.get_artist(sid(ARTIST_ID))
+    stored = await repository.queries.get_artist(sid(ARTIST_ID))
     assert stored is not None
     assert stored.is_stub is True
 
 
 async def test_artist_album_links_carry_the_group(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
     await seed_album(repository)
 
-    artist = await repository.get_artist(sid(ARTIST_ID))
+    artist = await repository.queries.get_artist(sid(ARTIST_ID))
     assert artist is not None
     assert artist.id is not None
-    links = await repository.artist_album_links(artist.id)
+    links = await repository.queries.artist_album_links(artist.id)
 
     assert [(link.album_source_id.value, link.album_group) for link in links] == [
         (ALBUM_ID, AlbumGroup.album)
@@ -229,15 +248,17 @@ async def test_artist_album_links_carry_the_group(
 
 
 async def test_an_album_group_change_is_applied_in_place(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
     await seed_album(repository)
-    await repository.upsert_artist_album_links([make_link(album_group=AlbumGroup.compilation)])
+    await repository.catalog.upsert_artist_album_links(
+        [make_link(album_group=AlbumGroup.compilation)]
+    )
 
-    artist = await repository.get_artist(sid(ARTIST_ID))
+    artist = await repository.queries.get_artist(sid(ARTIST_ID))
     assert artist is not None
     assert artist.id is not None
-    links = await repository.artist_album_links(artist.id)
+    links = await repository.queries.artist_album_links(artist.id)
 
     assert len(links) == 1
     assert links[0].album_group is AlbumGroup.compilation
@@ -247,21 +268,21 @@ async def test_an_album_group_change_is_applied_in_place(
 
 
 async def test_tracks_and_their_credits_are_persisted(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
     await seed_album(repository)
-    await repository.upsert_tracks([make_track()])
+    await repository.catalog.upsert_tracks([make_track()])
 
     assert await count(session, TrackRow) == 1
     assert await count(session, TrackArtistRow) == 1
 
 
 async def test_re_upserting_tracks_is_idempotent(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
     await seed_album(repository)
-    await repository.upsert_tracks([make_track()])
-    await repository.upsert_tracks([make_track(name="Airbag (remaster)")])
+    await repository.catalog.upsert_tracks([make_track()])
+    await repository.catalog.upsert_tracks([make_track(name="Airbag (remaster)")])
 
     assert await count(session, TrackRow) == 1
     assert await count(session, TrackArtistRow) == 1
@@ -271,10 +292,10 @@ async def test_re_upserting_tracks_is_idempotent(
 
 
 async def test_deleting_an_album_cascades_to_its_tracks(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
     await seed_album(repository)
-    await repository.upsert_tracks([make_track()])
+    await repository.catalog.upsert_tracks([make_track()])
 
     album_pk = (
         await session.execute(
@@ -287,15 +308,15 @@ async def test_deleting_an_album_cascades_to_its_tracks(
 
 
 async def test_release_summary_reports_stored_track_counts(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
     await seed_album(repository)
-    await repository.upsert_tracks([make_track()])
+    await repository.catalog.upsert_tracks([make_track()])
 
-    artist = await repository.get_artist(sid(ARTIST_ID))
+    artist = await repository.queries.get_artist(sid(ARTIST_ID))
     assert artist is not None
     assert artist.id is not None
-    releases = await repository.artist_releases(artist.id)
+    releases = await repository.queries.artist_releases(artist.id)
 
     assert len(releases) == 1
     assert releases[0].name == "OK Computer"
@@ -305,46 +326,87 @@ async def test_release_summary_reports_stored_track_counts(
 
 
 async def test_release_summary_handles_albums_without_tracks(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
     await seed_album(repository)
 
-    artist = await repository.get_artist(sid(ARTIST_ID))
+    artist = await repository.queries.get_artist(sid(ARTIST_ID))
     assert artist is not None
     assert artist.id is not None
-    assert (await repository.artist_releases(artist.id))[0].tracks_stored == 0
+    assert (await repository.queries.artist_releases(artist.id))[0].tracks_stored == 0
 
 
 # --- raw payloads and runs -------------------------------------------------
 
 
 async def test_raw_payloads_are_replaced_on_refetch(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_raw_payloads([make_raw_payload()])
-    await repository.upsert_raw_payloads([make_raw_payload(payload={"id": ARTIST_ID, "v": 2})])
+    await repository.payloads.upsert_raw_payloads([make_raw_payload()])
+    await repository.payloads.upsert_raw_payloads(
+        [make_raw_payload(payload={"id": ARTIST_ID, "v": 2})]
+    )
 
-    assert (await repository.table_counts())["raw_payloads"] == 1
+    assert (await repository.queries.table_counts())["raw_payloads"] == 1
 
 
 async def test_the_same_entity_can_have_payloads_from_several_endpoints(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_raw_payloads([make_raw_payload(), make_raw_payload(endpoint="/search")])
+    await repository.payloads.upsert_raw_payloads(
+        [make_raw_payload(), make_raw_payload(endpoint="/search")]
+    )
 
-    assert (await repository.table_counts())["raw_payloads"] == 2
+    assert (await repository.queries.table_counts())["raw_payloads"] == 2
+
+
+async def test_raw_payload_pages_use_stable_timestamp_and_row_cursor(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    earlier = MARKED_AT - timedelta(days=1)
+    await repository.payloads.upsert_raw_payloads(
+        [
+            make_raw_payload(endpoint="/first", fetched_at=MARKED_AT),
+            make_raw_payload(endpoint="/earlier", fetched_at=earlier),
+            make_raw_payload(endpoint="/second", fetched_at=MARKED_AT),
+        ]
+    )
+    through_id = await repository.payloads.max_raw_payload_id()
+    first = await repository.payloads.raw_payload_page(
+        after=None, through_id=through_id, endpoint=None, limit=2
+    )
+    assert [item.endpoint for item in first] == ["/earlier", "/first"]
+    assert all(item.entity_source_id.key == sid(ARTIST_ID).key for item in first)
+    assert first[-1].row_id is not None
+
+    remaining = await repository.payloads.raw_payload_page(
+        after=RawCursor(first[-1].fetched_at, first[-1].row_id),
+        through_id=through_id,
+        endpoint=None,
+        limit=2,
+    )
+    assert [item.endpoint for item in remaining] == ["/second"]
+    await repository.payloads.upsert_raw_payloads(
+        [make_raw_payload(endpoint="/later", fetched_at=MARKED_AT)]
+    )
+    assert [
+        item.endpoint
+        for item in await repository.payloads.raw_payload_page(
+            after=None, through_id=through_id, endpoint=None, limit=10
+        )
+    ] == ["/earlier", "/first", "/second"]
 
 
 async def test_tasks_are_updated_in_place_and_listed_newest_first(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
     task = make_task()
-    await repository.save_task(task)
+    await repository.tasks.save_task(task)
     task.status = TaskStatus.succeeded
     task.counters = {"albums": 3, "tracks": 40}
-    await repository.save_task(task)
+    await repository.tasks.save_task(task)
 
-    tasks = await repository.recent_tasks(5)
+    tasks = await repository.tasks.recent_tasks(5)
 
     assert len(tasks) == 1
     assert tasks[0].status is TaskStatus.succeeded
@@ -353,13 +415,13 @@ async def test_tasks_are_updated_in_place_and_listed_newest_first(
 
 
 async def test_task_params_survive_the_round_trip(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
     params = {"market": "DE", "include_groups": ["album"], "fetch_full_tracks": False}
     task = make_task(params=params, target="some-artist")
-    await repository.save_task(task)
+    await repository.tasks.save_task(task)
 
-    stored = await repository.get_task(task.id)
+    stored = await repository.tasks.get_task(task.id)
 
     assert stored is not None
     assert stored.params == params
@@ -367,23 +429,23 @@ async def test_task_params_survive_the_round_trip(
     assert stored.parent_id is None
 
 
-async def test_an_unknown_task_reads_as_none(repository: SqlAlchemyCatalogRepository) -> None:
-    assert await repository.get_task(uuid4()) is None
+async def test_an_unknown_task_reads_as_none(repository: SqlAlchemyRepositories) -> None:
+    assert await repository.tasks.get_task(uuid4()) is None
 
 
 async def test_recent_tasks_respects_the_limit(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
     for _ in range(3):
-        await repository.save_task(make_task())
+        await repository.tasks.save_task(make_task())
 
-    assert len(await repository.recent_tasks(2)) == 2
+    assert len(await repository.tasks.recent_tasks(2)) == 2
 
 
 async def test_table_counts_covers_the_main_entities(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    counts = await repository.table_counts()
+    counts = await repository.queries.table_counts()
 
     assert set(counts) == {
         "artists",
@@ -397,15 +459,15 @@ async def test_table_counts_covers_the_main_entities(
     assert all(value == 0 for value in counts.values())
 
 
-async def test_empty_input_is_a_no_op(repository: SqlAlchemyCatalogRepository) -> None:
-    await repository.upsert_artists([])
-    await repository.upsert_albums([])
-    await repository.upsert_tracks([])
-    await repository.upsert_artist_credits([])
-    await repository.upsert_raw_payloads([])
-    await repository.upsert_artist_album_links([])
+async def test_empty_input_is_a_no_op(repository: SqlAlchemyRepositories) -> None:
+    await repository.catalog.upsert_artists([])
+    await repository.catalog.upsert_albums([])
+    await repository.catalog.upsert_tracks([])
+    await repository.catalog.upsert_artist_credits([])
+    await repository.payloads.upsert_raw_payloads([])
+    await repository.catalog.upsert_artist_album_links([])
 
-    assert all(value == 0 for value in (await repository.table_counts()).values())
+    assert all(value == 0 for value in (await repository.queries.table_counts()).values())
 
 
 # --- simplified albums -----------------------------------------------------
@@ -424,11 +486,11 @@ def simplified(full: Album) -> Album:
 
 
 async def test_a_stub_fills_in_an_album_we_only_had_an_identity_for(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_artists([make_artist()])
+    await repository.catalog.upsert_artists([make_artist()])
     # Resolving a track's album mints a bare row before anything is known about it.
-    await repository.upsert_album_stubs([simplified(make_album())])
+    await repository.catalog.upsert_album_stubs([simplified(make_album())])
 
     row = (await session.execute(select(AlbumRow))).scalars().one()
     assert row.name == "OK Computer"
@@ -437,13 +499,13 @@ async def test_a_stub_fills_in_an_album_we_only_had_an_identity_for(
 
 
 async def test_a_stub_never_clears_what_a_full_fetch_supplied(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
     """The regression this path exists to prevent."""
-    await repository.upsert_artists([make_artist()])
-    await repository.upsert_albums([make_album()])
+    await repository.catalog.upsert_artists([make_artist()])
+    await repository.catalog.upsert_albums([make_album()])
 
-    await repository.upsert_album_stubs([simplified(make_album(name="Renamed"))])
+    await repository.catalog.upsert_album_stubs([simplified(make_album(name="Renamed"))])
 
     session.expire_all()
     row = (await session.execute(select(AlbumRow))).scalars().one()
@@ -454,23 +516,23 @@ async def test_a_stub_never_clears_what_a_full_fetch_supplied(
 
 
 async def test_a_stub_leaves_copyrights_alone(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_artists([make_artist()])
-    await repository.upsert_albums([make_album()])
+    await repository.catalog.upsert_artists([make_artist()])
+    await repository.catalog.upsert_albums([make_album()])
 
-    await repository.upsert_album_stubs([simplified(make_album())])
+    await repository.catalog.upsert_album_stubs([simplified(make_album())])
 
     assert await count(session, AlbumCopyrightRow) == 1
 
 
 async def test_a_full_fetch_still_overwrites_a_stub(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_artists([make_artist()])
-    await repository.upsert_album_stubs([simplified(make_album())])
+    await repository.catalog.upsert_artists([make_artist()])
+    await repository.catalog.upsert_album_stubs([simplified(make_album())])
 
-    await repository.upsert_albums([make_album()])
+    await repository.catalog.upsert_albums([make_album()])
 
     session.expire_all()
     row = (await session.execute(select(AlbumRow))).scalars().one()
@@ -478,18 +540,18 @@ async def test_a_full_fetch_still_overwrites_a_stub(
 
 
 async def test_a_stub_mints_its_credited_artists(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_album_stubs([simplified(make_album())])
+    await repository.catalog.upsert_album_stubs([simplified(make_album())])
 
     assert await count(session, ArtistRow) == 1
     assert await count(session, AlbumArtistRow) == 1
 
 
 async def test_stubbing_nothing_is_a_no_op(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_album_stubs([])
+    await repository.catalog.upsert_album_stubs([])
 
     assert await count(session, AlbumRow) == 0
 
@@ -498,9 +560,9 @@ async def test_stubbing_nothing_is_a_no_op(
 
 
 async def test_items_are_vouched_for_only_once_they_are_stored(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_playlists([make_playlist()])
+    await repository.catalog.upsert_playlists([make_playlist()])
 
     session.expire_all()
     row = (await session.execute(select(PlaylistRow))).scalars().one()
@@ -510,12 +572,12 @@ async def test_items_are_vouched_for_only_once_they_are_stored(
 
 
 async def test_marking_records_the_snapshot_and_the_time(
-    repository: SqlAlchemyCatalogRepository, session: AsyncSession
+    repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
-    await repository.upsert_playlists([make_playlist()])
-    await repository.replace_playlist_tracks(sid(PLAYLIST_ID), [make_playlist_track()])
+    await repository.catalog.upsert_playlists([make_playlist()])
+    await repository.catalog.replace_playlist_tracks(sid(PLAYLIST_ID), [make_playlist_track()])
 
-    await repository.mark_playlist_items_fetched(sid(PLAYLIST_ID), "snap-1", MARKED_AT)
+    await repository.catalog.mark_playlist_items_fetched(sid(PLAYLIST_ID), "snap-1", MARKED_AT)
 
     session.expire_all()
     row = (await session.execute(select(PlaylistRow))).scalars().one()
@@ -524,41 +586,43 @@ async def test_marking_records_the_snapshot_and_the_time(
 
 
 async def test_only_marked_playlists_are_reported_as_stored(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_playlists([make_playlist(), make_playlist(source_id=sid("other"))])
-    await repository.mark_playlist_items_fetched(sid(PLAYLIST_ID), "snap-1", MARKED_AT)
+    await repository.catalog.upsert_playlists(
+        [make_playlist(), make_playlist(source_id=sid("other"))]
+    )
+    await repository.catalog.mark_playlist_items_fetched(sid(PLAYLIST_ID), "snap-1", MARKED_AT)
 
-    assert await repository.playlist_item_snapshots() == {PLAYLIST_ID: "snap-1"}
+    assert await repository.queries.playlist_item_snapshots() == {PLAYLIST_ID: "snap-1"}
 
 
 # --- choosing artists to deepen ---------------------------------------------
 
 
 async def deepened(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
     kind: TaskKind,
     scope: DeepScope = DeepScope.primary,
 ) -> set[str]:
-    owed = await repository.artists_to_deepen(
+    owed = await repository.queries.artists_to_deepen(
         sources=[kind], scope=scope, stale_before=ALWAYS_STALE
     )
     return {source_id.value for source_id in owed}
 
 
 async def saw(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
     kind: TaskKind,
     links: list[EntityLink],
     entity_type: EntityType = EntityType.artist,
 ) -> None:
     task = make_task(kind=kind)
-    await repository.save_task(task)
-    await repository.link_entities(task.id, entity_type, links)
+    await repository.tasks.save_task(task)
+    await repository.provenance.link_entities(task.id, entity_type, links)
 
 
-async def test_a_primary_credit_is_owed(repository: SqlAlchemyCatalogRepository) -> None:
-    await repository.upsert_albums([make_album()])
+async def test_a_primary_credit_is_owed(repository: SqlAlchemyRepositories) -> None:
+    await repository.catalog.upsert_albums([make_album()])
     await saw(
         repository,
         TaskKind.saved_albums,
@@ -570,7 +634,7 @@ async def test_a_primary_credit_is_owed(repository: SqlAlchemyCatalogRepository)
 
 
 async def test_a_featured_credit_needs_the_wider_scope(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
     album = make_album(
         artists=(
@@ -578,7 +642,7 @@ async def test_a_featured_credit_needs_the_wider_scope(
             make_artist_credit(),
         ),
     )
-    await repository.upsert_albums([album])
+    await repository.catalog.upsert_albums([album])
     await saw(
         repository,
         TaskKind.saved_albums,
@@ -593,8 +657,8 @@ async def test_a_featured_credit_needs_the_wider_scope(
     }
 
 
-async def test_another_source_is_not_selected(repository: SqlAlchemyCatalogRepository) -> None:
-    await repository.upsert_albums([make_album()])
+async def test_another_source_is_not_selected(repository: SqlAlchemyRepositories) -> None:
+    await repository.catalog.upsert_albums([make_album()])
     await saw(
         repository,
         TaskKind.saved_albums,
@@ -606,9 +670,9 @@ async def test_another_source_is_not_selected(repository: SqlAlchemyCatalogRepos
 
 
 async def test_an_enumerated_artist_is_owed_in_either_scope(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_artists([make_artist()])
+    await repository.catalog.upsert_artists([make_artist()])
     await saw(
         repository,
         TaskKind.followed_artists,
@@ -618,31 +682,84 @@ async def test_an_enumerated_artist_is_owed_in_either_scope(
     assert await deepened(repository, TaskKind.followed_artists) == {ARTIST_ID}
 
 
-async def test_a_recently_fetched_artist_is_left_alone(
-    repository: SqlAlchemyCatalogRepository,
+async def test_deepen_candidate_count_and_pages_share_one_selection(
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_artists([make_artist()])
+    ids = ("artist-a", "artist-b", "artist-c")
+    await repository.catalog.upsert_artists([make_artist(source_id=sid(value)) for value in ids])
+    await saw(
+        repository,
+        TaskKind.followed_artists,
+        [EntityLink(source_id=sid(value), role=TaskEntityRole.member) for value in ids],
+    )
+    selection: _DeepenSelection = {
+        "sources": [TaskKind.followed_artists],
+        "scope": DeepScope.primary,
+        "stale_before": ALWAYS_STALE,
+        "profile": DEFAULT_CATALOG_PROFILE,
+    }
+    assert await repository.queries.count_artists_to_deepen(**selection) == 3
+    through_id = await repository.queries.max_artist_id()
+    first = await repository.queries.artists_to_deepen_page(
+        **selection, after_id=0, through_id=through_id, limit=2
+    )
+    second = await repository.queries.artists_to_deepen_page(
+        **selection, after_id=first[-1].internal_id, through_id=through_id, limit=2
+    )
+    assert [item.source_id.value for item in first + second] == list(ids)
+
+    await repository.catalog.upsert_artists([make_artist(source_id=sid("artist-d"))])
+    await saw(
+        repository,
+        TaskKind.followed_artists,
+        [EntityLink(source_id=sid("artist-d"), role=TaskEntityRole.member)],
+    )
+    assert (
+        await repository.queries.artists_to_deepen_page(
+            **selection, after_id=second[-1].internal_id, through_id=through_id, limit=2
+        )
+        == []
+    )
+
+
+async def test_only_a_completed_catalog_is_left_alone(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    await repository.catalog.upsert_artists([make_artist()])
     await saw(
         repository,
         TaskKind.followed_artists,
         [EntityLink(source_id=sid(ARTIST_ID), role=TaskEntityRole.member)],
     )
 
-    owed = await repository.artists_to_deepen(
+    owed = await repository.queries.artists_to_deepen(
         sources=[TaskKind.followed_artists],
         scope=DeepScope.primary,
         # An upsert stamps `fetched_at` with now, which is after this cutoff.
         stale_before=MARKED_AT,
     )
 
-    assert owed == []
+    assert [item.value for item in owed] == [ARTIST_ID]
+    await repository.catalog.mark_catalog_completed(
+        sid(ARTIST_ID), DEFAULT_CATALOG_PROFILE, datetime.now(UTC)
+    )
+    assert (
+        await repository.queries.artists_to_deepen(
+            sources=[TaskKind.followed_artists],
+            scope=DeepScope.primary,
+            stale_before=MARKED_AT,
+        )
+        == []
+    )
 
 
-async def test_no_sources_selects_nobody(repository: SqlAlchemyCatalogRepository) -> None:
-    await repository.upsert_artists([make_artist()])
+async def test_no_sources_selects_nobody(repository: SqlAlchemyRepositories) -> None:
+    await repository.catalog.upsert_artists([make_artist()])
 
     assert (
-        await repository.artists_to_deepen(sources=[], scope=DeepScope.all, stale_before=MARKED_AT)
+        await repository.queries.artists_to_deepen(
+            sources=[], scope=DeepScope.all, stale_before=MARKED_AT
+        )
         == []
     )
 
@@ -651,20 +768,22 @@ async def test_no_sources_selects_nobody(repository: SqlAlchemyCatalogRepository
 
 
 async def test_status_counts_what_is_stored_and_what_is_owed(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_albums([make_album()])
+    await repository.catalog.upsert_albums([make_album()])
     await saw(
         repository,
         TaskKind.saved_albums,
         [EntityLink(source_id=sid(ALBUM_ID))],
         entity_type=EntityType.album,
     )
-    await repository.upsert_playlists([make_playlist(), make_playlist(source_id=sid("other"))])
-    await repository.replace_playlist_tracks(sid(PLAYLIST_ID), [make_playlist_track()])
-    await repository.mark_playlist_items_fetched(sid(PLAYLIST_ID), "snap-1", MARKED_AT)
+    await repository.catalog.upsert_playlists(
+        [make_playlist(), make_playlist(source_id=sid("other"))]
+    )
+    await repository.catalog.replace_playlist_tracks(sid(PLAYLIST_ID), [make_playlist_track()])
+    await repository.catalog.mark_playlist_items_fetched(sid(PLAYLIST_ID), "snap-1", MARKED_AT)
 
-    status = await repository.library_status(MARKED_AT)
+    status = await repository.queries.library_status(MARKED_AT)
 
     assert status.playlists == 2
     assert status.playlists_fresh == 1
@@ -688,44 +807,47 @@ def a_limit(group: str = "me", minutes: int = 40) -> RateLimit:
     )
 
 
-async def test_a_refusal_is_readable_back(repository: SqlAlchemyCatalogRepository) -> None:
-    await repository.record_rate_limit(a_limit())
+async def test_a_refusal_is_readable_back(repository: SqlAlchemyRepositories) -> None:
+    await repository.quotas.record_rate_limit(a_limit())
 
-    stored = await repository.rate_limits()
+    stored = await repository.quotas.rate_limits()
 
     assert [limit.endpoint_group for limit in stored] == ["me"]
     assert stored[0].resets_at == MARKED_AT + timedelta(minutes=40)
 
 
 async def test_a_newer_refusal_replaces_the_group(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
     """An older refusal says nothing once the same group has been refused again."""
-    await repository.record_rate_limit(a_limit(minutes=40))
+    await repository.quotas.record_rate_limit(a_limit(minutes=40))
 
-    await repository.record_rate_limit(a_limit(minutes=90))
+    await repository.quotas.record_rate_limit(a_limit(minutes=90))
 
-    stored = await repository.rate_limits()
+    stored = await repository.quotas.rate_limits()
     assert len(stored) == 1
     assert stored[0].resets_at == MARKED_AT + timedelta(minutes=90)
 
 
-async def test_groups_are_kept_apart(repository: SqlAlchemyCatalogRepository) -> None:
-    await repository.record_rate_limit(a_limit("me"))
-    await repository.record_rate_limit(a_limit("search"))
+async def test_groups_are_kept_apart(repository: SqlAlchemyRepositories) -> None:
+    await repository.quotas.record_rate_limit(a_limit("me"))
+    await repository.quotas.record_rate_limit(a_limit("search"))
 
-    assert [limit.endpoint_group for limit in await repository.rate_limits()] == ["me", "search"]
+    assert [limit.endpoint_group for limit in await repository.quotas.rate_limits()] == [
+        "me",
+        "search",
+    ]
 
 
 async def test_catalog_shape_averages_the_walks_done(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
-    await repository.upsert_albums([make_album(), make_album(source_id=sid(GUEST_ID))])
-    await repository.upsert_artist_album_links(
+    await repository.catalog.upsert_albums([make_album(), make_album(source_id=sid(GUEST_ID))])
+    await repository.catalog.upsert_artist_album_links(
         [make_link(), make_link(album_source_id=sid(GUEST_ID))]
     )
 
-    shape = await repository.catalog_shape()
+    shape = await repository.queries.catalog_shape()
 
     assert shape.walked_artists == 1
     assert shape.album_edges == 2
@@ -733,7 +855,62 @@ async def test_catalog_shape_averages_the_walks_done(
 
 
 async def test_an_unwalked_catalog_has_no_average(
-    repository: SqlAlchemyCatalogRepository,
+    repository: SqlAlchemyRepositories,
 ) -> None:
     """A dash beats a made-up number: the old constant was wrong by 200x."""
-    assert (await repository.catalog_shape()).albums_per_artist is None
+    assert (await repository.queries.catalog_shape()).albums_per_artist is None
+
+
+async def test_partial_track_preserves_full_fields(
+    repository: SqlAlchemyRepositories, session: AsyncSession
+) -> None:
+
+    await repository.catalog.upsert_tracks(
+        [make_track(external_ids=ExternalIds(isrc="recording"), popularity=71)]
+    )
+    partial = to_track(
+        SimplifiedTrackSchema.model_validate({"id": TRACK_ID, "name": "Updated"}), sid(ALBUM_ID)
+    )
+    assert partial is not None
+    await repository.catalog.upsert_tracks([partial])
+    row = (await session.execute(select(TrackRow))).scalar_one()
+    assert row.isrc == "recording"
+    assert row.popularity == 71
+    assert row.name == "Updated"
+    empty = to_track(
+        TrackSchema.model_validate({"id": TRACK_ID, "popularity": None, "external_ids": None}),
+        sid(ALBUM_ID),
+    )
+    assert empty is not None
+    await repository.catalog.upsert_tracks([empty])
+    await session.refresh(row)
+    assert row.isrc is None
+    assert row.popularity is None
+
+
+async def test_checkpoint_rolls_back_data_and_counters_together(
+    uow_factory: UnitOfWorkFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task = make_task()
+    async with uow_factory() as uow:
+        await uow.tasks.save_task(task)
+        await uow.commit()
+
+    async def fail_commit(_self: SqlAlchemyUnitOfWork) -> None:
+        raise RuntimeError("commit rejected")
+
+    monkeypatch.setattr(SqlAlchemyUnitOfWork, "commit", fail_commit)
+
+    async def write_batch() -> None:
+        async with uow_factory(task.id) as uow:
+            await uow.catalog.upsert_artists([make_artist()])
+            await commit_progress(uow, task, {"artists": 1})
+
+    with pytest.raises(RuntimeError, match="commit rejected"):
+        await write_batch()
+    assert task.counters == {}
+    async with uow_factory() as uow:
+        stored = await uow.tasks.get_task(task.id)
+        assert stored is not None
+        assert stored.counters == {}
+        assert await uow.queries.get_artist(sid(ARTIST_ID)) is None

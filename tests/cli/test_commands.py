@@ -7,7 +7,7 @@ from typer.testing import CliRunner
 from spotify_scraper.cli.app import app
 from spotify_scraper.core.container import AppContext
 from spotify_scraper.domain.models import AlbumGroup, TaskStatus
-from tests.application.fakes import FakeCatalogRepository, FakeGateway
+from tests.app.fakes import FakeCatalogRepository, FakeGateway
 from tests.db.factories import ALBUM_ID, ARTIST_ID, make_album, make_artist, make_link, sid
 
 pytestmark = pytest.mark.usefixtures("context")
@@ -61,7 +61,7 @@ def test_include_groups_option_narrows_the_walk(runner: CliRunner, gateway: Fake
         ["--output-format", "json", "scrape", "artist", ARTIST_ID, "--include-groups", "album"],
     )
 
-    assert json.loads(result.output)["counters"]["releases_found"] == 0
+    assert json.loads(result.output)["attempt_counters"]["releases_found"] == 0
 
 
 def test_no_tracks_option_skips_the_track_walk(

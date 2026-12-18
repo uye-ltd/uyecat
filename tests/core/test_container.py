@@ -3,8 +3,8 @@ import pytest
 from spotify_scraper.core.container import app_context
 from spotify_scraper.core.settings import Settings
 from spotify_scraper.domain.ports import CatalogGateway, CatalogRepository
-from spotify_scraper.infrastructure.db.uow import SqlAlchemyUnitOfWork
-from spotify_scraper.infrastructure.spotify.gateway import SpotifyCatalogGateway
+from spotify_scraper.infra.db.uow import SqlAlchemyUnitOfWork
+from spotify_scraper.infra.spotify.gateway import SpotifyCatalogGateway
 from tests.conftest import make_settings
 
 

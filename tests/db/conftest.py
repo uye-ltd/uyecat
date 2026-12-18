@@ -22,10 +22,10 @@ from sqlalchemy.ext.asyncio import (
 from testcontainers.community.postgres import PostgresContainer
 
 from spotify_scraper.domain.ports import UnitOfWork, UnitOfWorkFactory
-from spotify_scraper.infrastructure.db.engine import create_session_factory
-from spotify_scraper.infrastructure.db.models import Base
-from spotify_scraper.infrastructure.db.repositories import SqlAlchemyCatalogRepository
-from spotify_scraper.infrastructure.db.uow import SqlAlchemyUnitOfWork
+from spotify_scraper.infra.db.engine import create_session_factory
+from spotify_scraper.infra.db.models import Base
+from spotify_scraper.infra.db.repository_set import SqlAlchemyRepositories
+from spotify_scraper.infra.db.uow import SqlAlchemyUnitOfWork
 from spotify_scraper.utils.misc import find_project_root
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
@@ -83,8 +83,8 @@ async def session(
 
 
 @pytest.fixture
-def repository(session: AsyncSession) -> SqlAlchemyCatalogRepository:
-    return SqlAlchemyCatalogRepository(session)
+def repository(session: AsyncSession) -> SqlAlchemyRepositories:
+    return SqlAlchemyRepositories(session)
 
 
 @pytest.fixture

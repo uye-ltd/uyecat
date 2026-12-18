@@ -5,14 +5,14 @@ import pytest
 import respx
 
 from spotify_scraper.core.settings import ApiSettings
-from spotify_scraper.infrastructure.spotify.client import SpotifyHttpClient, build_http_client
-from spotify_scraper.infrastructure.spotify.errors import (
+from spotify_scraper.infra.spotify.client import SpotifyHttpClient, build_http_client
+from spotify_scraper.infra.spotify.errors import (
     SpotifyApiError,
     SpotifyEndpointRetiredError,
     SpotifyNotFoundError,
     SpotifyRateLimitError,
 )
-from spotify_scraper.infrastructure.spotify.ratelimit import AsyncTokenBucket
+from spotify_scraper.infra.spotify.ratelimit import AsyncTokenBucket
 from tests.spotify.conftest import BASE_URL, FROZEN_NOW, RecordingSleeper, StubTokenProvider
 
 ENDPOINT = f"{BASE_URL}/artists/abc"
@@ -124,9 +124,11 @@ async def test_transport_errors_are_retried(
 async def test_retries_are_bounded(client: SpotifyHttpClient) -> None:
     route = respx.get(ENDPOINT).mock(return_value=httpx.Response(503))
 
-    with pytest.raises(SpotifyRateLimitError):
+    with pytest.raises(SpotifyApiError) as caught:
         await client.get("/artists/abc")
 
+    assert not isinstance(caught.value, SpotifyRateLimitError)
+    assert caught.value.status_code == 503
     assert route.call_count == 4  # max_retries=3 plus the initial attempt
 
 

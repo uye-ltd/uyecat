@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from spotify_scraper.application.stop import RunLimits, StopController, StopReason
+from spotify_scraper.app.stop import RunLimits, StopController, StopReason
 
 
 @dataclass

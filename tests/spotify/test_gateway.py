@@ -6,8 +6,8 @@ import pytest
 import respx
 
 from spotify_scraper.domain.models import AlbumGroup, EntityType
-from spotify_scraper.infrastructure.spotify.client import SpotifyHttpClient
-from spotify_scraper.infrastructure.spotify.gateway import SpotifyCatalogGateway
+from spotify_scraper.infra.spotify.client import SpotifyHttpClient
+from spotify_scraper.infra.spotify.gateway import SpotifyCatalogGateway
 from tests.spotify.conftest import BASE_URL
 
 Fixture = Callable[[str], dict[str, Any]]

@@ -5,8 +5,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from spotify_scraper.domain.models import DataSource, EntityType, SourceId
-from spotify_scraper.infrastructure.db.identity import REGISTRY, IdentityResolver
-from spotify_scraper.infrastructure.db.models import (
+from spotify_scraper.infra.db.identity import REGISTRY, IdentityResolver
+from spotify_scraper.infra.db.models import (
     ArtistExternalIdRow,
     ArtistRow,
     TrackExternalIdRow,
@@ -32,7 +32,7 @@ def test_every_entity_type_is_registered() -> None:
 async def test_an_unknown_id_is_minted(resolver: IdentityResolver, session: AsyncSession) -> None:
     keys = await resolver.resolve(EntityType.artist, [sid(ARTIST_ID)])
 
-    assert list(keys) == [ARTIST_ID]
+    assert list(keys) == [sid(ARTIST_ID).key]
     assert await count(session, ArtistRow) == 1
     assert await count(session, ArtistExternalIdRow) == 1
 
@@ -120,7 +120,7 @@ async def test_a_mixed_batch_reuses_what_exists(
         EntityType.artist, [sid(ARTIST_ID), sid("brand-new")]
     )
 
-    assert keys[ARTIST_ID] == known
+    assert keys[sid(ARTIST_ID).key] == known
     assert await count(session, ArtistRow) == 2
 
 
@@ -142,7 +142,7 @@ async def test_create_false_still_returns_known_ids(
         EntityType.artist, [sid(ARTIST_ID), sid("unknown")], create=False
     )
 
-    assert keys == {ARTIST_ID: known}
+    assert keys == {sid(ARTIST_ID).key: known}
 
 
 async def test_resolving_nothing_is_a_no_op(

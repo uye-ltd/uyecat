@@ -8,8 +8,8 @@ from typer.testing import CliRunner
 from spotify_scraper.cli.app import app
 from spotify_scraper.core.settings import Settings
 from spotify_scraper.domain.models import SearchPage, TaskStatus
-from spotify_scraper.infrastructure.spotify.errors import SpotifyUndocumentedError
-from tests.application.fakes import FakeCatalogRepository, FakeGateway
+from spotify_scraper.infra.spotify.errors import SpotifyUndocumentedError
+from tests.app.fakes import FakeCatalogRepository, FakeGateway
 from tests.db.factories import ALBUM_ID, make_album, sid
 
 pytestmark = pytest.mark.usefixtures("context")

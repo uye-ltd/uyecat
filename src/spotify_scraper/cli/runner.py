@@ -8,7 +8,7 @@ from contextlib import contextmanager
 import structlog
 import typer
 
-from spotify_scraper.application.stop import NO_LIMITS, RunLimits, StopController, StopReason
+from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
 from spotify_scraper.core.container import AppContext, AuthMode, app_context
 from spotify_scraper.core.settings import Settings, get_settings
 from spotify_scraper.domain.errors import ScraperError

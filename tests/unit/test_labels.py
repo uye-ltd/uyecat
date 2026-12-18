@@ -2,10 +2,9 @@
 
 import pytest
 
-from spotify_scraper.infrastructure.spotify.labels import (
+from spotify_scraper.domain.labels import labels_match, normalize_label
+from spotify_scraper.infra.spotify.labels import (
     label_query,
-    labels_match,
-    normalize_label,
 )
 
 

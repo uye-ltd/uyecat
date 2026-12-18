@@ -1,31 +1,35 @@
 """Composition root: wires infrastructure adapters for the CLI commands."""
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from uuid import UUID
 
-from spotify_scraper.application.stop import NO_LIMITS, RunLimits, StopController
+from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController
 from spotify_scraper.core.settings import Settings
+from spotify_scraper.domain.models import ArtistReference
 from spotify_scraper.domain.ports import (
     CatalogGateway,
     LibraryGateway,
+    PayloadDecoder,
     UnitOfWork,
     UnitOfWorkFactory,
 )
-from spotify_scraper.infrastructure.db.engine import create_engine, create_session_factory
-from spotify_scraper.infrastructure.db.token_store import SqlAlchemyTokenStore
-from spotify_scraper.infrastructure.db.uow import SqlAlchemyUnitOfWork
-from spotify_scraper.infrastructure.spotify.auth import ClientCredentialsTokenProvider
-from spotify_scraper.infrastructure.spotify.client import (
+from spotify_scraper.infra.db.engine import create_engine, create_session_factory
+from spotify_scraper.infra.db.token_store import SqlAlchemyTokenStore
+from spotify_scraper.infra.db.uow import SqlAlchemyUnitOfWork
+from spotify_scraper.infra.spotify.auth import ClientCredentialsTokenProvider
+from spotify_scraper.infra.spotify.client import (
     SpotifyHttpClient,
     TokenProvider,
     build_http_client,
 )
-from spotify_scraper.infrastructure.spotify.gateway import SpotifyCatalogGateway
-from spotify_scraper.infrastructure.spotify.library_gateway import SpotifyLibraryGateway
-from spotify_scraper.infrastructure.spotify.user_auth import (
+from spotify_scraper.infra.spotify.decoder import SpotifyPayloadDecoder
+from spotify_scraper.infra.spotify.gateway import SpotifyCatalogGateway
+from spotify_scraper.infra.spotify.library_gateway import SpotifyLibraryGateway
+from spotify_scraper.infra.spotify.refs import parse_artist_ref
+from spotify_scraper.infra.spotify.user_auth import (
     TokenStore,
     UserAuthenticator,
     UserTokenProvider,
@@ -55,6 +59,8 @@ class AppContext:
     user_tokens: UserAuthenticator
     # Shared by every use case in this run, and wired to the client that spends the budget.
     stop: StopController
+    parse_reference: Callable[[str], ArtistReference] = parse_artist_ref
+    decoder: PayloadDecoder = field(default_factory=SpotifyPayloadDecoder)
 
 
 @asynccontextmanager

@@ -1,0 +1,326 @@
+import asyncio
+from collections.abc import AsyncIterator, Callable, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+import httpx
+import structlog
+
+from spotify_scraper.domain.errors import ArtistNotFoundError
+from spotify_scraper.domain.models import (
+    Album,
+    AlbumGroup,
+    Artist,
+    ArtistAlbumLink,
+    EntityType,
+    Fetched,
+    RawPayload,
+    SearchPage,
+    SourceId,
+    Track,
+)
+from spotify_scraper.infra.spotify import mappers
+from spotify_scraper.infra.spotify.client import SpotifyHttpClient
+from spotify_scraper.infra.spotify.errors import (
+    SpotifyApiError,
+    SpotifyEndpointRetiredError,
+    SpotifyNotFoundError,
+    SpotifyUndocumentedError,
+)
+from spotify_scraper.infra.spotify.labels import (
+    UNDOCUMENTED_LABEL_FILTER,
+    label_query,
+)
+from spotify_scraper.infra.spotify.pagination import SAFE_PAGE_LIMIT, iter_items
+from spotify_scraper.infra.spotify.schemas import (
+    AlbumSchema,
+    AlbumSearchSchema,
+    ArtistSchema,
+    ArtistSearchSchema,
+    SeveralAlbumsSchema,
+    SeveralTracksSchema,
+    SimplifiedAlbumSchema,
+    SimplifiedTrackSchema,
+    TrackSchema,
+)
+
+log = structlog.get_logger(__name__)
+
+ALBUM_BATCH_SIZE = 20
+TRACK_BATCH_SIZE = 50
+
+# /search refuses an offset past this, so one query reaches at most 1000 hits.
+SEARCH_OFFSET_CAP = 1000
+
+
+class SpotifyCatalogGateway:
+    """Reads the Spotify catalog and maps it onto domain entities.
+
+    Batch endpoints (``/albums?ids=``, ``/tracks?ids=``) are marked deprecated upstream. They are
+    used only when explicitly allowed, and are disabled for the rest of the run on first refusal.
+    """
+
+    def __init__(
+        self,
+        client: SpotifyHttpClient,
+        *,
+        market: str | None = None,
+        album_page_size: int = SAFE_PAGE_LIMIT,
+        track_page_size: int = TRACK_BATCH_SIZE,
+        allow_deprecated: bool = False,
+        allow_undocumented: bool = False,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._client = client
+        self._market = market
+        self._album_page_size = album_page_size
+        self._track_page_size = track_page_size
+        self._batch_enabled = allow_deprecated
+        self._allow_undocumented = allow_undocumented
+        self._clock = clock
+
+    async def search_artists(self, query: str, limit: int) -> list[Artist]:
+        params: dict[str, str | int | None] = {
+            "q": query,
+            "type": "artist",
+            "limit": limit,
+            "market": self._market,
+        }
+        try:
+            payload = await self._client.get("/search", params)
+        except SpotifyApiError as exc:
+            if exc.status_code != httpx.codes.BAD_REQUEST or limit <= SAFE_PAGE_LIMIT:
+                raise
+            params["limit"] = SAFE_PAGE_LIMIT
+            payload = await self._client.get("/search", params)
+
+        page = ArtistSearchSchema.model_validate(payload).artists
+        found = (mappers.to_artist(item) for item in (page.items if page else ()))
+        return [artist for artist in found if artist is not None]
+
+    async def iter_label_albums(
+        self,
+        label: str,
+        *,
+        years: tuple[int, int] | None = None,
+    ) -> AsyncIterator[SearchPage]:
+        """Yield pages of album ids a label search returns.
+
+        Hits are simplified albums, which carry no ``label``, so these are candidates: the
+        caller confirms each one against the real field on the full album.
+
+        Paging runs until an empty page. Neither ``total`` nor ``next`` can be trusted to
+        say when that is — ``total`` is a lower bound that grows as you page, and ``next``
+        comes back null on the first page of a result set that has many more.
+        """
+        self._require_undocumented()
+        offset = 0
+        while offset < SEARCH_OFFSET_CAP:
+            source_ids = await self._search_albums(label, years, offset=offset)
+            if not source_ids:
+                return
+            offset += len(source_ids)
+            yield SearchPage(source_ids=source_ids, truncated=offset >= SEARCH_OFFSET_CAP)
+        log.warning(
+            "label search reached the offset cap; narrow it with a year range",
+            label=label,
+            years=years,
+            reachable=SEARCH_OFFSET_CAP,
+        )
+
+    async def _search_albums(
+        self,
+        label: str,
+        years: tuple[int, int] | None,
+        *,
+        offset: int,
+    ) -> tuple[SourceId, ...]:
+        params: dict[str, str | int | None] = {
+            "q": label_query(label, years),
+            "type": "album",
+            "limit": SAFE_PAGE_LIMIT,
+            "offset": offset,
+            "market": self._market,
+        }
+        payload = await self._client.get("/search", params)
+        page = AlbumSearchSchema.model_validate(payload).albums
+        return tuple(mappers.source_id_of(item) for item in (page.items if page else ()) if item.id)
+
+    def _require_undocumented(self) -> None:
+        """Refuse behaviour the OpenAPI schema does not describe unless it was asked for."""
+        if self._allow_undocumented:
+            return
+        raise SpotifyUndocumentedError(UNDOCUMENTED_LABEL_FILTER)
+
+    async def get_artist(self, artist_id: str) -> Fetched[Artist]:
+        endpoint = f"/artists/{artist_id}"
+        payload = await self._client.get(endpoint, {"market": self._market})
+        artist = mappers.to_artist(ArtistSchema.model_validate(payload))
+        if artist is None:
+            raise ArtistNotFoundError(f"artist {artist_id} came back without an id")
+        return self._wrap(artist, EntityType.artist, artist.source_id, endpoint, payload)
+
+    async def iter_artist_albums(
+        self,
+        artist_id: str,
+        include_groups: Sequence[AlbumGroup],
+    ) -> AsyncIterator[ArtistAlbumLink]:
+        endpoint = f"/artists/{artist_id}/albums"
+        params = {
+            "include_groups": ",".join(group.value for group in include_groups),
+            "market": self._market,
+        }
+        seen: set[str] = set()
+        async for item in iter_items(
+            self._client,
+            endpoint,
+            page_size=self._album_page_size,
+            params=params,
+        ):
+            schema = SimplifiedAlbumSchema.model_validate(item)
+            album = mappers.to_album(schema)
+            if album is None or album.source_id.value in seen:
+                continue
+            seen.add(album.source_id.value)
+            yield ArtistAlbumLink(
+                artist_source_id=SourceId(value=artist_id),
+                album_source_id=album.source_id,
+                album_group=mappers.to_album_group(schema, album),
+            )
+
+    async def get_albums(self, album_ids: Sequence[str]) -> list[Fetched[Album]]:
+        if self._batch_enabled and len(album_ids) > 1:
+            try:
+                return await self._get_albums_batched(album_ids)
+            except SpotifyEndpointRetiredError as exc:
+                self._disable_batch("/albums", exc)
+        fetched = await asyncio.gather(*(self._get_album(i) for i in album_ids))
+        return [item for item in fetched if item is not None]
+
+    async def iter_album_tracks(self, album_id: str) -> AsyncIterator[Fetched[Track]]:
+        endpoint = f"/albums/{album_id}/tracks"
+        album_source_id = SourceId(value=album_id)
+        async for item in iter_items(
+            self._client,
+            endpoint,
+            page_size=self._track_page_size,
+            params={"market": self._market},
+        ):
+            schema = SimplifiedTrackSchema.model_validate(item)
+            track = mappers.to_track(schema, album_source_id)
+            if track is not None:
+                yield self._wrap(track, EntityType.track, track.source_id, endpoint, item)
+
+    async def get_tracks(self, track_ids: Sequence[str]) -> list[Fetched[Track]]:
+        if self._batch_enabled and len(track_ids) > 1:
+            try:
+                return await self._get_tracks_batched(track_ids)
+            except SpotifyEndpointRetiredError as exc:
+                self._disable_batch("/tracks", exc)
+        fetched = await asyncio.gather(*(self._get_track(i) for i in track_ids))
+        return [item for item in fetched if item is not None]
+
+    async def _get_album(self, album_id: str) -> Fetched[Album] | None:
+        endpoint = f"/albums/{album_id}"
+        try:
+            payload = await self._client.get(endpoint, {"market": self._market})
+        except SpotifyNotFoundError:
+            log.warning("album not found", album_id=album_id)
+            return None
+        album = mappers.to_album(AlbumSchema.model_validate(payload))
+        if album is None:
+            log.warning("album payload carried no id", album_id=album_id)
+            return None
+        return self._wrap(album, EntityType.album, album.source_id, endpoint, payload)
+
+    async def _get_track(self, track_id: str) -> Fetched[Track] | None:
+        endpoint = f"/tracks/{track_id}"
+        try:
+            payload = await self._client.get(endpoint, {"market": self._market})
+        except SpotifyNotFoundError:
+            log.warning("track not found", track_id=track_id)
+            return None
+        return self._track_from_schema(TrackSchema.model_validate(payload), payload)
+
+    async def _get_albums_batched(self, album_ids: Sequence[str]) -> list[Fetched[Album]]:
+        results: list[Fetched[Album]] = []
+        for chunk in _chunked(album_ids, ALBUM_BATCH_SIZE):
+            payload = await self._client.get(
+                "/albums",
+                {"ids": ",".join(chunk), "market": self._market},
+            )
+            for schema, raw in zip(
+                SeveralAlbumsSchema.model_validate(payload).albums,
+                payload.get("albums") or [],
+                strict=False,
+            ):
+                if schema is None:
+                    continue
+                album = mappers.to_album(schema)
+                if album is None:
+                    continue
+                results.append(
+                    self._wrap(
+                        album,
+                        EntityType.album,
+                        album.source_id,
+                        f"/albums/{album.source_id.value}",
+                        raw,
+                    )
+                )
+        return results
+
+    async def _get_tracks_batched(self, track_ids: Sequence[str]) -> list[Fetched[Track]]:
+        results: list[Fetched[Track]] = []
+        for chunk in _chunked(track_ids, TRACK_BATCH_SIZE):
+            payload = await self._client.get(
+                "/tracks",
+                {"ids": ",".join(chunk), "market": self._market},
+            )
+            for schema, raw in zip(
+                SeveralTracksSchema.model_validate(payload).tracks,
+                payload.get("tracks") or [],
+                strict=False,
+            ):
+                track = self._track_from_schema(schema, raw)
+                if track is not None:
+                    results.append(track)
+        return results
+
+    def _track_from_schema(
+        self,
+        schema: TrackSchema | None,
+        raw: dict[str, Any],
+    ) -> Fetched[Track] | None:
+        if schema is None or schema.album is None or not schema.album.id:
+            return None
+        track = mappers.to_track(schema, SourceId(value=schema.album.id))
+        if track is None:
+            return None
+        endpoint = f"/tracks/{track.source_id.value}"
+        return self._wrap(track, EntityType.track, track.source_id, endpoint, raw)
+
+    def _disable_batch(self, endpoint: str, exc: SpotifyEndpointRetiredError) -> None:
+        self._batch_enabled = False
+        log.warning("batch endpoint unavailable, falling back", endpoint=endpoint, reason=str(exc))
+
+    def _wrap[T](
+        self,
+        value: T,
+        entity_type: EntityType,
+        source_id: SourceId,
+        endpoint: str,
+        payload: dict[str, Any],
+    ) -> Fetched[T]:
+        raw = RawPayload(
+            entity_type=entity_type,
+            entity_source_id=source_id,
+            endpoint=endpoint,
+            payload=payload,
+            fetched_at=self._clock(),
+        )
+        return Fetched(value=value, raw=raw)
+
+
+def _chunked(values: Sequence[str], size: int) -> list[list[str]]:
+    return [list(values[i : i + size]) for i in range(0, len(values), size)]

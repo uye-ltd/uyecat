@@ -1,0 +1,398 @@
+from collections.abc import Sequence
+from uuid import UUID
+
+import pytest
+
+from spotify_scraper.app.dto import ScrapeRequest
+from spotify_scraper.app.scrape_artist import ScrapeArtistUseCase
+from spotify_scraper.app.stop import StopController, StopReason
+from spotify_scraper.domain.errors import (
+    ArtistNotFoundError,
+    CatalogUnavailableError,
+    QuotaExhaustedError,
+)
+from spotify_scraper.domain.models import (
+    AlbumGroup,
+    ArtistCredit,
+    ExternalIds,
+    Fetched,
+    TaskStatus,
+    Track,
+)
+from spotify_scraper.domain.ports import UnitOfWork, UnitOfWorkFactory
+from spotify_scraper.infra.spotify.refs import parse_artist_ref
+from tests.app.fakes import FakeCatalogRepository, FakeGateway, FakeUnitOfWork
+from tests.db.factories import (
+    ALBUM_ID,
+    ARTIST_ID,
+    GUEST_ID,
+    TRACK_ID,
+    make_album,
+    make_artist,
+    make_link,
+    make_quota_error,
+    make_track,
+    sid,
+)
+
+SECOND_ALBUM = "0000000000000000000009"
+
+
+class CountingProgress:
+    def __init__(self) -> None:
+        self.total: int | None = None
+        self.advanced = 0
+
+    def set_total(self, total: int) -> None:
+        self.total = total
+
+    def advance(self, step: int = 1) -> None:
+        self.advanced += step
+
+
+@pytest.fixture
+def repository() -> FakeCatalogRepository:
+    return FakeCatalogRepository()
+
+
+@pytest.fixture
+def uow_factory(repository: FakeCatalogRepository) -> UnitOfWorkFactory:
+    def factory(task_id: UUID | None = None) -> UnitOfWork:
+        return FakeUnitOfWork(repository, task_id=task_id)
+
+    return factory
+
+
+@pytest.fixture
+def gateway() -> FakeGateway:
+    simplified = make_track(external_ids=ExternalIds())
+    full = make_track()
+    return FakeGateway(
+        artist=make_artist(),
+        links=[make_link()],
+        albums={ALBUM_ID: make_album()},
+        album_tracks={ALBUM_ID: [simplified]},
+        full_tracks={TRACK_ID: full},
+    )
+
+
+@pytest.fixture
+def use_case(gateway: FakeGateway, uow_factory: UnitOfWorkFactory) -> ScrapeArtistUseCase:
+    return ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref)
+
+
+def request_for(reference: str = ARTIST_ID, **overrides: object) -> ScrapeRequest:
+    defaults: dict[str, object] = {
+        "reference": reference,
+        "market": "US",
+        "include_groups": (AlbumGroup.album, AlbumGroup.appears_on),
+    }
+    return ScrapeRequest(**(defaults | overrides))  # type: ignore[arg-type]
+
+
+async def test_a_full_run_persists_the_whole_chain(
+    use_case: ScrapeArtistUseCase, repository: FakeCatalogRepository
+) -> None:
+    report = await use_case.execute(request_for())
+
+    assert report.status is TaskStatus.succeeded
+    assert repository.artists[ARTIST_ID].name == "Radiohead"
+    assert list(repository.albums) == [ALBUM_ID]
+    assert list(repository.links) == [(ARTIST_ID, ALBUM_ID)]
+    assert list(repository.tracks) == [TRACK_ID]
+    assert report.attempt_counters == {
+        "releases_found": 1,
+        "albums": 1,
+        "albums_missing": 0,
+        "tracks": 1,
+        "tracks_missing": 0,
+    }
+
+
+async def test_the_run_is_recorded_as_running_then_finished(
+    use_case: ScrapeArtistUseCase, repository: FakeCatalogRepository
+) -> None:
+    report = await use_case.execute(request_for())
+
+    assert len(repository.tasks) == 1
+    task = repository.tasks[0]
+    assert task.id == report.task_id
+    assert task.status is TaskStatus.succeeded
+    assert task.finished_at is not None
+    assert task.params["market"] == "US"
+    assert task.params["include_groups"] == ["album", "appears_on"]
+
+
+async def test_full_tracks_supply_the_isrc(
+    use_case: ScrapeArtistUseCase, repository: FakeCatalogRepository
+) -> None:
+    await use_case.execute(request_for())
+
+    assert repository.tracks[TRACK_ID].external_ids.isrc == "GBAYE9700001"
+
+
+async def test_simplified_tracks_are_kept_when_the_extra_fetch_is_off(
+    use_case: ScrapeArtistUseCase, repository: FakeCatalogRepository, gateway: FakeGateway
+) -> None:
+    await use_case.execute(request_for(fetch_full_tracks=False))
+
+    assert repository.tracks[TRACK_ID].external_ids.isrc is None
+    assert gateway.track_batches == []
+
+
+async def test_tracks_can_be_skipped_entirely(
+    use_case: ScrapeArtistUseCase, repository: FakeCatalogRepository
+) -> None:
+    report = await use_case.execute(request_for(fetch_tracks=False))
+
+    assert repository.tracks == {}
+    assert report.counters["tracks"] == 0
+
+
+async def test_tracks_are_bound_to_the_release_they_were_walked_from(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory, repository: FakeCatalogRepository
+) -> None:
+    gateway.full_tracks[TRACK_ID] = make_track(album_source_id=sid("some-canonical-album"))
+
+    await ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref).execute(
+        request_for()
+    )
+
+    assert repository.tracks[TRACK_ID].album_source_id.value == ALBUM_ID
+
+
+async def test_collaborators_are_stored_as_placeholders(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory, repository: FakeCatalogRepository
+) -> None:
+    guest = ArtistCredit(source_id=sid(GUEST_ID), name="Guest Player")
+    gateway.full_tracks[TRACK_ID] = make_track(
+        artists=(ArtistCredit(source_id=sid(ARTIST_ID), name="Radiohead"), guest)
+    )
+
+    await ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref).execute(
+        request_for()
+    )
+
+    assert GUEST_ID in repository.refs
+
+
+async def test_a_name_reference_is_resolved_through_search(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory
+) -> None:
+    gateway.search_results = [make_artist()]
+
+    report = await ScrapeArtistUseCase(
+        gateway, uow_factory, parse_reference=parse_artist_ref
+    ).execute(request_for("Radiohead"))
+
+    assert gateway.searched == ["Radiohead"]
+    assert report.artist.source_id.value == ARTIST_ID
+
+
+async def test_an_unresolvable_name_raises(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory
+) -> None:
+    gateway.search_results = []
+
+    with pytest.raises(ArtistNotFoundError):
+        await ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref).execute(
+            request_for("Nobody At All")
+        )
+
+
+async def test_a_dry_run_writes_nothing_but_still_counts(
+    use_case: ScrapeArtistUseCase, repository: FakeCatalogRepository
+) -> None:
+    report = await use_case.execute(request_for(dry_run=True))
+
+    assert report.dry_run is True
+    assert report.status is TaskStatus.succeeded
+    assert report.attempt_counters == {"releases_found": 1}
+    assert repository.artists == {}
+    assert repository.tasks == []
+
+
+async def test_a_missing_release_marks_the_run_partial(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory
+) -> None:
+    gateway.links.append(
+        make_link(album_source_id=sid(SECOND_ALBUM), album_group=AlbumGroup.appears_on)
+    )
+
+    report = await ScrapeArtistUseCase(
+        gateway, uow_factory, parse_reference=parse_artist_ref
+    ).execute(request_for())
+
+    assert report.status is TaskStatus.partial
+    assert report.attempt_counters["albums_missing"] == 1
+
+
+async def test_links_are_stored_only_for_releases_that_resolved(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory, repository: FakeCatalogRepository
+) -> None:
+    gateway.links.append(
+        make_link(album_source_id=sid(SECOND_ALBUM), album_group=AlbumGroup.appears_on)
+    )
+
+    await ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref).execute(
+        request_for()
+    )
+
+    assert list(repository.links) == [(ARTIST_ID, ALBUM_ID)]
+
+
+async def test_an_upstream_failure_marks_the_run_failed(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory, repository: FakeCatalogRepository
+) -> None:
+    gateway.fail_on_album = ALBUM_ID
+
+    with pytest.raises(RuntimeError, match="upstream exploded"):
+        await ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref).execute(
+            request_for()
+        )
+
+    assert repository.tasks[0].status is TaskStatus.failed
+
+
+async def test_include_groups_filter_the_walk(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory
+) -> None:
+    gateway.links = [make_link(album_group=AlbumGroup.appears_on)]
+
+    report = await ScrapeArtistUseCase(
+        gateway, uow_factory, parse_reference=parse_artist_ref
+    ).execute(request_for(include_groups=(AlbumGroup.album,)))
+
+    assert report.attempt_counters["releases_found"] == 0
+
+
+async def test_raw_payloads_can_be_turned_off(
+    use_case: ScrapeArtistUseCase, repository: FakeCatalogRepository
+) -> None:
+    await use_case.execute(request_for(store_raw_payloads=False))
+
+    assert repository.raw == []
+
+
+async def test_raw_payloads_cover_artist_album_and_track(
+    use_case: ScrapeArtistUseCase, repository: FakeCatalogRepository
+) -> None:
+    await use_case.execute(request_for())
+
+    assert {payload.entity_type.value for payload in repository.raw} == {
+        "artist",
+        "album",
+        "track",
+    }
+
+
+async def test_releases_are_fetched_in_batches(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory
+) -> None:
+    for index in range(5):
+        album_id = f"album-{index}"
+        gateway.links.append(make_link(album_source_id=sid(album_id)))
+        gateway.albums[album_id] = make_album(source_id=sid(album_id))
+
+    await ScrapeArtistUseCase(
+        gateway, uow_factory, album_batch_size=2, parse_reference=parse_artist_ref
+    ).execute(request_for())
+
+    assert [len(batch) for batch in gateway.album_batches] == [2, 2, 2]
+
+
+async def test_progress_is_reported_per_release(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory
+) -> None:
+    progress = CountingProgress()
+    for index in range(3):
+        album_id = f"album-{index}"
+        gateway.links.append(make_link(album_source_id=sid(album_id)))
+        gateway.albums[album_id] = make_album(source_id=sid(album_id))
+
+    await ScrapeArtistUseCase(
+        gateway, uow_factory, progress=progress, parse_reference=parse_artist_ref
+    ).execute(request_for())
+
+    assert progress.total == 4
+    assert progress.advanced == 4
+
+
+async def test_an_exhausted_quota_is_not_the_artists_fault(
+    gateway: FakeGateway,
+    repository: FakeCatalogRepository,
+    uow_factory: UnitOfWorkFactory,
+) -> None:
+    """It must escape: a failed report here would tell `deepen` to try the next artist."""
+    gateway.album_failure = make_quota_error("/albums")
+
+    with pytest.raises(QuotaExhaustedError):
+        await ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref).execute(
+            ScrapeRequest(reference=ARTIST_ID), parent_id=UUID(int=1)
+        )
+
+    # The task is still closed rather than left saying `running`.
+    assert repository.tasks[0].status is TaskStatus.partial
+    assert repository.tasks[0].finished_at is not None
+
+
+async def test_an_ordinary_upstream_failure_is_still_the_artists(
+    gateway: FakeGateway,
+    uow_factory: UnitOfWorkFactory,
+) -> None:
+    gateway.album_failure = CatalogUnavailableError("upstream exploded")
+
+    report = await ScrapeArtistUseCase(
+        gateway, uow_factory, parse_reference=parse_artist_ref
+    ).execute(ScrapeRequest(reference=ARTIST_ID))
+
+    assert report.status is TaskStatus.failed
+
+
+async def test_resume_does_not_keep_old_missing_counts(
+    gateway: FakeGateway, repository: FakeCatalogRepository, uow_factory: UnitOfWorkFactory
+) -> None:
+    gateway.albums.clear()
+    first = await ScrapeArtistUseCase(
+        gateway, uow_factory, parse_reference=parse_artist_ref
+    ).execute(ScrapeRequest(reference=ARTIST_ID))
+    assert first.status is TaskStatus.partial
+    gateway.albums[ALBUM_ID] = make_album()
+    second = await ScrapeArtistUseCase(
+        gateway, uow_factory, parse_reference=parse_artist_ref
+    ).execute(ScrapeRequest(reference=ARTIST_ID), existing_task=repository.tasks[0])
+    assert second.status is TaskStatus.succeeded
+    assert second.attempt_counters["albums_missing"] == 0
+    assert second.counters["albums"] == 1
+
+
+async def test_stop_before_album_batch_keeps_it_unfetched(
+    gateway: FakeGateway, repository: FakeCatalogRepository, uow_factory: UnitOfWorkFactory
+) -> None:
+    stop = StopController()
+    stop.request(StopReason.interrupted)
+    report = await ScrapeArtistUseCase(
+        gateway, uow_factory, stop=stop, parse_reference=parse_artist_ref
+    ).execute(ScrapeRequest(reference=ARTIST_ID))
+    assert report.status is TaskStatus.partial
+    assert gateway.album_batches == []
+    assert repository.completions == {}
+
+
+async def test_quota_mid_batch_does_not_count_unsaved_albums(
+    gateway: FakeGateway,
+    repository: FakeCatalogRepository,
+    uow_factory: UnitOfWorkFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def refuse(_track_ids: Sequence[str]) -> list[Fetched[Track]]:
+        raise make_quota_error("/tracks")
+
+    monkeypatch.setattr(gateway, "get_tracks", refuse)
+    report = await ScrapeArtistUseCase(
+        gateway, uow_factory, parse_reference=parse_artist_ref
+    ).execute(ScrapeRequest(reference=ARTIST_ID))
+    assert report.status is TaskStatus.partial
+    assert report.counters.get("albums", 0) == 0
+    assert repository.albums == {}
+    assert repository.completions == {}

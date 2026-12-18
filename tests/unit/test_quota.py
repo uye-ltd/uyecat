@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from spotify_scraper.application.quota import UNKNOWN_GROUP, QuotaView, endpoint_group
+from spotify_scraper.app.quota import UNKNOWN_GROUP, QuotaView, endpoint_group
 from spotify_scraper.domain.models import RateLimit
 
 NOW = datetime(2026, 9, 21, 1, 0, tzinfo=UTC)

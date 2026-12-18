@@ -1,4 +1,4 @@
-"""Protocols the application layer depends on. Implementations live in ``infrastructure``."""
+"""Protocols the application layer depends on. Implementations live in ``infra``."""
 
 from collections.abc import AsyncIterator, Sequence
 from datetime import datetime
@@ -6,13 +6,18 @@ from types import TracebackType
 from typing import Protocol, Self, runtime_checkable
 from uuid import UUID
 
+from spotify_scraper.domain.harvest import Derived
 from spotify_scraper.domain.models import (
+    DEFAULT_CATALOG_PROFILE,
     Album,
     AlbumGroup,
     Artist,
     ArtistAlbumLink,
+    ArtistCandidate,
     ArtistCredit,
+    CatalogProfile,
     CatalogShape,
+    DataSource,
     DeepScope,
     EntityLink,
     EntityType,
@@ -21,6 +26,7 @@ from spotify_scraper.domain.models import (
     Playlist,
     PlaylistTrack,
     RateLimit,
+    RawCursor,
     RawPayload,
     ReleaseSummary,
     SavedItem,
@@ -111,24 +117,13 @@ class CatalogRepository(Protocol):
         fetched_at: datetime,
     ) -> None: ...
 
-    async def playlist_item_snapshots(self) -> dict[str, str]: ...
-
-    async def upsert_raw_payloads(self, payloads: Sequence[RawPayload]) -> None: ...
-
-    def iter_raw_payloads(
-        self,
-        *,
-        endpoint: str | None = None,
-        batch_size: int = 500,
-    ) -> AsyncIterator[list[RawPayload]]: ...
-
-    async def link_entities(
-        self,
-        task_id: UUID,
-        entity_type: EntityType,
-        links: Sequence[EntityLink],
+    async def mark_catalog_completed(
+        self, artist: SourceId, profile: CatalogProfile, completed_at: datetime
     ) -> None: ...
 
+
+@runtime_checkable
+class TaskRepository(Protocol):
     async def save_task(self, task: ScrapeTask) -> None: ...
 
     async def recent_tasks(self, limit: int) -> list[ScrapeTask]: ...
@@ -141,6 +136,16 @@ class CatalogRepository(Protocol):
 
     async def get_task(self, task_id: UUID) -> ScrapeTask | None: ...
 
+
+@runtime_checkable
+class ProvenanceRepository(Protocol):
+    async def link_entities(
+        self,
+        task_id: UUID,
+        entity_type: EntityType,
+        links: Sequence[EntityLink],
+    ) -> None: ...
+
     async def task_entity_counts(self, task_id: UUID) -> dict[str, int]: ...
 
     async def tasks_for_entity(
@@ -149,13 +154,40 @@ class CatalogRepository(Protocol):
         source_id: SourceId,
     ) -> list[ScrapeTask]: ...
 
+
+@runtime_checkable
+class RawPayloadRepository(Protocol):
+    async def upsert_raw_payloads(self, payloads: Sequence[RawPayload]) -> None: ...
+
+    async def max_raw_payload_id(self) -> int: ...
+
+    async def raw_payload_page(
+        self, *, after: RawCursor | None, through_id: int, endpoint: str | None, limit: int
+    ) -> list[RawPayload]: ...
+
+
+@runtime_checkable
+class QuotaRepository(Protocol):
+    async def record_rate_limit(self, limit: RateLimit) -> None: ...
+
+    async def rate_limits(self) -> list[RateLimit]: ...
+
+
+@runtime_checkable
+class CatalogQueries(Protocol):
+    async def playlist_item_snapshots(self) -> dict[str, str]: ...
+
     async def get_artist(self, source_id: SourceId) -> Artist | None: ...
 
     async def find_artists_by_name(self, name: str, limit: int) -> list[Artist]: ...
 
-    async def artist_album_links(self, artist_id: int) -> list[ArtistAlbumLink]: ...
+    async def artist_album_links(
+        self, artist_id: int, source: DataSource = DataSource.spotify
+    ) -> list[ArtistAlbumLink]: ...
 
-    async def artist_releases(self, artist_id: int) -> list[ReleaseSummary]: ...
+    async def artist_releases(
+        self, artist_id: int, source: DataSource = DataSource.spotify
+    ) -> list[ReleaseSummary]: ...
 
     async def artists_to_deepen(
         self,
@@ -163,13 +195,33 @@ class CatalogRepository(Protocol):
         sources: Sequence[TaskKind],
         scope: DeepScope,
         stale_before: datetime,
+        profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
     ) -> list[SourceId]: ...
 
-    async def record_rate_limit(self, limit: RateLimit) -> None: ...
-
-    async def rate_limits(self) -> list[RateLimit]: ...
-
     async def catalog_shape(self) -> CatalogShape: ...
+
+    async def count_artists_to_deepen(
+        self,
+        *,
+        sources: Sequence[TaskKind],
+        scope: DeepScope,
+        stale_before: datetime,
+        profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
+    ) -> int: ...
+
+    async def artists_to_deepen_page(
+        self,
+        *,
+        sources: Sequence[TaskKind],
+        scope: DeepScope,
+        stale_before: datetime,
+        profile: CatalogProfile,
+        after_id: int,
+        through_id: int,
+        limit: int,
+    ) -> list[ArtistCandidate]: ...
+
+    async def max_artist_id(self) -> int: ...
 
     async def library_status(self, stale_before: datetime) -> LibraryStatus: ...
 
@@ -181,6 +233,11 @@ class UnitOfWork(Protocol):
     """Transaction boundary exposing the catalog repository."""
 
     catalog: CatalogRepository
+    queries: CatalogQueries
+    quotas: QuotaRepository
+    payloads: RawPayloadRepository
+    provenance: ProvenanceRepository
+    tasks: TaskRepository
 
     async def __aenter__(self) -> Self: ...
 
@@ -217,3 +274,7 @@ class ProgressReporter(Protocol):
     def set_total(self, total: int) -> None: ...
 
     def advance(self, step: int = 1) -> None: ...
+
+
+class PayloadDecoder(Protocol):
+    def decode(self, payload: RawPayload) -> Derived | None: ...

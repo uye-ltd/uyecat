@@ -10,7 +10,7 @@ from typer import Argument, Option, Typer
 
 from spotify_scraper.cli.runner import run_with_context
 from spotify_scraper.core.container import AppContext
-from spotify_scraper.infrastructure.spotify.user_auth import UserToken
+from spotify_scraper.infra.spotify.user_auth import UserToken
 from spotify_scraper.utils.console import get_console
 from spotify_scraper.utils.misc import find_project_root
 

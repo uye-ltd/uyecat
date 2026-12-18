@@ -11,11 +11,11 @@ from pydantic import SecretStr
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spotify_scraper.application.dto import ScrapeRequest
-from spotify_scraper.application.scrape_artist import ScrapeArtistUseCase
+from spotify_scraper.app.dto import ScrapeRequest
+from spotify_scraper.app.scrape_artist import ScrapeArtistUseCase
 from spotify_scraper.domain.models import AlbumGroup, EntityType, TaskStatus
 from spotify_scraper.domain.ports import UnitOfWorkFactory
-from spotify_scraper.infrastructure.db.models import (
+from spotify_scraper.infra.db.models import (
     AlbumArtistRow,
     ArtistExternalIdRow,
     ArtistRow,
@@ -25,9 +25,10 @@ from spotify_scraper.infrastructure.db.models import (
     TrackArtistRow,
     TrackRow,
 )
-from spotify_scraper.infrastructure.spotify.client import SpotifyHttpClient
-from spotify_scraper.infrastructure.spotify.gateway import SpotifyCatalogGateway
-from spotify_scraper.infrastructure.spotify.ratelimit import AsyncTokenBucket
+from spotify_scraper.infra.spotify.client import SpotifyHttpClient
+from spotify_scraper.infra.spotify.gateway import SpotifyCatalogGateway
+from spotify_scraper.infra.spotify.ratelimit import AsyncTokenBucket
+from spotify_scraper.infra.spotify.refs import parse_artist_ref
 from tests.conftest import load_fixture, make_api_settings
 from tests.spotify.conftest import BASE_URL, StubTokenProvider
 
@@ -74,7 +75,7 @@ async def use_case(
             http, StubTokenProvider(), settings, bucket=AsyncTokenBucket(1000.0)
         )
         gateway = SpotifyCatalogGateway(client, market="US", allow_deprecated=False)
-        yield ScrapeArtistUseCase(gateway, uow_factory)
+        yield ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref)
 
 
 def request() -> ScrapeRequest:
@@ -99,7 +100,7 @@ async def test_the_scrape_lands_in_postgres(
 
     assert report.status is TaskStatus.partial  # one release 404s
     assert report.counters["albums"] == 1
-    assert report.counters["albums_missing"] == 1
+    assert report.attempt_counters["albums_missing"] == 1
     assert report.counters["tracks"] == 2
 
     artist = await _artist(session, ARTIST_ID)

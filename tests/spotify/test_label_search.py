@@ -7,9 +7,9 @@ import pytest
 import respx
 
 from spotify_scraper.domain.models import SearchPage
-from spotify_scraper.infrastructure.spotify.client import SpotifyHttpClient
-from spotify_scraper.infrastructure.spotify.errors import SpotifyUndocumentedError
-from spotify_scraper.infrastructure.spotify.gateway import (
+from spotify_scraper.infra.spotify.client import SpotifyHttpClient
+from spotify_scraper.infra.spotify.errors import SpotifyUndocumentedError
+from spotify_scraper.infra.spotify.gateway import (
     SEARCH_OFFSET_CAP,
     SpotifyCatalogGateway,
 )

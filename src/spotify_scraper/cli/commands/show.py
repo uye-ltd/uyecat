@@ -1,17 +1,16 @@
-from typing import Annotated, Any
+from typing import Annotated
 
-from rich.table import Table
 from typer import Argument, Context, Option, Typer
 
-from spotify_scraper.application.queries import (
+from spotify_scraper.app.queries import (
     ArtistView,
     ShowArtistUseCase,
     StatsUseCase,
     StatsView,
 )
+from spotify_scraper.cli.presentation.show import render_artist, render_stats, task_payload
 from spotify_scraper.cli.runner import resolve_format, run_with_context
 from spotify_scraper.core.container import AppContext
-from spotify_scraper.domain.models import ScrapeTask, TaskSummary
 from spotify_scraper.utils.console import get_console
 from spotify_scraper.utils.output import render_output
 
@@ -30,7 +29,9 @@ def show_artist(
     fmt = resolve_format(ctx)
 
     async def handler(context: AppContext) -> ArtistView:
-        return await ShowArtistUseCase(context.uow_factory).execute(reference)
+        return await ShowArtistUseCase(
+            context.uow_factory, parse_reference=context.parse_reference
+        ).execute(reference)
 
     view = run_with_context(handler)
     payload = {
@@ -55,9 +56,9 @@ def show_artist(
             }
             for release in view.releases
         ],
-        "tasks": [_task_payload(task) for task in view.tasks],
+        "tasks": [task_payload(task) for task in view.tasks],
     }
-    render_output(payload, fmt, text_render=lambda: _render_artist(view))
+    render_output(payload, fmt, text_render=lambda: render_artist(view))
 
 
 @app.command("stats")
@@ -74,128 +75,6 @@ def show_stats(
     view = run_with_context(handler)
     payload = {
         "counts": view.counts,
-        "recent_tasks": [_task_payload(task) for task in view.recent_tasks],
+        "recent_tasks": [task_payload(task) for task in view.recent_tasks],
     }
-    render_output(payload, fmt, text_render=lambda: _render_stats(view))
-
-
-def _task_payload(task: ScrapeTask) -> dict[str, Any]:
-    return {
-        "id": str(task.id),
-        "kind": task.kind.value,
-        "target": task.target,
-        "params": task.params,
-        "parent_id": str(task.parent_id) if task.parent_id else None,
-        "status": task.status.value,
-        "started_at": task.started_at.isoformat(),
-        "finished_at": task.finished_at.isoformat() if task.finished_at else None,
-        "counters": task.counters,
-        "error": task.error,
-    }
-
-
-def _blank(value: object) -> str:
-    return DASH if value is None else str(value)
-
-
-def _render_artist(view: ArtistView) -> None:
-    artist = view.artist
-    header = Table(title=f"{artist.name} ({artist.source_id.value})", show_header=False)
-    header.add_row("popularity", _blank(artist.popularity))
-    header.add_row("followers", _blank(artist.followers_total))
-    header.add_row("genres", ", ".join(artist.genres) or DASH)
-    header.add_row("releases", str(len(view.releases)))
-    header.add_row("tasks", _render_task_count(view))
-    console.print(header)
-
-    if not view.releases:
-        return
-    table = Table(title="Releases")
-    for column in ("release date", "group", "type", "name", "tracks"):
-        table.add_column(column)
-    for release in view.releases:
-        table.add_row(
-            release.release_date.isoformat() if release.release_date else DASH,
-            release.album_group.value,
-            release.album_type.value,
-            release.name,
-            f"{release.tracks_stored}/{release.total_tracks}",
-        )
-    console.print(table)
-
-
-def _render_task_count(view: ArtistView) -> str:
-    if not view.tasks:
-        return "0"
-    latest = max(task.started_at for task in view.tasks)
-    return f"{len(view.tasks)} (last {latest.isoformat(timespec='seconds')})"
-
-
-def _render_stats(view: StatsView) -> None:
-    counts = Table(title="Row counts")
-    counts.add_column("table")
-    counts.add_column("rows", justify="right")
-    for name, total in view.counts.items():
-        counts.add_row(name, str(total))
-    console.print(counts)
-
-    if not view.recent_tasks:
-        return
-    tasks = Table(title="Recent tasks")
-    for column in ("started", "kind", "target", "status", "albums", "tracks"):
-        tasks.add_column(column)
-    for task in view.recent_tasks:
-        tasks.add_row(
-            task.started_at.isoformat(timespec="seconds"),
-            task.kind.value,
-            _blank(task.target),
-            task.status.value,
-            str(task.counters.get("albums", 0)),
-            str(task.counters.get("tracks", 0)),
-        )
-    console.print(tasks)
-
-
-def _task_row(task: ScrapeTask, indent: str = "") -> tuple[str, str, str, str, str]:
-    counters = ", ".join(f"{k}={v}" for k, v in sorted(task.counters.items()) if v) or DASH
-    return (
-        task.started_at.isoformat(timespec="seconds"),
-        f"{indent}{task.kind.value}",
-        _blank(task.target),
-        task.status.value,
-        counters,
-    )
-
-
-def _render_task(summary: TaskSummary) -> None:
-    task = summary.task
-    header = Table(title=f"{task.kind.value} {task.id}", show_header=False)
-    header.add_row("status", task.status.value)
-    header.add_row("target", _blank(task.target))
-    header.add_row("started", task.started_at.isoformat(timespec="seconds"))
-    header.add_row(
-        "finished",
-        task.finished_at.isoformat(timespec="seconds") if task.finished_at else DASH,
-    )
-    for key, value in sorted(task.params.items()):
-        header.add_row(f"param.{key}", _blank(value))
-    for key, value in sorted(task.counters.items()):
-        header.add_row(f"counter.{key}", str(value))
-    if task.error:
-        header.add_row("error", f"[danger]{task.error}[/danger]")
-    console.print(header)
-
-    linked = Table(title="Linked entities")
-    linked.add_column("entity type")
-    linked.add_column("count", justify="right")
-    for entity_type, total in sorted(summary.entity_counts.items()):
-        linked.add_row(entity_type, str(total))
-    console.print(linked)
-
-    if summary.children:
-        children = Table(title="Subtasks")
-        for column in ("started", "kind", "target", "status"):
-            children.add_column(column)
-        for child in summary.children:
-            children.add_row(*_task_row(child)[:4])
-        console.print(children)
+    render_output(payload, fmt, text_render=lambda: render_stats(view))

@@ -7,10 +7,10 @@ from typer import Context, Option, Typer
 
 from spotify_scraper.cli.runner import resolve_format, run_with_context
 from spotify_scraper.core.container import AppContext, AuthMode
-from spotify_scraper.infrastructure.spotify import pkce
-from spotify_scraper.infrastructure.spotify.callback import wait_for_code
-from spotify_scraper.infrastructure.spotify.errors import SpotifyAuthError
-from spotify_scraper.infrastructure.spotify.user_auth import UserToken
+from spotify_scraper.infra.spotify import pkce
+from spotify_scraper.infra.spotify.callback import wait_for_code
+from spotify_scraper.infra.spotify.errors import SpotifyAuthError
+from spotify_scraper.infra.spotify.user_auth import UserToken
 from spotify_scraper.utils.console import get_console
 from spotify_scraper.utils.output import render_output
 

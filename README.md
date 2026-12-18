@@ -169,17 +169,17 @@ uv run cz bump                     # version, CHANGELOG and tag
 ```
 src/spotify_scraper/
   cli/             Typer commands, Rich rendering, async bridge
-  application/     Use cases: scrape_artist, scan_library, queries; task_scope decorator
+  app/            Use cases, task lifecycle, queries, provenance decorator
   domain/          Entities, ports (Protocols), errors — no I/O, no frameworks
-  infrastructure/
+  infra/
     spotify/       Auth (app + PKCE), HTTP client, rate limiting, pagination, gateways
-    db/            SQLAlchemy models, identity resolution, repositories, unit of work
+    db/            SQLAlchemy models, source-aware identity, repositories, unit of work
   core/            Settings and the composition root
   utils/           Console, logging, output formatting
 migrations/        Alembic (async)
 ```
 
-Dependencies point inwards: `domain` ← `application` ← `infrastructure`/`cli`.
+Dependencies point inwards: `domain` ← `app` ← `infra`/`cli`.
 
 ## License
 

@@ -7,10 +7,10 @@ import pytest
 import respx
 
 from spotify_scraper.core.settings import ApiSettings
-from spotify_scraper.infrastructure.spotify.errors import SpotifyAuthError
-from spotify_scraper.infrastructure.spotify.pkce import generate_challenge
-from spotify_scraper.infrastructure.spotify.user_auth import UserToken, UserTokenProvider
-from tests.application.fakes import FakeTokenStore
+from spotify_scraper.infra.spotify.errors import SpotifyAuthError
+from spotify_scraper.infra.spotify.pkce import generate_challenge
+from spotify_scraper.infra.spotify.user_auth import UserToken, UserTokenProvider
+from tests.app.fakes import FakeTokenStore
 from tests.conftest import make_api_settings
 
 TOKEN_URL = "https://accounts.spotify.com/api/token"

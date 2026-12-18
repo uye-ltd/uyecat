@@ -8,8 +8,8 @@ from typer.testing import CliRunner
 
 from spotify_scraper.cli.app import app
 from spotify_scraper.domain.models import Playlist, RateLimit, TaskStatus
-from spotify_scraper.infrastructure.spotify.user_auth import UserToken
-from tests.application.fakes import FakeCatalogRepository, FakeLibraryGateway, FakeTokenStore
+from spotify_scraper.infra.spotify.user_auth import UserToken
+from tests.app.fakes import FakeCatalogRepository, FakeLibraryGateway, FakeTokenStore
 from tests.db.factories import (
     ALBUM_ID,
     ARTIST_ID,
@@ -340,7 +340,7 @@ def test_an_unchanged_playlist_is_reported_as_skipped(
 
     result = runner.invoke(app, ["--output-format", "json", "library", "playlists"])
 
-    assert json.loads(result.output)["counters"]["playlists_skipped"] == 1
+    assert json.loads(result.output)["attempt_counters"]["playlists_skipped"] == 1
     assert library.items_requested == []
 
 

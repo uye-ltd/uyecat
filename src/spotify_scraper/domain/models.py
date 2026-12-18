@@ -1,5 +1,6 @@
 """Domain entities. Plain, immutable, and free of any I/O or framework types."""
 
+import json
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
@@ -132,6 +133,10 @@ class SourceId:
     href: str | None = None
     external_url: str | None = None
 
+    @property
+    def key(self) -> tuple[DataSource, str]:
+        return self.source, self.value
+
 
 @dataclass(frozen=True, slots=True)
 class ArtistCredit:
@@ -155,6 +160,8 @@ class Artist:
     followers_total: int | None = None
     genres: tuple[str, ...] = ()
     images: tuple[Image, ...] = ()
+
+    fetched_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -183,6 +190,8 @@ class Album:
     # What the provider says the inline page is a part of, so a caller knows to page on.
     tracks_total: int | None = None
 
+    fetched_at: datetime | None = None
+
 
 @dataclass(frozen=True, slots=True)
 class Track:
@@ -192,6 +201,7 @@ class Track:
     album_source_id: SourceId
     name: str
     id: int | None = None
+    present_fields: frozenset[str] | None = None
     album_id: int | None = None
     disc_number: int = 1
     track_number: int = 1
@@ -210,6 +220,8 @@ class Track:
     # The album as the provider described it inline. Absent on the simplified tracks that
     # /albums/{id}/tracks returns, where only the identifier is known.
     album: "Album | None" = None
+
+    fetched_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +251,8 @@ class Playlist:
     snapshot_id: str | None = None
     total_tracks: int = 0
     images: tuple[Image, ...] = ()
+
+    fetched_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -274,6 +288,7 @@ class RawPayload:
     endpoint: str
     payload: dict[str, Any]
     fetched_at: datetime
+    row_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -305,6 +320,7 @@ class ReleaseSummary:
     release_date: date | None
     total_tracks: int
     tracks_stored: int
+    source: DataSource = DataSource.spotify
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,6 +383,7 @@ class ScrapeTask:
     parent_id: UUID | None = None
     finished_at: datetime | None = None
     counters: dict[str, int] = field(default_factory=dict)
+    attempt_counters: dict[str, int] = field(default_factory=dict)
     error: str | None = None
 
 
@@ -410,3 +427,46 @@ class TaskSummary:
     task: ScrapeTask
     entity_counts: dict[str, int]
     children: list[ScrapeTask] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True)
+class CatalogProfile:
+    market: str | None = None
+    include_groups: tuple[AlbumGroup, ...] = (AlbumGroup.album, AlbumGroup.single)
+    fetch_tracks: bool = True
+    fetch_full_tracks: bool = False
+
+    @property
+    def key(self) -> str:
+        return json.dumps(
+            [
+                self.market,
+                sorted(set(self.include_groups)),
+                self.fetch_tracks,
+                self.fetch_full_tracks if self.fetch_tracks else False,
+            ],
+            separators=(",", ":"),
+        )
+
+
+DEFAULT_CATALOG_PROFILE = CatalogProfile()
+
+
+@dataclass(frozen=True, slots=True)
+class ArtistReference:
+    """Either a resolved Spotify ID or a free-text name to search for."""
+
+    artist_id: str | None = None
+    query: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RawCursor:
+    fetched_at: datetime
+    row_id: int
+
+
+@dataclass(frozen=True, slots=True)
+class ArtistCandidate:
+    internal_id: int
+    source_id: SourceId

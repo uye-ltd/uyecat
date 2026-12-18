@@ -2,26 +2,24 @@ from typing import Annotated
 
 import structlog
 import typer
-from rich.table import Table
 from typer import Argument, Context, Option, Typer
 
-from spotify_scraper.application.albums import DEFAULT_ALBUM_BATCH as ALBUM_BATCH
-from spotify_scraper.application.dto import ScrapeReport, ScrapeRequest
-from spotify_scraper.application.scrape_artist import ScrapeArtistUseCase
-from spotify_scraper.application.scrape_label import (
+from spotify_scraper.app.dto import ScrapeReport, ScrapeRequest
+from spotify_scraper.app.scrape_artist import ScrapeArtistUseCase
+from spotify_scraper.app.scrape_label import (
     LabelReport,
     LabelRequest,
     ScrapeLabelUseCase,
 )
-from spotify_scraper.application.stop import RunLimits
+from spotify_scraper.app.stop import RunLimits
+from spotify_scraper.cli.presentation.scrape import render_label, render_report
 from spotify_scraper.cli.progress import progress_for
 from spotify_scraper.cli.runner import resolve_format, run_with_context
 from spotify_scraper.core.container import AppContext
-from spotify_scraper.core.settings import parse_album_groups
+from spotify_scraper.core.settings import get_settings, parse_album_groups, settings_for_market
 from spotify_scraper.domain.models import TaskStatus
-from spotify_scraper.infrastructure.spotify.errors import SpotifyUndocumentedError
-from spotify_scraper.infrastructure.spotify.labels import UNDOCUMENTED_LABEL_FILTER
-from spotify_scraper.infrastructure.spotify.pagination import SAFE_PAGE_LIMIT as SEARCH_PAGE
+from spotify_scraper.infra.spotify.errors import SpotifyUndocumentedError
+from spotify_scraper.infra.spotify.labels import UNDOCUMENTED_LABEL_FILTER
 from spotify_scraper.utils.console import get_console
 from spotify_scraper.utils.output import render_output
 
@@ -53,6 +51,7 @@ def scrape_artist(
         bool,
         Option("--no-full-tracks", help="Skip the per-track fetch that supplies ISRC."),
     ] = False,
+    max_requests: Annotated[int | None, Option("--max-requests", min=1)] = None,
     dry_run: Annotated[
         bool,
         Option("--dry-run", help="Resolve the artist and count releases without writing."),
@@ -78,12 +77,20 @@ def scrape_artist(
             use_case = ScrapeArtistUseCase(
                 context.gateway,
                 context.uow_factory,
+                stop=context.stop,
                 progress=progress,
+                parse_reference=context.parse_reference,
             )
             return await use_case.execute(request)
 
-    report = run_with_context(handler)
-    render_output(report.as_dict(), fmt, text_render=lambda: _render_report(report))
+    report = run_with_context(
+        handler,
+        limits=RunLimits(max_requests=max_requests),
+        settings=settings_for_market(
+            market if market is not None else get_settings().scrape.market
+        ),
+    )
+    render_output(report.as_dict(), fmt, text_render=lambda: render_report(report))
     if report.status is TaskStatus.failed:
         raise typer.Exit(1)
 
@@ -160,9 +167,13 @@ def scrape_label(
             return await use_case.execute(request)
 
     report = run_with_context(
-        handler, limits=RunLimits(max_units=max_albums, max_requests=max_requests)
+        handler,
+        settings=settings_for_market(
+            market if market is not None else get_settings().scrape.market
+        ),
+        limits=RunLimits(max_units=max_albums, max_requests=max_requests),
     )
-    render_output(report.as_dict(), fmt, text_render=lambda: _render_label(report))
+    render_output(report.as_dict(), fmt, text_render=lambda: render_label(report))
     if report.status is TaskStatus.failed:
         raise typer.Exit(1)
 
@@ -181,46 +192,3 @@ def _parse_years(raw: str | None) -> tuple[int, int] | None:
     if years[0] > years[1]:
         raise typer.BadParameter(f"{raw!r} ends before it starts")
     return years
-
-
-def _render_label(report: LabelReport) -> None:
-    title = f"{report.label} — " + ("dry run" if report.dry_run else report.status.value)
-    table = Table(title=title, show_header=False)
-    table.add_row("task id", str(report.task_id))
-    table.add_row("candidates", str(report.candidates))
-    if report.dry_run:
-        table.add_row("estimated requests", f"~{_estimate(report.candidates)}")
-    for key, value in sorted(report.counters.items()):
-        table.add_row(key, str(value))
-    if report.truncated:
-        table.add_row(
-            "truncated",
-            "[warning]more hits than search can page through; narrow with --year[/warning]",
-        )
-    if report.stop_reason:
-        table.add_row(
-            "stopped",
-            f"[warning]{report.stop_reason.value} — {report.stop_reason.hint}[/warning]",
-        )
-    if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
-    console.print(table)
-
-
-def _estimate(candidates: int) -> int:
-    """Roughly: a search page per 10 hits, an album batch per 20, a track page each."""
-    return candidates // SEARCH_PAGE + candidates // ALBUM_BATCH + candidates
-
-
-def _render_report(report: ScrapeReport) -> None:
-    title = f"{report.artist.name} ({report.artist.source_id.value})"
-    table = Table(title=title, show_header=False)
-    table.add_row(
-        "status", report.status.value + (" [dim](dry run)[/dim]" if report.dry_run else "")
-    )
-    table.add_row("task id", str(report.task_id))
-    for key, value in sorted(report.counters.items()):
-        table.add_row(key, str(value))
-    if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
-    console.print(table)

@@ -12,8 +12,8 @@ from spotify_scraper.domain.models import (
     ReleaseDatePrecision,
     SourceId,
 )
-from spotify_scraper.infrastructure.spotify import mappers
-from spotify_scraper.infrastructure.spotify.schemas import (
+from spotify_scraper.infra.spotify import mappers
+from spotify_scraper.infra.spotify.schemas import (
     AlbumBaseSchema,
     AlbumSchema,
     ArtistSchema,

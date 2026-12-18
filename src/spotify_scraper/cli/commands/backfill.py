@@ -4,7 +4,7 @@ import structlog
 from rich.table import Table
 from typer import Context, Option, Typer
 
-from spotify_scraper.application.backfill import BackfillReport, BackfillUseCase
+from spotify_scraper.app.backfill import BackfillReport, BackfillUseCase
 from spotify_scraper.cli.runner import resolve_format, run_with_context
 from spotify_scraper.core.container import AppContext
 from spotify_scraper.utils.console import get_console
@@ -37,7 +37,7 @@ def backfill(
     fmt = resolve_format(ctx)
 
     async def handler(context: AppContext) -> BackfillReport:
-        return await BackfillUseCase(context.uow_factory).execute(
+        return await BackfillUseCase(context.uow_factory, decoder=context.decoder).execute(
             endpoint=endpoint, dry_run=dry_run
         )
 

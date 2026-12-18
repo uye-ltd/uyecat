@@ -1,12 +1,11 @@
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import Annotated
 
 import structlog
 import typer
-from rich.table import Table
 from typer import Argument, Context, Option, Typer
 
-from spotify_scraper.application.deepen import (
+from spotify_scraper.app.deepen import (
     DEFAULT_STALE_AFTER,
     DeepenReport,
     DeepenRequest,
@@ -14,27 +13,26 @@ from spotify_scraper.application.deepen import (
     DeepenUseCase,
     kinds_for,
 )
-from spotify_scraper.application.queries import (
-    CostEstimate,
+from spotify_scraper.app.queries import (
     LibraryStatusUseCase,
     LibraryView,
 )
-from spotify_scraper.application.quota import QuotaView
-from spotify_scraper.application.scan_library import (
+from spotify_scraper.app.scan_library import (
     OWNED_ONLY_SCOPE,
     LibrarySource,
     ScanLibraryUseCase,
     ScanReport,
     ScanRequest,
 )
-from spotify_scraper.application.scrape_artist import ScrapeArtistUseCase
-from spotify_scraper.application.stop import RunLimits, StopReason
+from spotify_scraper.app.scrape_artist import ScrapeArtistUseCase
+from spotify_scraper.app.stop import RunLimits
+from spotify_scraper.cli.presentation.library import render, render_deepen, render_status
 from spotify_scraper.cli.progress import progress_for
 from spotify_scraper.cli.runner import resolve_format, run_with_context
 from spotify_scraper.core.container import AppContext, AuthMode
 from spotify_scraper.core.settings import parse_album_groups
-from spotify_scraper.domain.models import DeepScope, LibraryStatus, RateLimit, TaskStatus
-from spotify_scraper.infrastructure.spotify.refs import parse_playlist_ref
+from spotify_scraper.domain.models import DeepScope, LibraryStatus, TaskStatus
+from spotify_scraper.infra.spotify.refs import parse_playlist_ref
 from spotify_scraper.utils.console import get_console
 from spotify_scraper.utils.output import render_output
 
@@ -170,7 +168,9 @@ def deepen(
         )
         with progress_for(fmt, console, "Artists") as progress:
             use_case = DeepenUseCase(
-                ScrapeArtistUseCase(context.gateway, context.uow_factory),
+                ScrapeArtistUseCase(
+                    context.gateway, context.uow_factory, parse_reference=context.parse_reference
+                ),
                 context.uow_factory,
                 stop=context.stop,
                 progress=progress,
@@ -183,7 +183,7 @@ def deepen(
         scopes=[],
         limits=RunLimits(max_units=max_artists, max_requests=max_requests),
     )
-    render_output(report.as_dict(), fmt, text_render=lambda: _render_deepen(report))
+    render_output(report.as_dict(), fmt, text_render=lambda: render_deepen(report))
     if report.status is TaskStatus.failed:
         raise typer.Exit(1)
 
@@ -203,7 +203,7 @@ def status(
         return await LibraryStatusUseCase(context.uow_factory).execute(timedelta(days=stale_after))
 
     view = run_with_context(handler)
-    render_output(_status_dict(view), fmt, text_render=lambda: _render_status(view, stale_after))
+    render_output(_status_dict(view), fmt, text_render=lambda: render_status(view, stale_after))
 
 
 def _run(
@@ -244,104 +244,9 @@ def _run(
         scopes=scopes,
         limits=RunLimits(max_units=max_units, max_requests=max_requests),
     )
-    render_output(report.as_dict(), fmt, text_render=lambda: _render(report))
+    render_output(report.as_dict(), fmt, text_render=lambda: render(report))
     if report.status is TaskStatus.failed:
         raise typer.Exit(1)
-
-
-def _render(report: ScanReport) -> None:
-    table = Table(title=f"{report.source.value} — {report.status.value}", show_header=False)
-    table.add_row("task id", str(report.task_id))
-    for key, value in sorted(report.counters.items()):
-        table.add_row(key, str(value))
-    _add_stop_row(table, report.stop_reason)
-    if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
-    console.print(table)
-
-
-def _render_deepen(report: DeepenReport) -> None:
-    title = "deepen — dry run" if report.dry_run else f"deepen — {report.status.value}"
-    table = Table(title=title, show_header=False)
-    table.add_row("task id", str(report.task_id))
-    table.add_row("artists owed", str(report.candidates))
-    table.add_row("estimated requests", _estimate_row(report.estimate))
-    for key, value in sorted(report.counters.items()):
-        table.add_row(key, str(value))
-    _add_stop_row(table, report.stop_reason)
-    if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
-    console.print(table)
-
-
-def _add_stop_row(table: Table, reason: StopReason | None) -> None:
-    if reason is not None:
-        table.add_row("stopped", f"[warning]{reason.value} — {reason.hint}[/warning]")
-
-
-def _render_status(view: LibraryView, stale_after: int) -> None:
-    _render_counts(view.status, stale_after)
-    _render_cost(view.cost)
-    _render_quota(view.quota)
-
-
-def _render_cost(cost: CostEstimate) -> None:
-    table = Table(title="deepen cost", show_header=False)
-    table.add_row("artists", str(cost.artists))
-    table.add_row("albums each", _round(cost.albums_per_artist))
-    table.add_row("albums total", _round(cost.albums))
-    table.add_row("requests", _estimate_row(cost))
-    console.print(table)
-
-
-def _round(value: float | None) -> str:
-    """Render a measured figure, or a dash — never a number we made up."""
-    return "—" if value is None else f"{value:,.0f}".replace(",", " ")
-
-
-def _estimate_row(cost: CostEstimate) -> str:
-    requests = cost.requests
-    if requests is None:
-        return "[dim]— (nothing walked yet to measure)[/dim]"
-    return f"~{_round(requests)}"
-
-
-def _render_quota(quota: QuotaView) -> None:
-    """Show what the allowance forbids right now, and until when."""
-    table = Table(title="quota", show_header=False)
-    if not quota.limits:
-        table.add_row("", "[info]nothing refused yet[/info]")
-    for limit in quota.limits:
-        table.add_row(limit.endpoint_group, _quota_state(limit, quota.now))
-    console.print(table)
-
-
-def _quota_state(limit: RateLimit, now: datetime) -> str:
-    if limit.resets_at <= now:
-        return "clear"
-    left = limit.resets_at - now
-    minutes = int(left.total_seconds() // SECONDS_PER_MINUTE)
-    hours, rest = divmod(minutes, MINUTES_PER_HOUR)
-    ago = f"{hours}h {rest}m" if hours else f"{minutes}m"
-    return f"[warning]blocked until {limit.resets_at:%H:%M UTC} (in {ago})[/warning]"
-
-
-def _render_counts(view: LibraryStatus, stale_after: int) -> None:
-    table = Table(title="library", show_header=False)
-    table.add_row(
-        "playlists",
-        f"{view.playlists} total · {view.playlists_fresh} fresh · {view.playlists_stale} stale",
-    )
-    table.add_row("playlist tracks", str(view.playlist_tracks))
-    table.add_row(
-        "artists",
-        f"{view.artists} total · {view.artists_fetched} fetched · "
-        f"{view.artists_never_fetched} never fetched",
-    )
-    table.add_row("albums", str(view.albums))
-    table.add_row("tracks", str(view.tracks))
-    table.add_row(f"deepen owed (stale-after {stale_after}d)", f"{view.deepen_remaining} artists")
-    console.print(table)
 
 
 def _status_dict(view: LibraryView) -> dict[str, object]:

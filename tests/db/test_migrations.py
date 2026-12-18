@@ -9,7 +9,7 @@ from alembic.config import Config
 from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from spotify_scraper.infrastructure.db.models import Base
+from spotify_scraper.infra.db.models import Base
 from spotify_scraper.utils.misc import find_project_root
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]

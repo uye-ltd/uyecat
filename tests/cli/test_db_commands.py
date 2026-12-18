@@ -8,8 +8,8 @@ from typer.testing import CliRunner
 
 from spotify_scraper.cli.app import app
 from spotify_scraper.cli.commands import db as db_command
-from spotify_scraper.infrastructure.spotify.user_auth import UserToken
-from tests.application.fakes import FakeTokenStore
+from spotify_scraper.infra.spotify.user_auth import UserToken
+from tests.app.fakes import FakeTokenStore
 
 # `db reset` reads and restores logins through the app context, so it must be the fake one.
 pytestmark = pytest.mark.usefixtures("context")

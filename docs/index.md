@@ -63,9 +63,9 @@ Global options: `--output-format text|json`, `--verbose`, `--version`, `--author
 ```
 src/spotify_scraper/
   cli/             Typer commands, Rich rendering, async bridge
-  application/     Use cases: scrape_artist, queries
+  app/     Use cases: scrape_artist, queries
   domain/          Entities, ports (Protocols), errors — no I/O, no frameworks
-  infrastructure/
+  infra/
     spotify/       Auth, HTTP client, rate limiting, pagination, schemas, gateway
     db/            SQLAlchemy models, repositories, unit of work
   core/            Settings and the composition root
@@ -73,4 +73,4 @@ src/spotify_scraper/
 migrations/        Alembic (async)
 ```
 
-Dependencies point inwards: `domain` ← `application` ← `infrastructure`/`cli`.
+Dependencies point inwards: `domain` ← `app` ← `infra`/`cli`.
