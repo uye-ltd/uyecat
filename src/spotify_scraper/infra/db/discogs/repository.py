@@ -3,18 +3,22 @@
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import InstrumentedAttribute
 
 from spotify_scraper.domain.discogs import (
     DiscogsArtist,
+    DiscogsEntityType,
     DiscogsLabel,
     DiscogsMaster,
     DiscogsRawPayload,
     DiscogsRelease,
     DiscogsTarget,
+    ListedMaster,
     ListedRelease,
+    ListingPage,
+    PendingMaster,
     ReleaseArtist,
     ReleaseFormat,
     ReleaseIdentifier,
@@ -27,6 +31,7 @@ from spotify_scraper.infra.db.discogs import mappers
 from spotify_scraper.infra.db.discogs.models import (
     DiscogsArtistRow,
     DiscogsLabelRow,
+    DiscogsMasterListingRow,
     DiscogsMasterRow,
     DiscogsRawPayloadRow,
     DiscogsReleaseArtistRow,
@@ -159,32 +164,32 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
         *,
         page: int,
         total_pages: int | None,
+        masters: Sequence[ListedMaster] = (),
     ) -> None:
         now = self._clock()
-        masters = {r.master_id for r in releases if mappers.ref(r.master_id)}
-        await self._insert_stubs(DiscogsMasterRow, [_stub(m) for m in masters])
+        await self._link_releases(target_type, target_id, releases)
         await self._insert_stubs(
-            DiscogsReleaseRow,
+            DiscogsMasterRow,
             [
-                _stub(r.id, title=r.title, year=r.year, master_id=mappers.ref(r.master_id))
-                for r in releases
+                _stub(m.id, title=m.title, year=m.year, main_release_id=m.main_release_id)
+                for m in masters
             ],
         )
-        links = _dedupe(
+        master_links = _dedupe(
             [
                 {
                     "target_type": target_type.value,
                     "target_id": target_id,
-                    "release_id": r.id,
-                    "role": r.role,
+                    "master_id": m.id,
+                    "role": m.role,
                 }
-                for r in releases
+                for m in masters
             ],
-            "release_id",
+            "master_id",
         )
-        for chunk in chunked(links):
+        for chunk in chunked(master_links):
             await self._session.execute(
-                pg_insert(DiscogsReleaseListingRow).values(chunk).on_conflict_do_nothing()
+                pg_insert(DiscogsMasterListingRow).values(chunk).on_conflict_do_nothing()
             )
         done = total_pages is not None and page >= total_pages
         statement = pg_insert(DiscogsSyncStateRow).values(
@@ -208,16 +213,121 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
             )
         )
 
+    async def _link_releases(
+        self, target_type: DiscogsTarget, target_id: int, releases: Sequence[ListedRelease]
+    ) -> None:
+        await self._insert_stubs(
+            DiscogsMasterRow,
+            [_stub(m) for m in {r.master_id for r in releases if mappers.ref(r.master_id)}],
+        )
+        await self._insert_stubs(
+            DiscogsReleaseRow,
+            [
+                _stub(r.id, title=r.title, year=r.year, master_id=mappers.ref(r.master_id))
+                for r in releases
+            ],
+        )
+        links = _dedupe(
+            [
+                {
+                    "target_type": target_type.value,
+                    "target_id": target_id,
+                    "release_id": r.id,
+                    "role": r.role,
+                }
+                for r in releases
+            ],
+            "release_id",
+        )
+        for chunk in chunked(links):
+            await self._session.execute(
+                pg_insert(DiscogsReleaseListingRow).values(chunk).on_conflict_do_nothing()
+            )
+
+    async def pending_masters(
+        self, target_type: DiscogsTarget, target_id: int, *, limit: int | None = None
+    ) -> list[PendingMaster]:
+        statement = (
+            select(
+                DiscogsMasterRow.id,
+                DiscogsMasterRow.versions_next_page,
+                DiscogsMasterListingRow.role,
+            )
+            .join(DiscogsMasterListingRow, DiscogsMasterListingRow.master_id == DiscogsMasterRow.id)
+            .where(
+                DiscogsMasterListingRow.target_type == target_type.value,
+                DiscogsMasterListingRow.target_id == target_id,
+                DiscogsMasterRow.gone_at.is_(None),
+                DiscogsMasterRow.versions_completed_at.is_(None),
+            )
+            .order_by(DiscogsMasterRow.id)
+        )
+        if limit is not None:
+            statement = statement.limit(limit)
+        rows = (await self._session.execute(statement)).all()
+        return [PendingMaster(id=r[0], next_page=r[1], role=r[2]) for r in rows]
+
+    async def record_master_versions_page(
+        self,
+        target_type: DiscogsTarget,
+        target_id: int,
+        master_id: int,
+        page: ListingPage,
+        *,
+        role: str = "",
+    ) -> None:
+        now = self._clock()
+        editions = [
+            ListedRelease(id=r.id, title=r.title, year=r.year, master_id=master_id, role=role)
+            for r in page.releases
+        ]
+        await self._link_releases(target_type, target_id, editions)
+        done = page.page >= page.total_pages or not page.releases
+        await self._session.execute(
+            update(DiscogsMasterRow)
+            .where(DiscogsMasterRow.id == master_id)
+            .values(
+                versions_next_page=page.page + 1,
+                versions_completed_at=now if done else None,
+            )
+        )
+
+    async def mark_gone(self, entity_type: DiscogsEntityType, entity_id: int) -> None:
+        now = self._clock()
+        if entity_type is DiscogsEntityType.release:
+            await self._session.execute(
+                update(DiscogsReleaseRow)
+                .where(DiscogsReleaseRow.id == entity_id)
+                .values(gone_at=now)
+            )
+        elif entity_type is DiscogsEntityType.master:
+            await self._session.execute(
+                update(DiscogsMasterRow).where(DiscogsMasterRow.id == entity_id).values(gone_at=now)
+            )
+        else:
+            raise ValueError(f"only releases and masters are tracked as gone, not {entity_type}")
+
     async def unfetched_release_ids(
         self, target_type: DiscogsTarget, target_id: int, *, limit: int | None = None
     ) -> list[int]:
         statement = (
             select(DiscogsReleaseListingRow.release_id)
             .join(DiscogsReleaseRow, DiscogsReleaseRow.id == DiscogsReleaseListingRow.release_id)
+            .outerjoin(
+                DiscogsSyncStateRow,
+                and_(
+                    DiscogsSyncStateRow.target_type == DiscogsReleaseListingRow.target_type,
+                    DiscogsSyncStateRow.target_id == DiscogsReleaseListingRow.target_id,
+                ),
+            )
             .where(
                 DiscogsReleaseListingRow.target_type == target_type.value,
                 DiscogsReleaseListingRow.target_id == target_id,
-                DiscogsReleaseRow.is_stub.is_(True),
+                DiscogsReleaseRow.gone_at.is_(None),
+                or_(
+                    DiscogsReleaseRow.is_stub.is_(True),
+                    DiscogsReleaseRow.fetched_at < DiscogsSyncStateRow.refetch_before,
+                ),
             )
             .order_by(DiscogsReleaseListingRow.release_id)
         )
@@ -247,6 +357,7 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
             next_page=1,
             started_at=now,
             updated_at=now,
+            refetch_before=now,
         )
         await self._session.execute(
             statement.on_conflict_do_update(
@@ -257,8 +368,27 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
                     "started_at": now,
                     "updated_at": now,
                     "completed_at": None,
+                    "refetch_before": now,
                 },
             )
+        )
+        listed_masters = select(DiscogsMasterListingRow.master_id).where(
+            DiscogsMasterListingRow.target_type == target_type.value,
+            DiscogsMasterListingRow.target_id == target_id,
+        )
+        listed_releases = select(DiscogsReleaseListingRow.release_id).where(
+            DiscogsReleaseListingRow.target_type == target_type.value,
+            DiscogsReleaseListingRow.target_id == target_id,
+        )
+        await self._session.execute(
+            update(DiscogsMasterRow)
+            .where(DiscogsMasterRow.id.in_(listed_masters))
+            .values(versions_next_page=1, versions_completed_at=None, gone_at=None)
+        )
+        await self._session.execute(
+            update(DiscogsReleaseRow)
+            .where(DiscogsReleaseRow.id.in_(listed_releases))
+            .values(gone_at=None)
         )
 
     async def upsert_raw_payloads(self, payloads: Sequence[DiscogsRawPayload]) -> None:

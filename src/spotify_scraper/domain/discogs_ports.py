@@ -6,12 +6,18 @@ from typing import Protocol, Self, runtime_checkable
 
 from spotify_scraper.domain.discogs import (
     DiscogsArtist,
+    DiscogsEntityType,
+    DiscogsFetched,
     DiscogsLabel,
     DiscogsMaster,
     DiscogsRawPayload,
     DiscogsRelease,
+    DiscogsSearchHit,
     DiscogsTarget,
+    ListedMaster,
     ListedRelease,
+    ListingPage,
+    PendingMaster,
     SyncState,
 )
 
@@ -46,18 +52,51 @@ class DiscogsRepository(Protocol):
         *,
         page: int,
         total_pages: int | None,
+        masters: Sequence[ListedMaster] = (),
     ) -> None:
-        """Link listed releases to the target (stubbing unknown ones) and advance its state.
+        """Link listed releases and masters to the target and advance its state.
 
-        Done in one statement group so a run that dies cannot mark a page done without its
-        releases. Completes the state when ``page`` reaches ``total_pages``.
+        Unknown ones are stubbed. Done in one statement group so a run that dies cannot mark
+        a page done without its items. Completes the state when ``page`` reaches
+        ``total_pages``; that means the *listing* is complete, while masters' versions and
+        release fetches have their own resumable queues.
         """
+        ...
+
+    async def pending_masters(
+        self, target_type: DiscogsTarget, target_id: int, *, limit: int | None = None
+    ) -> list[PendingMaster]:
+        """Return listed masters whose versions are not all recorded, lowest id first."""
+        ...
+
+    async def record_master_versions_page(
+        self,
+        target_type: DiscogsTarget,
+        target_id: int,
+        master_id: int,
+        page: ListingPage,
+        *,
+        role: str = "",
+    ) -> None:
+        """Link one page of a master's versions to the target as listed releases.
+
+        Advances that master's own progress in the same statement group; the last page
+        completes it.
+        """
+        ...
+
+    async def mark_gone(self, entity_type: DiscogsEntityType, entity_id: int) -> None:
+        """Remember that Discogs answered 404 for a release or master, so it is not asked again."""
         ...
 
     async def unfetched_release_ids(
         self, target_type: DiscogsTarget, target_id: int, *, limit: int | None = None
     ) -> list[int]:
-        """Return the listed releases of the target that are still stubs, lowest id first."""
+        """Return the listed releases still to fetch, lowest id first.
+
+        That is stubs, and after ``reset_sync_state`` also releases fetched before the reset.
+        Releases recorded as gone are never returned.
+        """
         ...
 
     async def get_sync_state(
@@ -65,7 +104,12 @@ class DiscogsRepository(Protocol):
     ) -> SyncState | None: ...
 
     async def reset_sync_state(self, target_type: DiscogsTarget, target_id: int) -> None:
-        """Start the listing over (``--force``): page 1, not completed."""
+        """Start the target over (``--force``).
+
+        Page 1, not completed; its masters' versions restart; its releases become due for a
+        refetch and anything recorded as gone is tried again. All of it stays resumable by a
+        plain re-run.
+        """
         ...
 
     async def upsert_raw_payloads(self, payloads: Sequence[DiscogsRawPayload]) -> None: ...
@@ -101,3 +145,41 @@ class DiscogsUnitOfWork(Protocol):
 
 class DiscogsUnitOfWorkFactory(Protocol):
     def __call__(self) -> DiscogsUnitOfWork: ...
+
+
+class DiscogsGateway(Protocol):
+    """Reads Discogs and maps it onto domain entities.
+
+    ``None`` means Discogs answered 404 for that one resource (deleted, merged, or a page past
+    the end); an unknown artist or label raises instead, because the whole run is pointless.
+    """
+
+    async def get_artist(self, artist_id: int) -> DiscogsFetched[DiscogsArtist]: ...
+
+    async def get_label(self, label_id: int) -> DiscogsFetched[DiscogsLabel]: ...
+
+    async def get_master(self, master_id: int) -> DiscogsFetched[DiscogsMaster] | None: ...
+
+    async def get_release(self, release_id: int) -> DiscogsFetched[DiscogsRelease] | None: ...
+
+    async def artist_releases_page(
+        self, artist_id: int, page: int, *, per_page: int = 100
+    ) -> ListingPage | None:
+        """One page of an artist's listing: releases and masters, each with its role."""
+        ...
+
+    async def label_releases_page(
+        self, label_id: int, page: int, *, per_page: int = 100
+    ) -> ListingPage | None: ...
+
+    async def master_versions_page(
+        self, master_id: int, page: int, *, per_page: int = 100
+    ) -> ListingPage | None:
+        """One page of a master's editions, as releases (release id space)."""
+        ...
+
+    async def search(
+        self, kind: DiscogsTarget, query: str, *, limit: int = 10
+    ) -> list[DiscogsSearchHit]:
+        """Search artists or labels. Needs a token; fails before any request without one."""
+        ...

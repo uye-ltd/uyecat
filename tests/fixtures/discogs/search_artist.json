@@ -1,0 +1,24 @@
+{
+  "pagination": {
+    "page": 1,
+    "pages": 8,
+    "per_page": 25,
+    "items": 192
+  },
+  "results": [
+    {
+      "id": 45,
+      "type": "artist",
+      "master_id": null,
+      "uri": "/artist/45-Aphex-Twin",
+      "title": "Aphex Twin"
+    },
+    {
+      "id": 2768892,
+      "type": "artist",
+      "master_id": null,
+      "uri": "/artist/2768892-Not-Aphex-Twin",
+      "title": "Not Aphex Twin"
+    }
+  ]
+}

@@ -3,13 +3,20 @@
 import asyncio
 import signal
 from collections.abc import Awaitable, Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractAsyncContextManager, contextmanager
+from typing import Protocol
 
 import structlog
 import typer
 
 from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
-from spotify_scraper.core.container import AppContext, AuthMode, app_context
+from spotify_scraper.core.container import (
+    AppContext,
+    AuthMode,
+    DiscogsContext,
+    app_context,
+    discogs_context,
+)
 from spotify_scraper.core.settings import Settings, get_settings
 from spotify_scraper.domain.errors import ScraperError
 from spotify_scraper.utils.console import get_console
@@ -25,6 +32,29 @@ def resolve_format(ctx: typer.Context) -> OutputFormat:
     return OutputFormat.text
 
 
+class _Stoppable(Protocol):
+    @property
+    def stop(self) -> StopController: ...
+
+
+def _run[C: _Stoppable, T](
+    open_context: Callable[[], AbstractAsyncContextManager[C]],
+    handler: Callable[[C], Awaitable[T]],
+) -> T:
+    """Run *handler* inside a context, stopping cleanly on signals and mapping errors."""
+
+    async def main() -> T:
+        async with open_context() as context:
+            with stop_on_signals(context.stop):
+                return await handler(context)
+
+    try:
+        return asyncio.run(main())
+    except ScraperError as exc:
+        get_console().print(f"[danger]{exc}[/danger]")
+        raise typer.Exit(1) from exc
+
+
 def run_with_context[T](
     handler: Callable[[AppContext], Awaitable[T]],
     *,
@@ -34,19 +64,20 @@ def run_with_context[T](
     limits: RunLimits = NO_LIMITS,
 ) -> T:
     """Run *handler* inside a wired application context, mapping errors to exit codes."""
+    return _run(
+        lambda: app_context(settings or get_settings(), auth=auth, scopes=scopes, limits=limits),
+        handler,
+    )
 
-    async def main() -> T:
-        async with app_context(
-            settings or get_settings(), auth=auth, scopes=scopes, limits=limits
-        ) as context:
-            with stop_on_signals(context.stop):
-                return await handler(context)
 
-    try:
-        return asyncio.run(main())
-    except ScraperError as exc:
-        get_console().print(f"[danger]{exc}[/danger]")
-        raise typer.Exit(1) from exc
+def run_with_discogs[T](
+    handler: Callable[[DiscogsContext], Awaitable[T]],
+    *,
+    settings: Settings | None = None,
+    limits: RunLimits = NO_LIMITS,
+) -> T:
+    """Like ``run_with_context`` for Discogs commands, which need no Spotify credentials."""
+    return _run(lambda: discogs_context(settings or get_settings(), limits=limits), handler)
 
 
 @contextmanager

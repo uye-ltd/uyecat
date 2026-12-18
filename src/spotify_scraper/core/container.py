@@ -8,6 +8,7 @@ from uuid import UUID
 
 from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController
 from spotify_scraper.core.settings import Settings
+from spotify_scraper.domain.discogs_ports import DiscogsGateway, DiscogsUnitOfWorkFactory
 from spotify_scraper.domain.models import ArtistReference
 from spotify_scraper.domain.ports import (
     CatalogGateway,
@@ -16,9 +17,13 @@ from spotify_scraper.domain.ports import (
     UnitOfWork,
     UnitOfWorkFactory,
 )
+from spotify_scraper.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 from spotify_scraper.infra.db.engine import create_engine, create_session_factory
 from spotify_scraper.infra.db.token_store import SqlAlchemyTokenStore
 from spotify_scraper.infra.db.uow import SqlAlchemyUnitOfWork
+from spotify_scraper.infra.discogs.client import DiscogsHttpClient
+from spotify_scraper.infra.discogs.client import build_http_client as build_discogs_http_client
+from spotify_scraper.infra.discogs.gateway import DiscogsApiGateway
 from spotify_scraper.infra.spotify.auth import ClientCredentialsTokenProvider
 from spotify_scraper.infra.spotify.client import (
     SpotifyHttpClient,
@@ -35,7 +40,7 @@ from spotify_scraper.infra.spotify.user_auth import (
     UserTokenProvider,
 )
 
-__all__ = ["AppContext", "AuthMode", "app_context"]
+__all__ = ["AppContext", "AuthMode", "DiscogsContext", "app_context", "discogs_context"]
 
 
 class AuthMode(StrEnum):
@@ -107,6 +112,43 @@ async def app_context(
             token_store=token_store,
             user_tokens=user_tokens,
             stop=stop,
+        )
+    finally:
+        await http.aclose()
+        await engine.dispose()
+
+
+@dataclass(frozen=True, slots=True)
+class DiscogsContext:
+    """Everything a Discogs command needs; no Spotify credentials among it."""
+
+    settings: Settings
+    gateway: DiscogsGateway
+    uow_factory: DiscogsUnitOfWorkFactory
+    stop: StopController
+
+
+@asynccontextmanager
+async def discogs_context(
+    settings: Settings,
+    *,
+    limits: RunLimits = NO_LIMITS,
+) -> AsyncIterator[DiscogsContext]:
+    """Build the Discogs client and database session factory, closing both on exit."""
+    http = build_discogs_http_client(settings.discogs)
+    engine = create_engine(settings.db)
+    try:
+        client = DiscogsHttpClient(http, settings.discogs)
+        session_factory = create_session_factory(engine)
+
+        def uow_factory() -> SqlAlchemyDiscogsUnitOfWork:
+            return SqlAlchemyDiscogsUnitOfWork(session_factory)
+
+        yield DiscogsContext(
+            settings=settings,
+            gateway=DiscogsApiGateway(client),
+            uow_factory=uow_factory,
+            stop=StopController(limits, meter=client),
         )
     finally:
         await http.aclose()

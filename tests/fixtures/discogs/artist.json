@@ -1,0 +1,29 @@
+{
+  "name": "Aphex Twin",
+  "id": 45,
+  "uri": "https://www.discogs.com/artist/45-Aphex-Twin",
+  "releases_url": "https://api.discogs.com/artists/45/releases",
+  "realname": "Richard David James",
+  "profile": "UK electronic musician, born 18 August 1971 in Limerick, Ireland. In 1991 he co-founded the [l=Rephlex] label with [a953",
+  "urls": [
+    "http://aphextwin.warp.net",
+    "http://aphextwin.bandcamp.com"
+  ],
+  "namevariations": [
+    "/afx\\",
+    "3 AFX"
+  ],
+  "aliases": [
+    {
+      "id": 46,
+      "name": "GAK",
+      "thumbnail_url": "https://i.discogs.com/Jh1G9jRxgZZO9YDWafOUr6cP7mohpFraoR0Scm-p_Sw/rs:fit/g:sm/q:90/h:600/w:508/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9BLTQ2LTE1/MTg1MjE4NDEtNjE5/Ni5qcGVn.jpeg"
+    },
+    {
+      "id": 48,
+      "name": "Caustic Window",
+      "thumbnail_url": "https://i.discogs.com/NtGvhRzXJRPwS170gRcB56Gg1cLZJLMYjkpszsiiY5c/rs:fit/g:sm/q:90/h:600/w:431/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9BLTQ4LTE3/Mjg1OTg3NjQtMzg0/Ny5qcGVn.jpeg"
+    }
+  ],
+  "data_quality": "Correct"
+}

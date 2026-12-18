@@ -1,0 +1,37 @@
+{
+  "pagination": {
+    "page": 1,
+    "pages": 2,
+    "per_page": 3,
+    "items": 5
+  },
+  "releases": [
+    {
+      "status": "Accepted",
+      "format": "12\", S/Sided, Etch, Promo",
+      "catno": "12fooddj 54",
+      "title": "Viva La Megababes",
+      "id": 91212,
+      "year": 1994,
+      "artist": "Shampoo"
+    },
+    {
+      "status": "Accepted",
+      "format": "CD, Single, CD1",
+      "catno": "CDR 6348, 7243 8 80638 2 1",
+      "title": "Can You Forgive Her?",
+      "id": 109168,
+      "year": 1993,
+      "artist": "Pet Shop Boys"
+    },
+    {
+      "status": "Accepted",
+      "format": "CD, Single, CD2",
+      "catno": "CDRS 6348, 7243 8 80639 2 0",
+      "title": "Can You Forgive Her?",
+      "id": 110682,
+      "year": 1993,
+      "artist": "Pet Shop Boys"
+    }
+  ]
+}

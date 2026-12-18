@@ -1,0 +1,18 @@
+{
+  "id": 1038614,
+  "name": "Warp (3)",
+  "uri": "https://www.discogs.com/label/1038614-Warp-3",
+  "releases_url": "https://api.discogs.com/labels/1038614/releases",
+  "profile": "Australia",
+  "data_quality": "Needs Vote",
+  "parent_label": {
+    "id": 1,
+    "name": "Parent Records"
+  },
+  "sublabels": [
+    {
+      "id": 2,
+      "name": "Sub Records"
+    }
+  ]
+}

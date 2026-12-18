@@ -1,0 +1,53 @@
+{
+  "pagination": {
+    "page": 1,
+    "pages": 2,
+    "per_page": 3,
+    "items": 5,
+    "urls": {
+      "last": "https://api.discogs.com/masters/21491/versions?per_page=25&page=10",
+      "next": "https://api.discogs.com/masters/21491/versions?per_page=25&page=2"
+    }
+  },
+  "versions": [
+    {
+      "id": 7672661,
+      "label": "EMI",
+      "country": "Chile",
+      "title": "OK Computer",
+      "major_formats": [
+        "Cassette"
+      ],
+      "format": "Album",
+      "catno": "855229-4",
+      "released": "1997",
+      "status": "Accepted"
+    },
+    {
+      "id": 13991042,
+      "label": "Parlophone",
+      "country": "United Arab Emirates",
+      "title": "OK Computer",
+      "major_formats": [
+        "Cassette"
+      ],
+      "format": "Album",
+      "catno": "TCNODATA 02",
+      "released": "1997",
+      "status": "Accepted"
+    },
+    {
+      "id": 5203461,
+      "label": "Parlophone",
+      "country": "Canada",
+      "title": "OK Computer",
+      "major_formats": [
+        "CD"
+      ],
+      "format": "Album, Club Edition",
+      "catno": "7243 8 55229 2 5",
+      "released": "1997",
+      "status": "Accepted"
+    }
+  ]
+}

@@ -68,6 +68,9 @@ uv run spotify-scraper scrape artist "Radiohead"
 |---------|---------|
 | `scrape artist <id\|uri\|url\|name>` | Walk an artist's releases and tracks into Postgres |
 | `scrape label <name>` | A label's albums, confirmed against each album's own `label` |
+| `discogs artist <id>` | An artist's releases from Discogs (Main role; masters expand to all editions) into the `discogs` schema |
+| `discogs label <id>` | A label's releases from Discogs |
+| `discogs search artist\|label <query>` | Live Discogs search, IDs only; needs `SPOTIFY_SCRAPER_DISCOGS_TOKEN`, writes nothing |
 | `library followed` | Artists you follow |
 | `library saved-tracks` | Your Liked Songs, with their albums and artists |
 | `library saved-albums` | Your saved albums |
@@ -98,6 +101,11 @@ slow half: tens of thousands of requests for a large library. It picks its artis
 provenance (`--from saved-albums`, `--artists primary|all`) and skips anyone fetched within
 `--stale-after` days, which is what makes repeated runs add up. `library status` sizes the job
 first.
+
+Discogs runs follow the same rules: re-running continues, a finished run costs no requests,
+`--force` restarts and refetches, `--max-requests` / `--max-releases` cut a run to a slice and
+Ctrl-C stops cleanly. `discogs artist` collects only the `Main` role unless `--all-roles` is
+given. Output is counters and ids: Discogs data is stored, not displayed (see `docs/discogs_api.md`).
 
 Global options: `--output-format text|json`, `--verbose`, `--version`, `--authors`.
 

@@ -1,0 +1,35 @@
+# Discogs API notes
+
+Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
+
+## Limits
+
+- **25 requests a minute without a token, 60 with one.** The default rate follows
+  `SPOTIFY_SCRAPER_DISCOGS_TOKEN`; `..._REQUESTS_PER_MINUTE` overrides it. A 429 is retried after
+  its `Retry-After` (a full minute when there is none); a longer wait than
+  `..._MAX_RETRY_AFTER` stops the run as `partial` instead of sleeping.
+- `/database/search` needs a token. `discogs search` fails before any request without one.
+- Pages hold at most 100 items (`per_page`).
+- Discogs has refused User-Agents that name a tool, so httpx's own is kept unless
+  `..._USER_AGENT` is set. The token travels only in the `Authorization` header and is never
+  logged or printed.
+
+## Listings
+
+- `/artists/{id}/releases` items are `master` or `release`; ids are in different spaces. A master
+  is expanded through `/masters/{id}/versions` and only its editions are stored as releases.
+- Items carry a `role` (`Main`, `Appearance`, `TrackAppearance`, `UnofficialRelease`...). Only
+  `Main` is collected unless `--all-roles`. Changing the choice on an already listed artist
+  needs `--force`, because the listing is not walked again otherwise.
+- A 404 on a listed release or master means deleted or merged: it is recorded as gone, counted,
+  and not requested again until `--force`.
+- Names keep their disambiguation suffix (`Artist (2)`).
+
+## Terms of use and what is shown
+
+The API terms do not allow showing data that lags the site by more than **six hours**. This
+project stores Discogs data and never displays it: the collecting commands print counters and
+ids, and nothing reads the `discogs` schema back out to a user. Only `discogs search` prints
+Discogs content, and it is live. Every stored row has `fetched_at`, so if display is ever added
+the age of each value is known and anything older than six hours can be refetched or hidden.
+Caching for the application's own use is a separate allowance in the terms.

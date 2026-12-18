@@ -25,9 +25,9 @@ from spotify_scraper.infra.db.models import (
     TrackArtistRow,
     TrackRow,
 )
+from spotify_scraper.infra.http.ratelimit import AsyncTokenBucket
 from spotify_scraper.infra.spotify.client import SpotifyHttpClient
 from spotify_scraper.infra.spotify.gateway import SpotifyCatalogGateway
-from spotify_scraper.infra.spotify.ratelimit import AsyncTokenBucket
 from spotify_scraper.infra.spotify.refs import parse_artist_ref
 from tests.conftest import load_fixture, make_api_settings
 from tests.spotify.conftest import BASE_URL, StubTokenProvider

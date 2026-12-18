@@ -71,13 +71,14 @@ src/spotify_scraper/
   main.py                        Entry point: setup_logging(), get_console(), app()
   cli/
     app.py                       Root Typer app; global options; registers command groups
-    runner.py                    run_with_context(): asyncio bridge + ScraperError -> exit 1
+    runner.py                    run_with_context()/run_with_discogs(): asyncio bridge + exit 1
     progress.py                  Rich adapter for the ProgressReporter port
-    callbacks/, commands/        Eager option callbacks; scrape, search, show, db, completion
+    callbacks/, commands/        Eager option callbacks; scrape, search, show, db, discogs, completion
   app/
     albums.py                    AlbumFetcher — album ids to stored albums and tracks
     scrape_artist.py             ScrapeArtistUseCase — orchestration only
     scrape_label.py              ScrapeLabelUseCase — search candidates, confirm, store
+    scrape_discogs.py            ScrapeDiscogsUseCase — listing, masters' editions, releases
     scan_library.py              ScanLibraryUseCase — one source per task, snapshot-gated
     deepen.py                    DeepenUseCase — full catalogue per owed artist, in slices
     backfill.py                  BackfillUseCase — bounded replay of raw_payloads
@@ -95,14 +96,16 @@ src/spotify_scraper/
     errors.py                    ScraperError hierarchy
   infra/
     spotify/                     auth (app-only), user_auth + pkce + callback (PKCE),
-                                 ratelimit, client, pagination, schemas, mappers,
+                                 client, pagination, schemas, mappers,
                                  gateway (catalog), library_gateway (/me/*), refs
+    http/                        ratelimit: AsyncTokenBucket, shared by every source
+    discogs/                     client (token, 429/5xx), schemas, mappers, gateway, errors
     db/                          engine, models, identity, mappers, per-capability repositories,
                                  repository_set, uow, token_store
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
   core/
-    settings.py                  ApiSettings | DbSettings | ScrapeSettings composed into Settings
-    container.py                 Composition root: app_context()
+    settings.py                  ApiSettings | DbSettings | ScrapeSettings | DiscogsSettings
+    container.py                 Composition root: app_context(), discogs_context()
   utils/                         console, log, output, stdin, meta, format, emoji, progress, misc
 migrations/                      Alembic (async env.py)
 docker/Dockerfile, compose.yaml
@@ -263,6 +266,19 @@ children are keyed by position, not entity id; reference ids of 0 are stored as 
 kept. `sync_state` + `release_listings` make a walk resumable: `unfetched_release_ids` is a join
 of listed releases that are still stubs. `SqlWriteBase` is the Spotify-free base of the
 repositories; `SqlRepositoryBase` adds identity on top. See `docs/data_model.md`.
+
+### Discogs collection
+
+`discogs artist|label <id>` (`app/scrape_discogs.py`) has three resumable queues, each committed
+in small pieces: the listing (`sync_state.next_page`), masters whose editions are not all listed
+(`masters.versions_next_page`), and listed releases still stubs. A finished run has empty queues,
+so re-running costs no requests; `--force` stamps `sync_state.refetch_before`, which makes every
+listed release due again and is itself resumable. An artist listing item of type `master` is a
+master, not an edition: its editions come from `/masters/{id}/versions` and only those are stored
+as releases (master and release ids are separate spaces). A 404 on a release or master sets
+`gone_at` and it is not asked again until `--force`. Only role `Main` is collected unless
+`--all-roles`. Nothing is written to Spotify's `tasks`; `discogs.sync_state` is the record.
+Discogs data is stored, never displayed; see `docs/discogs_api.md`.
 
 ### Persistence
 

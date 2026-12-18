@@ -138,12 +138,65 @@ class ListedRelease:
 
 
 @dataclass(frozen=True, slots=True)
+class ListedMaster:
+    """A master as an artist listing shows it. Its id is in the *master* id space.
+
+    A master is not an edition: the editions are listed by ``/masters/{id}/versions`` and a
+    master id must never be stored as a release id.
+    """
+
+    id: int
+    title: str = ""
+    year: int | None = None
+    main_release_id: int | None = None
+    role: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PendingMaster:
+    """A listed master whose versions are not all recorded: where to resume them."""
+
+    id: int
+    next_page: int = 1
+    role: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ListingPage:
+    """One page of an artist, label or master-versions listing, split by kind of item."""
+
+    page: int
+    total_pages: int
+    releases: tuple[ListedRelease, ...] = ()
+    masters: tuple[ListedMaster, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class DiscogsRawPayload:
     entity_type: DiscogsEntityType
     entity_id: int
     endpoint: str
     payload: dict[str, Any]
     fetched_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class DiscogsFetched[T]:
+    """A domain object paired with the verbatim response it was parsed from."""
+
+    value: T
+    raw: DiscogsRawPayload
+
+
+@dataclass(frozen=True, slots=True)
+class DiscogsSearchHit:
+    """One live search result. Never stored: search is not a collection run."""
+
+    id: int
+    kind: DiscogsTarget
+    title: str
+    year: str = ""
+    country: str = ""
 
 
 @dataclass(frozen=True, slots=True)

@@ -113,6 +113,12 @@ class DiscogsMasterRow(Base):
     data_quality: Mapped[str] = mapped_column(Text, server_default="")
     is_stub: Mapped[bool] = _stub_flag()
     fetched_at: Mapped[datetime | None] = _fetched_at()
+    # Progress of `/masters/{id}/versions`, independent of whether the master itself was
+    # fetched: a listing only ever stubs it, and its editions are what is wanted.
+    versions_next_page: Mapped[int] = mapped_column(Integer, server_default="1")
+    versions_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Discogs answered 404 (deleted or merged); not asked again until `--force`.
+    gone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (CheckConstraint(_STUB_CHECK, name="fetched"), _schema())
 
@@ -133,6 +139,8 @@ class DiscogsReleaseRow(Base):
     data_quality: Mapped[str] = mapped_column(Text, server_default="")
     is_stub: Mapped[bool] = _stub_flag()
     fetched_at: Mapped[datetime | None] = _fetched_at()
+    # Discogs answered 404 (deleted or merged); not asked again until `--force`.
+    gone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint(_STUB_CHECK, name="fetched"),
@@ -254,6 +262,8 @@ class DiscogsSyncStateRow(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    # Set by `--force`: releases fetched before this moment are due again.
+    refetch_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint("target_type IN ('artist', 'label')", name="target_type"),
@@ -276,5 +286,24 @@ class DiscogsReleaseListingRow(Base):
     __table_args__ = (
         CheckConstraint("target_type IN ('artist', 'label')", name="target_type"),
         Index("ix_release_listings_release_id", "release_id"),
+        _schema(),
+    )
+
+
+class DiscogsMasterListingRow(Base):
+    """Which masters a target's listing showed. Accumulates; never rewritten."""
+
+    __tablename__ = "master_listings"
+
+    target_type: Mapped[str] = mapped_column(Text, primary_key=True)
+    target_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    master_id: Mapped[int] = mapped_column(
+        ForeignKey("discogs.masters.id", ondelete="CASCADE"), primary_key=True
+    )
+    role: Mapped[str] = mapped_column(Text, server_default="")
+
+    __table_args__ = (
+        CheckConstraint("target_type IN ('artist', 'label')", name="target_type"),
+        Index("ix_master_listings_master_id", "master_id"),
         _schema(),
     )

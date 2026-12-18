@@ -8,13 +8,13 @@ import httpx
 import structlog
 
 from spotify_scraper.core.settings import ApiSettings
+from spotify_scraper.infra.http.ratelimit import AsyncTokenBucket
 from spotify_scraper.infra.spotify.errors import (
     SpotifyApiError,
     SpotifyEndpointRetiredError,
     SpotifyNotFoundError,
     SpotifyRateLimitError,
 )
-from spotify_scraper.infra.spotify.ratelimit import AsyncTokenBucket
 
 log = structlog.get_logger(__name__)
 

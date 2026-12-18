@@ -1,0 +1,50 @@
+{
+  "pagination": {
+    "page": 1,
+    "pages": 2,
+    "per_page": 4,
+    "items": 8
+  },
+  "releases": [
+    {
+      "id": 258478,
+      "title": "Analog Bubblebath Vol 2",
+      "type": "master",
+      "main_release": 63114,
+      "artist": "Aphex Twin",
+      "role": "Main",
+      "year": 1991
+    },
+    {
+      "id": 870,
+      "title": "Analogue Bubblebath Vol 1",
+      "type": "master",
+      "main_release": 13860,
+      "artist": "The Aphex Twin*",
+      "role": "Main",
+      "year": 1991
+    },
+    {
+      "id": 15608,
+      "status": "Accepted",
+      "type": "release",
+      "format": "CD, Promo, Smplr",
+      "label": "Sire, Warp Records",
+      "title": "Words & Music",
+      "role": "Main",
+      "artist": "Aphex Twin",
+      "year": 1994
+    },
+    {
+      "id": 999001,
+      "status": "Accepted",
+      "type": "release",
+      "format": "CD, Promo, Smplr",
+      "label": "Sire, Warp Records",
+      "title": "Appears Somewhere",
+      "role": "Appearance",
+      "artist": "Aphex Twin",
+      "year": 1994
+    }
+  ]
+}

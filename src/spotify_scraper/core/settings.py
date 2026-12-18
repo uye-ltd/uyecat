@@ -82,6 +82,52 @@ class DbSettings(BaseSettings):
         return f"{driver}://{self.user}:{password}@{self.host}:{self.port}/{self.name}"
 
 
+ANONYMOUS_DISCOGS_RATE = 25
+TOKEN_DISCOGS_RATE = 60
+
+
+class DiscogsSettings(BaseSettings):
+    """Discogs API client settings (``SPOTIFY_SCRAPER_DISCOGS_*``)."""
+
+    token: SecretStr = SecretStr("")
+    base_url: str = "https://api.discogs.com"
+    # Discogs allows 25 requests a minute without a token and 60 with one; unset picks that.
+    requests_per_minute: int | None = Field(default=None, ge=1)
+    timeout: float = 30.0
+    max_retries: int = Field(default=5, ge=0)
+    backoff_base: float = Field(default=1.0, gt=0)
+    backoff_max: float = Field(default=60.0, gt=0)
+    # A Retry-After longer than this stops the run instead of sleeping through it.
+    max_retry_after: float = Field(default=300.0, gt=0)
+    # Empty means httpx's own User-Agent: Discogs has refused agents that name a tool.
+    user_agent: str = ""
+    store_raw_payloads: bool = True
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="SPOTIFY_SCRAPER_DISCOGS_",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    @field_validator("requests_per_minute", mode="before")
+    @classmethod
+    def _blank_rate_is_default(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @property
+    def has_token(self) -> bool:
+        return bool(self.token.get_secret_value().strip())
+
+    @property
+    def rate_per_minute(self) -> int:
+        if self.requests_per_minute is not None:
+            return self.requests_per_minute
+        return TOKEN_DISCOGS_RATE if self.has_token else ANONYMOUS_DISCOGS_RATE
+
+
 class ScrapeSettings(BaseSettings):
     """Scrape behaviour settings (``SPOTIFY_SCRAPER_*``)."""
 
@@ -136,6 +182,7 @@ class Settings(BaseSettings):
     api: ApiSettings = Field(default_factory=ApiSettings)
     db: DbSettings = Field(default_factory=DbSettings)
     scrape: ScrapeSettings = Field(default_factory=ScrapeSettings)
+    discogs: DiscogsSettings = Field(default_factory=DiscogsSettings)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

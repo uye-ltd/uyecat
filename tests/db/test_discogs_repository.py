@@ -15,7 +15,9 @@ from spotify_scraper.domain.discogs import (
     DiscogsRawPayload,
     DiscogsRelease,
     DiscogsTarget,
+    ListedMaster,
     ListedRelease,
+    ListingPage,
     ReleaseArtist,
     ReleaseFormat,
     ReleaseIdentifier,
@@ -345,3 +347,70 @@ async def test_unit_of_work_rolls_back_uncommitted_writes(
         kept = await uow.discogs.get_artist(1)
         assert kept is not None
         assert kept.name == "Kept"
+
+
+async def test_master_versions_progress_and_gone_are_recorded(
+    repo: SqlAlchemyDiscogsRepository, session: AsyncSession
+) -> None:
+    target = DiscogsTarget.artist
+    await repo.record_listing_page(
+        target,
+        1,
+        [],
+        page=1,
+        total_pages=1,
+        masters=[ListedMaster(id=5, title="M", role="Main"), ListedMaster(id=6, role="Main")],
+    )
+    assert [(m.id, m.next_page, m.role) for m in await repo.pending_masters(target, 1)] == [
+        (5, 1, "Main"),
+        (6, 1, "Main"),
+    ]
+    assert await repo.unfetched_release_ids(target, 1) == []  # a master is not a release
+
+    await repo.record_master_versions_page(
+        target,
+        1,
+        5,
+        ListingPage(page=1, total_pages=2, releases=(ListedRelease(id=50),)),
+        role="Main",
+    )
+    pending = await repo.pending_masters(target, 1)
+    assert [(m.id, m.next_page) for m in pending] == [(5, 2), (6, 1)]
+    await repo.record_master_versions_page(
+        target, 1, 5, ListingPage(page=2, total_pages=2, releases=(ListedRelease(id=51),))
+    )
+    await repo.mark_gone(DiscogsEntityType.master, 6)
+    assert await repo.pending_masters(target, 1) == []
+    assert await repo.unfetched_release_ids(target, 1) == [50, 51]
+    edition = await repo.get_release(50)
+    assert edition is not None
+    assert edition.master_id == 5
+
+    await repo.mark_gone(DiscogsEntityType.release, 50)
+    assert await repo.unfetched_release_ids(target, 1) == [51]
+
+    await repo.reset_sync_state(target, 1)  # --force: everything is due again
+    assert [m.id for m in await repo.pending_masters(target, 1)] == [5, 6]
+    assert await repo.unfetched_release_ids(target, 1) == [50, 51]
+    await session.commit()
+
+
+async def test_a_fetched_release_is_due_again_only_after_a_forced_reset(
+    repo: SqlAlchemyDiscogsRepository, session: AsyncSession
+) -> None:
+    target = DiscogsTarget.label
+    await repo.record_listing_page(target, 2, [ListedRelease(id=10)], page=1, total_pages=1)
+    await repo.upsert_release(release(id=10))
+    assert await repo.unfetched_release_ids(target, 2) == []
+
+    later = SqlAlchemyDiscogsRepository(session, clock=lambda: T1)
+    await later.reset_sync_state(target, 2)
+    assert await later.unfetched_release_ids(target, 2) == [10]
+    await session.commit()
+
+
+async def test_only_releases_and_masters_can_be_marked_gone(
+    repo: SqlAlchemyDiscogsRepository,
+) -> None:
+    with pytest.raises(ValueError, match="only releases and masters"):
+        await repo.mark_gone(DiscogsEntityType.artist, 1)

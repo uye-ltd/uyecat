@@ -5,6 +5,7 @@ import pytest
 import respx
 
 from spotify_scraper.core.settings import ApiSettings
+from spotify_scraper.infra.http.ratelimit import AsyncTokenBucket
 from spotify_scraper.infra.spotify.client import SpotifyHttpClient, build_http_client
 from spotify_scraper.infra.spotify.errors import (
     SpotifyApiError,
@@ -12,7 +13,6 @@ from spotify_scraper.infra.spotify.errors import (
     SpotifyNotFoundError,
     SpotifyRateLimitError,
 )
-from spotify_scraper.infra.spotify.ratelimit import AsyncTokenBucket
 from tests.spotify.conftest import BASE_URL, FROZEN_NOW, RecordingSleeper, StubTokenProvider
 
 ENDPOINT = f"{BASE_URL}/artists/abc"

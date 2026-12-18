@@ -1,0 +1,100 @@
+{
+  "id": 4950798,
+  "status": "Accepted",
+  "year": 1997,
+  "uri": "https://www.discogs.com/release/4950798-Radiohead-OK-Computer",
+  "artists": [
+    {
+      "name": "Radiohead",
+      "anv": "",
+      "join": "",
+      "role": "",
+      "tracks": "",
+      "id": 3840,
+      "thumbnail_url": "https://i.discogs.com/eG3bUGOvNZSm8nRHMz3xf4tRfaxTz5sq9PpfsEMdTSY/rs:fit/g:sm/q:90/h:500/w:500/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9BLTM4NDAt/MTM4NjM1MjI4NS04/ODIyLmpwZWc.jpeg"
+    }
+  ],
+  "artists_sort": "Radiohead",
+  "labels": [
+    {
+      "name": "Parlophone",
+      "catno": "7243 8 55229 1 8",
+      "entity_type": "1",
+      "entity_type_name": "Label",
+      "id": 2294,
+      "thumbnail_url": "https://i.discogs.com/sSHvafK_7vhXYlIb4uG3obiCcc90uaIuTpImRS8a5LU/rs:fit/g:sm/q:90/h:554/w:600/czM6Ly9kaXNjb2dz/LWRhdGFiYXNlLWlt/YWdlcy9MLTIyOTQt/MTYxNTE5Njk3OS03/NTM4LmpwZWc.jpeg"
+    }
+  ],
+  "formats": [
+    {
+      "name": "Vinyl",
+      "qty": "2",
+      "descriptions": [
+        "LP",
+        "Album"
+      ],
+      "text": "Gatefold, First Pressing"
+    }
+  ],
+  "data_quality": "Needs Vote",
+  "format_quantity": 2,
+  "master_id": 21491,
+  "title": "OK Computer",
+  "country": "Worldwide",
+  "released": "1997",
+  "released_formatted": "1997",
+  "identifiers": [
+    {
+      "type": "Barcode",
+      "value": "7 24385 52291 8",
+      "description": "Text"
+    },
+    {
+      "type": "Barcode",
+      "value": "724385522918",
+      "description": "Scanned"
+    },
+    {
+      "type": "Label Code",
+      "value": "lc 0299"
+    }
+  ],
+  "tracklist": [
+    {
+      "position": "",
+      "type_": "heading",
+      "title": "Eeny",
+      "duration": ""
+    },
+    {
+      "position": "A1",
+      "type_": "track",
+      "title": "Airbag",
+      "duration": ""
+    },
+    {
+      "position": "A2",
+      "type_": "track",
+      "title": "Paranoid Android",
+      "duration": ""
+    }
+  ],
+  "extraartists": [
+    {
+      "name": "Radiohead",
+      "anv": "",
+      "join": "",
+      "role": "Arranged By [Strings]",
+      "tracks": "",
+      "id": 3840
+    },
+    {
+      "name": "Hubdesign",
+      "anv": "",
+      "join": "",
+      "role": "Artwork",
+      "tracks": "",
+      "id": 8260928
+    }
+  ]
+}
