@@ -74,6 +74,9 @@ async def run_async_migrations() -> None:
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        # PostgreSQL searches a schema named after the user first. For the user "spotify" that is
+        # our own schema, which Alembic would then take for the default one and skip.
+        connect_args={"server_settings": {"search_path": "public"}},
     )
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)

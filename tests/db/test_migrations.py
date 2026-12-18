@@ -181,3 +181,21 @@ async def test_enums_and_version_table_stay_in_public(scratch_dsn: str) -> None:
 
     assert enum_schemas == {"public"}
     assert leftovers == 1  # alembic_version only
+
+
+async def test_a_search_path_that_starts_with_our_schema_is_not_drift(scratch_dsn: str) -> None:
+    """The default ``"$user", public`` does that when the database user is called spotify."""
+    engine = create_async_engine(scratch_dsn)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(f'ALTER DATABASE "{SCRATCH_DB}" SET search_path = spotify, public')
+            )
+    finally:
+        await engine.dispose()
+    await run_alembic("upgrade", scratch_dsn, "head")
+
+    await run_alembic("check", scratch_dsn)
+
+    await run_alembic("downgrade", scratch_dsn, "base")
+    assert await table_names(scratch_dsn) == {"alembic_version"}
