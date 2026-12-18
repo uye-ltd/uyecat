@@ -50,7 +50,7 @@ async def scratch_dsn(postgres_dsn: str) -> AsyncIterator[str]:
         await admin.dispose()
 
 
-OWNED_SCHEMAS = ("spotify", "discogs", "bandcamp", "catalog")
+OWNED_SCHEMAS = ("spotify", "discogs", "bandcamp", "catalog", "ops")
 
 
 def _all_tables(sync: Connection) -> set[str]:
@@ -167,7 +167,7 @@ async def test_enums_and_version_table_stay_in_public(scratch_dsn: str) -> None:
                     text(
                         "SELECT n.nspname FROM pg_type t"
                         " JOIN pg_namespace n ON n.oid = t.typnamespace"
-                        " WHERE t.typname IN ('data_source', 'task_kind', 'album_type')"
+                        " WHERE t.typname IN ('data_source', 'task_status', 'album_type')"
                     )
                 )
             }

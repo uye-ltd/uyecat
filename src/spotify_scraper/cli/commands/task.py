@@ -5,6 +5,7 @@ from typing import Annotated
 from uuid import UUID
 
 import typer
+from rich.markup import escape
 from rich.table import Table
 from typer import Argument, Context, Option, Typer
 
@@ -14,21 +15,41 @@ from spotify_scraper.app.queries import (
     ShowTaskUseCase,
     TaskPage,
 )
-from spotify_scraper.app.resume import ResumeReport, ResumeSpec, ResumeTaskUseCase, prepare_resume
+from spotify_scraper.app.resume import (
+    AnyResumeSpec,
+    BandcampResumeSpec,
+    DiscogsResumeSpec,
+    ResumeReport,
+    ResumeSpec,
+    ResumeTaskUseCase,
+    prepare_resume,
+)
+from spotify_scraper.app.scrape_bandcamp import (
+    BandcampAccountRequest,
+    BandcampReport,
+    ScrapeBandcampUseCase,
+)
+from spotify_scraper.app.scrape_discogs import DiscogsReport, ScrapeDiscogsUseCase
 from spotify_scraper.cli.presentation.reports import render_resume
 from spotify_scraper.cli.presentation.show import render_task, task_payload
 from spotify_scraper.cli.progress import progress_for
-from spotify_scraper.cli.runner import resolve_format, run_with_context
-from spotify_scraper.core.container import AppContext, AuthMode
+from spotify_scraper.cli.runner import (
+    resolve_format,
+    run_with_bandcamp,
+    run_with_context,
+    run_with_discogs,
+)
+from spotify_scraper.core.container import AppContext, AuthMode, BandcampContext, DiscogsContext
 from spotify_scraper.core.settings import settings_for_market
 from spotify_scraper.domain.models import (
     TaskKind,
     TaskListFilter,
+    TaskSource,
     TaskStatus,
     TaskSummary,
 )
 from spotify_scraper.utils.console import get_console
-from spotify_scraper.utils.output import render_output
+from spotify_scraper.utils.output import OutputFormat, render_output
 
 app = Typer(help="Browse and resume local scraping tasks.")
 console = get_console()
@@ -37,6 +58,9 @@ console = get_console()
 @app.command("list")
 def list_tasks(
     ctx: Context,
+    source: Annotated[
+        list[TaskSource] | None, Option("--source", help="Source to include. Repeatable.")
+    ] = None,
     status: Annotated[
         list[TaskStatus] | None, Option("--status", help="Status to include. Repeatable.")
     ] = None,
@@ -55,9 +79,10 @@ def list_tasks(
     limit: Annotated[int, Option("--limit", "-n", min=1, help="Maximum tasks to return.")] = 20,
     offset: Annotated[int, Option("--offset", min=0, help="Number of matching tasks to skip.")] = 0,
 ) -> None:
-    """List tasks, newest first."""
+    """List tasks of every source, newest first."""
     fmt = resolve_format(ctx)
     filters = TaskListFilter(
+        sources=tuple(source or ()),
         statuses=tuple(status or ()),
         kinds=tuple(kind or ()),
         target=target,
@@ -109,9 +134,13 @@ def resume_task(
     task_id: Annotated[UUID, Argument(help="Incomplete task id.")],
     force: Annotated[bool, Option("--force", help="Resume a task marked running.")] = False,
 ) -> None:
+    """Continue an incomplete task under the same id.
+
+    Only the credentials of the task's own source are needed.
+    """
     fmt = resolve_format(ctx)
 
-    async def prepare(context: AppContext) -> ResumeSpec:
+    async def prepare(context: AppContext) -> AnyResumeSpec:
         scrape = context.settings.scrape
         return await prepare_resume(
             context.uow_factory,
@@ -128,7 +157,41 @@ def resume_task(
         )
 
     spec = run_with_context(prepare)
+    report = _resume(spec, fmt)
+    render_output(report.as_dict(), fmt, text_render=lambda: render_resume(report))
+    if report.status is TaskStatus.failed:
+        raise typer.Exit(1)
 
+
+def _resume(spec: AnyResumeSpec, fmt: OutputFormat) -> ResumeReport:
+    if isinstance(spec, DiscogsResumeSpec):
+        return _resume_discogs(spec)
+    if isinstance(spec, BandcampResumeSpec):
+        return _resume_bandcamp(spec)
+    return _resume_spotify(spec, fmt)
+
+
+def _resume_discogs(spec: DiscogsResumeSpec) -> DiscogsReport:
+    async def handler(context: DiscogsContext) -> DiscogsReport:
+        use_case = ScrapeDiscogsUseCase(context.gateway, context.uow_factory, stop=context.stop)
+        return await use_case.execute(spec.request, existing_task=spec.task)
+
+    return run_with_discogs(handler)
+
+
+def _resume_bandcamp(spec: BandcampResumeSpec) -> BandcampReport:
+    async def handler(context: BandcampContext) -> BandcampReport:
+        use_case = ScrapeBandcampUseCase(
+            context.fetcher, context.parser, context.uow_factory, stop=context.stop
+        )
+        if isinstance(spec.request, BandcampAccountRequest):
+            return await use_case.execute_account(spec.request, existing_task=spec.task)
+        return await use_case.execute_release(spec.request, existing_task=spec.task)
+
+    return run_with_bandcamp(handler)
+
+
+def _resume_spotify(spec: ResumeSpec, fmt: OutputFormat) -> ResumeReport:
     async def handler(context: AppContext) -> ResumeReport:
         with progress_for(fmt, console, "Items") as progress:
             return await ResumeTaskUseCase(
@@ -141,15 +204,12 @@ def resume_task(
                 allow_undocumented=context.settings.api.allow_undocumented,
             ).execute(spec)
 
-    report = run_with_context(
+    return run_with_context(
         handler,
         auth=AuthMode.user if spec.user_auth else AuthMode.app,
         scopes=spec.scopes,
         settings=settings_for_market(spec.request.market),
     )
-    render_output(report.as_dict(), fmt, text_render=lambda: render_resume(report))
-    if report.status is TaskStatus.failed:
-        raise typer.Exit(1)
 
 
 def _render_list(page: TaskPage) -> None:
@@ -157,7 +217,7 @@ def _render_list(page: TaskPage) -> None:
         console.print("[warning]No matching tasks.[/warning]")
         return
     table = Table(title=f"Tasks ({page.total} matching)")
-    for column in ("id", "started", "kind", "target", "status", "counters"):
+    for column in ("id", "started", "source", "kind", "target", "status", "counters"):
         table.add_column(column)
     for task in page.tasks:
         counters = (
@@ -167,8 +227,9 @@ def _render_list(page: TaskPage) -> None:
         table.add_row(
             str(task.id),
             task.started_at.isoformat(timespec="seconds"),
+            task.source.value,
             task.kind.value,
-            task.target or "—",
+            escape(task.target or "—"),
             task.status.value,
             counters,
         )

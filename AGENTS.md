@@ -91,6 +91,7 @@ src/spotify_scraper/
     stop.py                      StopController/RunLimits — cooperative stopping and budgets
     queries.py                   SearchArtists / ShowArtist / ShowTask / Stats use cases
     task_scope.py                TaskScopedCatalogRepository — provenance decorator
+    source_task_scope.py         The same for the Discogs and Bandcamp repositories
     dto.py, progress.py          ScrapeRequest/ScrapeReport; NullProgressReporter
   domain/
     models.py                    Frozen slotted dataclasses and StrEnums
@@ -117,6 +118,7 @@ src/spotify_scraper/
     db/bandcamp/                 models (schema `bandcamp`), mappers, repository, uow
     db/catalog/                  models (schema `catalog`), sources (reader), repository (build),
                                  decisions (review, match_decisions), uow
+    db/source_provenance.py      task_entities of the sources keyed by their own ids
     db/reset_stash.py            What `db reset` carries across: logins and match decisions
   core/
     settings.py                  ApiSettings | DbSettings | ScrapeSettings | DiscogsSettings | BandcampSettings
@@ -295,7 +297,7 @@ listed release due again and is itself resumable. An artist listing item of type
 master, not an edition: its editions come from `/masters/{id}/versions` and only those are stored
 as releases (master and release ids are separate spaces). A 404 on a release or master sets
 `gone_at` and it is not asked again until `--force`. Only role `Main` is collected unless
-`--all-roles`. Nothing is written to Spotify's `tasks`; `discogs.sync_state` is the record.
+`--all-roles`. Each run is a task in `ops.tasks`; `discogs.sync_state` is only the bookmark.
 Discogs data is stored, never displayed; see `docs/discogs_api.md`.
 
 ### Bandcamp scaffold
@@ -304,8 +306,8 @@ Bandcamp's terms forbid automated collection, so only the frame exists: schema `
 `app/scrape_bandcamp.py` and the `bandcamp account|release <url>` commands, driven through the
 `BandcampFetcher` and `BandcampParser` ports (`domain/bandcamp_ports.py`, no HTML assumptions).
 `infra/bandcamp/factory.open_bandcamp` is the one place that picks implementations and returns
-placeholders that raise `BandcampNotImplementedError`, so commands exit 1 before any request or
-write. **Never add a request to Bandcamp, API URLs, selectors or protection workarounds without
+placeholders that raise `BandcampNotImplementedError` (from `check_ready`, before a task is
+created), so commands exit 1 before any request or write. **Never add a request to Bandcamp, API URLs, selectors or protection workarounds without
 written permission.** Releases are keyed `(item_type, id)` (album and track ids are separate
 spaces); seller account and artist text are separate columns. Use cases follow the Discogs
 patterns (stubs, `sync_state`, `gone_at`, resumable queues); `BandcampBlockedError` ends the run as
@@ -350,11 +352,20 @@ See `docs/data_model.md`.
 
 ### Tasks and provenance
 
-`tasks` is the generic job record: `kind`, `target`, and a
-`params` JSONB holding everything kind-specific, so a new task kind needs an enum value and no
-schema change. `parent_id` links deepening to its child artist scrapes.
+`ops.tasks` is the job record of every source: `source`, `kind`, `target`, and a `params` JSONB
+holding everything kind-specific. A CHECK allows the pairs in `TASK_KINDS` (`domain/models.py`), so a
+new kind needs both and a migration. `parent_id` links deepening to its child artist scrapes.
 
-`task_entities` records which task saw which entity, with a `role` (`target` / `member` /
+The lifecycle (`app/tasks.py`) works on the narrow `TaskUnitOfWork` port, so every unit of work has
+`tasks`. `TaskRun` holds the counters of a Discogs or Bandcamp attempt: stage them, then
+`run.commit(uow)` writes them with the data. Never report the working counters, only the task's.
+`catalog build` writes its task in transactions of its own, or a failed build would leave no trace.
+Outside Spotify an unexpected exception is stored by type only (`describe_safely`): its text may
+quote stored Discogs content. `task resume` picks the context by `source`; `--force` restarts a
+listing once per task (the `listing_restarted` counter), not once per attempt. Queries for
+`deepen` and `library status` filter on `source = 'spotify'`, since kinds are shared.
+
+Each source schema has a `task_entities`. It records which task saw which entity, with a `role` (`target` / `member` /
 `discovered`) and `added_at` where the provider supplies it. `member` is what replaces a
 `saved_tracks` table. Roles only ever get more specific, so link ordering cannot demote one.
 
@@ -368,13 +379,15 @@ over the `CatalogRepository` port. `SqlAlchemyUnitOfWork` wraps the repository i
 factory is given a `task_id`, so any use case that calls `upsert_*` gets provenance without knowing
 the decorator exists — that is how future task kinds inherit it for free. Delegation is spelled
 out method by method rather than proxied, so mypy catches a port method the decorator forgot.
+`app/source_task_scope.py` does the same for Discogs and Bandcamp; the catalog links nothing.
 
 Migrations are hand-checked after autogeneration: Alembic does not emit `DROP TYPE` for enums, so
 the initial migration drops them explicitly in `downgrade()` via its `ENUM_TYPES` tuple. `tests/db/test_migrations.py` runs
 `alembic check` to catch model/migration drift. It does not see views: change one in a new migration
 and test its rows (`tests/db/test_catalog_views.py`). A new schema must be added to
 `MANAGED_SCHEMAS` in `migrations/env.py`. `db downgrade` below `ab1200000009` drops the match
-decisions; only `db reset` carries them across.
+decisions; only `db reset` carries them across. Below `ab1200000011` it refuses while other sources
+have tasks; `db reset` lifts that through `Config.attributes`, which no command line can set.
 
 ### Logging
 

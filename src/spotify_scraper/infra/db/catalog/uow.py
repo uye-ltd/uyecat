@@ -6,8 +6,10 @@ from typing import Self
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spotify_scraper.domain.catalog_ports import CatalogStore, DecisionRepository
+from spotify_scraper.domain.ports import TaskRepository
 from spotify_scraper.infra.db.catalog.decisions import SqlAlchemyDecisionRepository
 from spotify_scraper.infra.db.catalog.repository import SqlAlchemyCatalogStore
+from spotify_scraper.infra.db.tasks_repository import SqlAlchemyTaskRepository
 
 
 class SqlAlchemyCatalogUnitOfWork:
@@ -15,6 +17,7 @@ class SqlAlchemyCatalogUnitOfWork:
 
     catalog: CatalogStore
     decisions: DecisionRepository
+    tasks: TaskRepository
 
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
@@ -24,6 +27,7 @@ class SqlAlchemyCatalogUnitOfWork:
         self._session = self._session_factory()
         self.catalog = SqlAlchemyCatalogStore(self._session)
         self.decisions = SqlAlchemyDecisionRepository(self._session)
+        self.tasks = SqlAlchemyTaskRepository(self._session)
         return self
 
     async def __aexit__(

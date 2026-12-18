@@ -25,7 +25,8 @@ Start with artists: a linked artist lets the next build link its releases by tit
 many group suggestions settle themselves.
 
 Building is safe to repeat. Unchanged data and decisions give the same catalog with the same ids.
-It is one transaction: if it fails or is interrupted, the previous catalog stays.
+It is one transaction: if it fails or is interrupted, the previous catalog stays. Every build is in the
+task history, the failed ones too: `task list --source catalog`. A build is not resumed; run it again.
 
 ## How matches are made
 

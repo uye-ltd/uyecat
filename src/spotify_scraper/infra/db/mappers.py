@@ -11,6 +11,8 @@ from spotify_scraper.domain.models import (
     RawPayload,
     ScrapeTask,
     SourceId,
+    TaskKind,
+    TaskSource,
     Track,
 )
 from spotify_scraper.infra.db.models import ArtistRow, TaskRow
@@ -142,7 +144,8 @@ def raw_payload_row(payload: RawPayload, entity_id: int) -> dict[str, Any]:
 def task_row(task: ScrapeTask) -> dict[str, Any]:
     return {
         "id": task.id,
-        "kind": task.kind,
+        "source": task.source.value,
+        "kind": task.kind.value,
         "target": task.target,
         "params": dict(task.params),
         "parent_id": task.parent_id,
@@ -176,7 +179,8 @@ def to_artist(
 def to_task(row: TaskRow) -> ScrapeTask:
     return ScrapeTask(
         id=row.id,
-        kind=row.kind,
+        source=TaskSource(row.source),
+        kind=TaskKind(row.kind),
         status=row.status,
         started_at=row.started_at,
         target=row.target,

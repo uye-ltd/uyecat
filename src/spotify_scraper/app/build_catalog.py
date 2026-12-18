@@ -3,6 +3,9 @@
 One transaction: read the sources, decide, replace the catalog, commit. Until the commit
 everyone sees the previous catalog, and a failure or an interruption leaves it in place.
 
+The task that records the build is written in transactions of its own, before and after that one,
+so that a build that fails is in the history although everything it did was rolled back.
+
 **Scale.** Everything but the write is done in memory, with slim records: titles, names, years,
 barcodes and ids, no tracks or texts. Time and memory grow linearly with the releases; nothing
 compares all pairs (see ``domain/resolution.py``). Track credits, the largest source table,
@@ -11,8 +14,10 @@ are never loaded: appearances are derived by the store, in SQL.
 
 import asyncio
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
 
 import structlog
 
@@ -23,6 +28,7 @@ from spotify_scraper.app.catalog_content import (
     group_members,
 )
 from spotify_scraper.app.stop import StopController
+from spotify_scraper.app.tasks import describe_safely, finish, guard_task
 from spotify_scraper.domain.catalog import (
     CatalogContent,
     CatalogKind,
@@ -33,7 +39,8 @@ from spotify_scraper.domain.catalog import (
     SourceSnapshot,
 )
 from spotify_scraper.domain.catalog_ports import CatalogStore, CatalogUnitOfWorkFactory
-from spotify_scraper.domain.errors import CatalogBuildError
+from spotify_scraper.domain.errors import CatalogBuildStoppedError
+from spotify_scraper.domain.models import ScrapeTask, TaskKind, TaskSource, TaskStatus
 from spotify_scraper.domain.resolution import Resolution, resolve
 
 log = structlog.get_logger(__name__)
@@ -44,17 +51,26 @@ class CatalogBuildReport:
     """Counters only: nothing taken from a source is shown."""
 
     counters: dict[str, int] = field(default_factory=dict)
+    task_id: UUID | None = None
 
     def as_dict(self) -> dict[str, object]:
-        return {"counters": dict(self.counters)}
+        return {
+            "task_id": str(self.task_id) if self.task_id else None,
+            "counters": dict(self.counters),
+        }
 
 
 class BuildCatalogUseCase:
     def __init__(
-        self, uow_factory: CatalogUnitOfWorkFactory, *, stop: StopController | None = None
+        self,
+        uow_factory: CatalogUnitOfWorkFactory,
+        *,
+        stop: StopController | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._uow_factory = uow_factory
         self._stop = stop or StopController()
+        self._clock = clock
 
     async def execute(self) -> CatalogBuildReport:
         """Rebuild the catalog.
@@ -62,6 +78,38 @@ class BuildCatalogUseCase:
         Raises:
             CatalogBuildError: another build is running, or this one was interrupted.
         """
+        task = ScrapeTask(
+            id=uuid4(),
+            source=TaskSource.catalog,
+            kind=TaskKind.catalog_build,
+            status=TaskStatus.running,
+            started_at=self._clock(),
+        )
+        async with guard_task(
+            self._uow_factory,
+            task,
+            self._clock,
+            describe=describe_safely,
+            status_of=lambda exc: (
+                TaskStatus.partial
+                if isinstance(exc, CatalogBuildStoppedError)
+                else TaskStatus.failed
+            ),
+        ):
+            await self._save(task)
+            task.counters = await self._build()
+            task.attempt_counters = dict(task.counters)
+            finish(task, TaskStatus.succeeded, self._clock())
+            await self._save(task)
+        return CatalogBuildReport(dict(task.counters), task.id)
+
+    async def _save(self, task: ScrapeTask) -> None:
+        async with self._uow_factory() as uow:
+            await uow.tasks.save_task(task)
+            await uow.commit()
+
+    async def _build(self) -> dict[str, int]:
+        """Replace the catalog in one transaction and count what is in it."""
         async with self._uow_factory() as uow:
             store = uow.catalog
             await store.lock()
@@ -85,7 +133,7 @@ class BuildCatalogUseCase:
             credit.role is CreditRole.appearance for credit in content.group_artists
         )
         counters["decisions"] = len(decisions)
-        return CatalogBuildReport(counters)
+        return counters
 
     async def _number(
         self,
@@ -107,7 +155,7 @@ class BuildCatalogUseCase:
 
     def _check_stop(self) -> None:
         if self._stop.check():
-            raise CatalogBuildError("stopped on request; the previous catalog is unchanged")
+            raise CatalogBuildStoppedError("stopped on request; the previous catalog is unchanged")
 
 
 def _counters(content: CatalogContent, resolution: Resolution) -> dict[str, int]:

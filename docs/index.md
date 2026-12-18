@@ -36,9 +36,9 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 | `auth login` / `status` / `logout` | Authorize this machine (PKCE) |
 | `search artist <query>` | Look up artists in the Spotify catalog; writes nothing |
 | `show artist <id\|name>` | Print a stored artist, its releases and the tasks that found it |
-| `task list` | Filterable, paginated local task history |
+| `task list` | Task history of every source, paginated; filter with `--source`, `--kind`, `--status`, … |
 | `task show <uuid>` | One task: its parameters, counters and the entities it found |
-| `task resume <uuid>` | Continue an incomplete task with the same UUID |
+| `task resume <uuid>` | Continue an incomplete task with the same UUID; needs only its own source's credentials |
 | `show stats` | Row counts per table and the most recent scrape tasks |
 | `backfill` | Replay stored API responses through the current mappers; no API calls |
 | `catalog build` | Link the same artists, labels and releases across the sources; offline, prints counters |

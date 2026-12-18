@@ -172,7 +172,7 @@ Each artist becomes an `artist_catalog` child task of the deepen task.
 
 ```bash
 uv run spotify-scraper show stats                # row counts and recent tasks
-uv run spotify-scraper task list                  # task history; filter with --status, --kind or --target
+uv run spotify-scraper task list                  # task history; filter with --source, --status, --kind or --target
 uv run spotify-scraper task show <task-id>        # what one task produced
 uv run spotify-scraper task resume <task-id>      # continue partial or failed work
 uv run spotify-scraper show artist "Radiohead"   # releases, plus the tasks that found the artist
@@ -181,7 +181,8 @@ uv run spotify-scraper --output-format json show artist "Radiohead" | jq '.relea
 
 `task resume` retains the task UUID and its already-recorded provenance; its counters accumulate
 across attempts. A task still marked `running` needs `--force`, which is only appropriate after
-confirming the original process has stopped.
+confirming the original process has stopped. Discogs and Bandcamp tasks resume the same way, without
+Spotify credentials.
 
 Straight SQL works too:
 

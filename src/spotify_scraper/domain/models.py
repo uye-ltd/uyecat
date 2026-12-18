@@ -1,6 +1,7 @@
 """Domain entities. Plain, immutable, and free of any I/O or framework types."""
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
@@ -62,8 +63,20 @@ class TaskStatus(StrEnum):
     failed = "failed"
 
 
+class TaskSource(StrEnum):
+    """Whose data a task works on. ``catalog`` is the build that joins the others."""
+
+    spotify = "spotify"
+    discogs = "discogs"
+    bandcamp = "bandcamp"
+    catalog = "catalog"
+
+
 class TaskKind(StrEnum):
-    """What a task was asked to collect. Adding a kind is one member plus one ALTER TYPE."""
+    """What a task was asked to do. ``TASK_KINDS`` says which source knows which kind.
+
+    Adding a kind is one member, its place in ``TASK_KINDS`` and a migration of the CHECK.
+    """
 
     artist_catalog = "artist_catalog"
     followed_artists = "followed_artists"
@@ -73,6 +86,26 @@ class TaskKind(StrEnum):
     playlist = "playlist"
     deepen = "deepen"
     label = "label"
+    account = "account"
+    release = "release"
+    catalog_build = "catalog_build"
+
+
+TASK_KINDS: Mapping[TaskSource, tuple[TaskKind, ...]] = {
+    TaskSource.spotify: (
+        TaskKind.artist_catalog,
+        TaskKind.followed_artists,
+        TaskKind.saved_tracks,
+        TaskKind.saved_albums,
+        TaskKind.my_playlists,
+        TaskKind.playlist,
+        TaskKind.deepen,
+        TaskKind.label,
+    ),
+    TaskSource.discogs: (TaskKind.artist_catalog, TaskKind.label),
+    TaskSource.bandcamp: (TaskKind.account, TaskKind.release),
+    TaskSource.catalog: (TaskKind.catalog_build,),
+}
 
 
 class DeepScope(StrEnum):
@@ -372,7 +405,7 @@ class LibraryStatus:
 
 @dataclass(slots=True)
 class ScrapeTask:
-    """One unit of scraping work. ``target`` and ``params`` are interpreted per ``kind``."""
+    """One unit of work. ``target`` and ``params`` are interpreted per ``source`` and ``kind``."""
 
     id: UUID
     kind: TaskKind
@@ -385,12 +418,14 @@ class ScrapeTask:
     counters: dict[str, int] = field(default_factory=dict)
     attempt_counters: dict[str, int] = field(default_factory=dict)
     error: str | None = None
+    source: TaskSource = TaskSource.spotify
 
 
 @dataclass(frozen=True, slots=True)
 class TaskListFilter:
     """Optional predicates for browsing the local task history."""
 
+    sources: tuple[TaskSource, ...] = ()
     statuses: tuple[TaskStatus, ...] = ()
     kinds: tuple[TaskKind, ...] = ()
     target: str | None = None
@@ -405,6 +440,15 @@ class EntityLink:
     source_id: SourceId
     role: TaskEntityRole = TaskEntityRole.discovered
     added_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SourceEntityLink:
+    """Like ``EntityLink``, for a source whose entities are keyed by its own numeric ids."""
+
+    entity_type: StrEnum
+    entity_id: int
+    role: TaskEntityRole = TaskEntityRole.discovered
 
 
 @dataclass(frozen=True, slots=True)

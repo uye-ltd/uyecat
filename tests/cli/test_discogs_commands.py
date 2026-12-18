@@ -4,6 +4,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from uuid import UUID
 
 import pytest
 from typer.testing import CliRunner
@@ -29,7 +30,7 @@ class Seen:
     report: DiscogsReport
 
 
-def no_database() -> DiscogsUnitOfWork:
+def no_database(task_id: UUID | None = None) -> DiscogsUnitOfWork:  # noqa: ARG001
     raise AssertionError("no database in this test")
 
 

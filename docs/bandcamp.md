@@ -22,6 +22,8 @@ covers (pages, an official API, an export) decides which implementation is allow
   restarts; `--max-requests` / `--max-releases` and Ctrl-C stop cleanly; releases that are gone
   are remembered. A refused access (`BandcampBlockedError`) ends the run as `failed`, keeping what
   was committed, and is never retried.
+- Every run that begins is a task in `ops.tasks` with links in `bandcamp.task_entities`;
+  `task resume` continues one. With the placeholders installed nothing begins, so nothing is recorded.
 - `infra/bandcamp/`: placeholder fetcher and parser raising `BandcampNotImplementedError`.
 - `SPOTIFY_SCRAPER_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads).
 
@@ -33,6 +35,8 @@ contains no HTML notion.
 - `BandcampFetcher.fetch(locator) -> BandcampDocument`: a locator (kind account / listing /
   release, a URL-like string, a page number) in, a text document out. It owns the transport,
   the rate limit (`requests_per_second`), the timeout and `request_count`.
+- `BandcampFetcher.check_ready()`: called first, before anything is recorded. It raises when there is
+  nothing to run with, as the placeholder does; an implementation usually does nothing here.
 - `BandcampParser`: `parse_account`, `parse_listing`, `parse_release`, document in, domain
   object out.
 

@@ -21,6 +21,8 @@ _BUILD_HINT = "Run `catalog build` to apply it."
 
 def render_build(report: CatalogBuildReport) -> None:
     table = Table(title="catalog build", show_header=False)
+    if report.task_id:
+        table.add_row("task", str(report.task_id))
     for key, value in report.counters.items():
         table.add_row(key, str(value))
     console.print(table)

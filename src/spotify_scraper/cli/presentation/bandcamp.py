@@ -24,6 +24,8 @@ def render_report(report: BandcampReport) -> None:
     table = Table(
         title=f"bandcamp {report.kind} {subject} - {report.status.value}", show_header=False
     )
+    if report.task_id:
+        table.add_row("task", str(report.task_id))
     for key, value in sorted(report.counters.items()):
         table.add_row(key, str(value))
     table.add_row("requests", str(report.requests))

@@ -14,6 +14,7 @@ from spotify_scraper.domain.catalog import (
     SourceKey,
     SourceSnapshot,
 )
+from spotify_scraper.domain.ports import TaskRepository
 
 
 class CatalogStore(Protocol):
@@ -83,6 +84,9 @@ class CatalogUnitOfWork(Protocol):
 
     @property
     def decisions(self) -> DecisionRepository: ...
+
+    @property
+    def tasks(self) -> TaskRepository: ...
 
     async def __aenter__(self) -> Self: ...
 

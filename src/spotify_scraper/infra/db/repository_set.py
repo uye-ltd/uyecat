@@ -20,7 +20,7 @@ class SqlAlchemyRepositories:
     ) -> None:
         identity = IdentityResolver(session)
         self.catalog = SqlAlchemyCatalogRepository(session, clock=clock, identity=identity)
-        self.tasks = SqlAlchemyTaskRepository(session, clock=clock, identity=identity)
+        self.tasks = SqlAlchemyTaskRepository(session, clock=clock)
         self.provenance = SqlAlchemyProvenanceRepository(session, clock=clock, identity=identity)
         self.payloads = SqlAlchemyRawPayloadRepository(session, clock=clock, identity=identity)
         self.quotas = SqlAlchemyQuotaRepository(session, clock=clock, identity=identity)

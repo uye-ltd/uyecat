@@ -5,6 +5,8 @@ import structlog
 import typer
 from alembic import command
 from alembic.config import Config
+from alembic.util import CommandError
+from rich.markup import escape
 from typer import Argument, Option, Typer
 
 from spotify_scraper.cli.runner import run_with_context
@@ -41,8 +43,15 @@ def downgrade(
         str, Argument(help="Target revision, e.g. base. Relative steps need a separator: -- -1.")
     ],
 ) -> None:
-    """Roll migrations back to *revision*."""
-    command.downgrade(alembic_config(), revision)
+    """Roll migrations back to *revision*.
+
+    Stops, changing nothing, where the older schema has no room for what is stored.
+    """
+    try:
+        command.downgrade(alembic_config(), revision)
+    except CommandError as exc:
+        console.print(f"[danger]{escape(str(exc))}[/danger]")
+        raise typer.Exit(1) from exc
 
 
 @app.command("current")
@@ -52,9 +61,12 @@ def current() -> None:
 
 
 RESET_WARNING = (
-    "This drops all tables: everything collected from Spotify, Discogs and Bandcamp, and the"
-    " catalog built from it. Only your Spotify login and your match decisions are kept. Continue?"
+    "This drops all tables: everything collected from Spotify, Discogs and Bandcamp, the"
+    " catalog built from it, and the task history. Only your Spotify login and your match"
+    " decisions are kept. Continue?"
 )
+# Read by migration ab1200000011: without it a downgrade refuses to lose other sources' tasks.
+ERASE_TASKS = "erase_tasks_of_other_sources"
 RESET_FAILED = (
     "[danger]The reset failed after dropping the tables. Your logins and match decisions are"
     " safe in the database schema db_reset_stash: fix the cause and run `db reset` again to get"
@@ -68,7 +80,8 @@ def reset(
 ) -> None:
     """Drop every table and re-apply all migrations.
 
-    This deletes all data collected from Spotify, Discogs and Bandcamp, and the catalog.
+    This deletes all data collected from Spotify, Discogs and Bandcamp, the catalog, and the
+    history of tasks.
 
     Your Spotify login and your match decisions (`catalog link`, `catalog reject`) are carried
     across. Use `auth logout` to unlink the account.
@@ -77,6 +90,7 @@ def reset(
         typer.confirm(RESET_WARNING, abort=True)
 
     config = alembic_config()
+    config.attributes[ERASE_TASKS] = True
     run_with_context(lambda ctx: ctx.reset_stash.stash())
     try:
         command.downgrade(config, "base")

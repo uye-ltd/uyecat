@@ -4,6 +4,7 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from uuid import UUID
 
 import pytest
 from typer.testing import CliRunner
@@ -31,7 +32,7 @@ class Seen:
     report: BandcampReport
 
 
-def no_database() -> BandcampUnitOfWork:
+def no_database(task_id: UUID | None = None) -> BandcampUnitOfWork:  # noqa: ARG001
     raise AssertionError("no database in this test")
 
 

@@ -16,8 +16,19 @@ from spotify_scraper.app.scan_library import (
     ScanRequest,
 )
 from spotify_scraper.app.scrape_artist import ScrapeArtistUseCase
+from spotify_scraper.app.scrape_bandcamp import (
+    BandcampAccountRequest,
+    BandcampReleaseRequest,
+    BandcampReport,
+)
+from spotify_scraper.app.scrape_discogs import (
+    TASK_KIND_OF_TARGET,
+    DiscogsReport,
+    DiscogsRequest,
+)
 from spotify_scraper.app.scrape_label import LabelReport, LabelRequest, ScrapeLabelUseCase
 from spotify_scraper.app.stop import StopController
+from spotify_scraper.app.tasks import RESTARTED
 from spotify_scraper.domain.errors import ScraperError
 from spotify_scraper.domain.models import (
     AlbumGroup,
@@ -25,6 +36,7 @@ from spotify_scraper.domain.models import (
     DeepScope,
     ScrapeTask,
     TaskKind,
+    TaskSource,
     TaskStatus,
 )
 from spotify_scraper.domain.ports import (
@@ -40,23 +52,50 @@ class TaskResumeError(ScraperError):
 
 
 type ResumeRequest = ScrapeRequest | LabelRequest | ScanRequest | DeepenRequest
-type ResumeReport = ScrapeReport | LabelReport | ScanReport | DeepenReport
+type SpotifyResumeReport = ScrapeReport | LabelReport | ScanReport | DeepenReport
+type ResumeReport = SpotifyResumeReport | DiscogsReport | BandcampReport
 
 
 @dataclass(frozen=True, slots=True)
 class ResumeSpec:
+    """A Spotify task to resume, and the authorization that takes."""
+
     task: ScrapeTask
     request: ResumeRequest
     user_auth: bool = False
     scopes: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class DiscogsResumeSpec:
+    task: ScrapeTask
+    request: DiscogsRequest
+
+
+@dataclass(frozen=True, slots=True)
+class BandcampResumeSpec:
+    task: ScrapeTask
+    request: BandcampAccountRequest | BandcampReleaseRequest
+
+
+type AnyResumeSpec = ResumeSpec | DiscogsResumeSpec | BandcampResumeSpec
+
+
 async def prepare_resume(
     factory: UnitOfWorkFactory, task_id: UUID, force: bool, defaults: ScrapeRequest
-) -> ResumeSpec:
+) -> AnyResumeSpec:
+    """Read a stored task back into the request that continues it, whatever its source."""
     task = (await ShowTaskUseCase(factory).execute(task_id)).task
+    if task.kind is TaskKind.catalog_build:
+        raise TaskResumeError(
+            "a catalog build starts over rather than being resumed; run `catalog build`"
+        )
     _check_resumable(task, force)
     try:
+        if task.source is TaskSource.discogs:
+            return DiscogsResumeSpec(task, _discogs_request(task))
+        if task.source is TaskSource.bandcamp:
+            return BandcampResumeSpec(task, _bandcamp_request(task))
         return _decode(task, defaults)
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise TaskResumeError(f"task {task.id} has invalid parameters: {exc}") from exc
@@ -101,7 +140,7 @@ class ResumeTaskUseCase:
         self._progress = progress
         self._allow_undocumented = allow_undocumented
 
-    async def execute(self, spec: ResumeSpec) -> ResumeReport:
+    async def execute(self, spec: ResumeSpec) -> SpotifyResumeReport:
         request = spec.request
         artist = ScrapeArtistUseCase(
             self._gateway,
@@ -142,6 +181,30 @@ def _check_resumable(task: ScrapeTask, force: bool) -> None:
         )
     if bool(task.params.get("dry_run")):
         raise TaskResumeError(f"task {task.id} was a dry run and cannot be resumed")
+
+
+def _discogs_request(task: ScrapeTask) -> DiscogsRequest:
+    targets = {kind: target for target, kind in TASK_KIND_OF_TARGET.items()}
+    return DiscogsRequest(
+        target_type=targets[task.kind],
+        target_id=int(task.target or ""),
+        force=_restart_pending(task),
+        all_roles=_boolean(task.params, "all_roles", False),
+        store_raw_payloads=_boolean(task.params, "store_raw_payloads", True),
+    )
+
+
+def _bandcamp_request(task: ScrapeTask) -> BandcampAccountRequest | BandcampReleaseRequest:
+    url = _string({}, "target", task.target)
+    raw = _boolean(task.params, "store_raw_payloads", True)
+    if task.kind is TaskKind.release:
+        return BandcampReleaseRequest(url, store_raw_payloads=raw)
+    return BandcampAccountRequest(url, force=_restart_pending(task), store_raw_payloads=raw)
+
+
+def _restart_pending(task: ScrapeTask) -> bool:
+    """Whether ``--force`` still has to restart the listing: once per task, not per attempt."""
+    return _boolean(task.params, "force", False) and not task.counters.get(RESTARTED)
 
 
 def _artist_request(task: ScrapeTask, defaults: ScrapeRequest) -> ScrapeRequest:

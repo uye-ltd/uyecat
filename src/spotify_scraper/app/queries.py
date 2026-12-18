@@ -123,7 +123,7 @@ class ShowTaskUseCase:
                 raise TaskNotFoundError(f"no task with id {task_id}")
             return TaskSummary(
                 task=task,
-                entity_counts=await uow.provenance.task_entity_counts(task_id),
+                entity_counts=await uow.provenance.task_entity_counts(task_id, task.source),
                 children=await uow.tasks.child_tasks(task_id),
             )
 

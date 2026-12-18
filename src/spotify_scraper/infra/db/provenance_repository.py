@@ -1,6 +1,7 @@
 """SQL adapter for provenance."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import case, func, select
@@ -12,14 +13,23 @@ from spotify_scraper.domain.models import (
     ScrapeTask,
     SourceId,
     TaskEntityRole,
+    TaskSource,
 )
 from spotify_scraper.infra.db import mappers
+from spotify_scraper.infra.db.bandcamp.models import BandcampTaskEntityRow
 from spotify_scraper.infra.db.chunks import chunked
+from spotify_scraper.infra.db.discogs.models import DiscogsTaskEntityRow
 from spotify_scraper.infra.db.models import (
     TaskEntityRow,
     TaskRow,
 )
 from spotify_scraper.infra.db.repository_base import SqlRepositoryBase, _dedupe
+
+_TASK_ENTITIES: Mapping[TaskSource, type[Any]] = {
+    TaskSource.spotify: TaskEntityRow,
+    TaskSource.discogs: DiscogsTaskEntityRow,
+    TaskSource.bandcamp: BandcampTaskEntityRow,
+}
 
 
 class SqlAlchemyProvenanceRepository(SqlRepositoryBase):
@@ -78,14 +88,19 @@ class SqlAlchemyProvenanceRepository(SqlRepositoryBase):
                 )
             )
 
-    async def task_entity_counts(self, task_id: UUID) -> dict[str, int]:
+    async def task_entity_counts(
+        self, task_id: UUID, source: TaskSource = TaskSource.spotify
+    ) -> dict[str, int]:
+        model = _TASK_ENTITIES.get(source)
+        if model is None:  # a catalog build sees every entity there is, so it links none
+            return {}
         stmt = (
-            select(TaskEntityRow.entity_type, func.count())
-            .where(TaskEntityRow.task_id == task_id)
-            .group_by(TaskEntityRow.entity_type)
+            select(model.entity_type, func.count())
+            .where(model.task_id == task_id)
+            .group_by(model.entity_type)
         )
         rows = (await self._session.execute(stmt)).all()
-        return {entity_type.value: total for entity_type, total in rows}
+        return {str(entity_type): total for entity_type, total in rows}
 
     async def tasks_for_entity(
         self,

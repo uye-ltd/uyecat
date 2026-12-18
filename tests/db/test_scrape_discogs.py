@@ -133,7 +133,7 @@ def run(
         stop = StopController(limits, meter=RunMeter(gateway))
         use_case = ScrapeDiscogsUseCase(
             gateway,
-            lambda: SqlAlchemyDiscogsUnitOfWork(session_factory),
+            lambda task_id=None: SqlAlchemyDiscogsUnitOfWork(session_factory, task_id=task_id),
             stop=stop,
             release_batch=batch,
         )
@@ -316,7 +316,9 @@ async def test_total_requests_do_not_depend_on_interruptions(
         while status is TaskStatus.partial:
             stop = StopController(limits, meter=RunMeter(gateway))
             use_case = ScrapeDiscogsUseCase(
-                gateway, lambda: SqlAlchemyDiscogsUnitOfWork(session_factory), stop=stop
+                gateway,
+                lambda task_id=None: SqlAlchemyDiscogsUnitOfWork(session_factory, task_id=task_id),
+                stop=stop,
             )
             report = await use_case.execute(DiscogsRequest(DiscogsTarget.artist, ARTIST))
             status = report.status

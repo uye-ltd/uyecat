@@ -164,8 +164,8 @@ async def discogs_context(
         client = DiscogsHttpClient(http, settings.discogs)
         session_factory = create_session_factory(engine)
 
-        def uow_factory() -> SqlAlchemyDiscogsUnitOfWork:
-            return SqlAlchemyDiscogsUnitOfWork(session_factory)
+        def uow_factory(task_id: UUID | None = None) -> SqlAlchemyDiscogsUnitOfWork:
+            return SqlAlchemyDiscogsUnitOfWork(session_factory, task_id=task_id)
 
         yield DiscogsContext(
             settings=settings,
@@ -206,8 +206,8 @@ async def bandcamp_context(
         async with open_bandcamp(settings.bandcamp) as (fetcher, parser):
             session_factory = create_session_factory(engine)
 
-            def uow_factory() -> SqlAlchemyBandcampUnitOfWork:
-                return SqlAlchemyBandcampUnitOfWork(session_factory)
+            def uow_factory(task_id: UUID | None = None) -> SqlAlchemyBandcampUnitOfWork:
+                return SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id)
 
             yield BandcampContext(
                 settings=settings,

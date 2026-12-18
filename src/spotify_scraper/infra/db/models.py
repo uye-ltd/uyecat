@@ -2,10 +2,11 @@
 
 Primary keys are surrogate ``bigserial`` values; provider ids live in the ``*_external_ids``
 tables. Child collections (images, copyrights, credits, markets) are replaced wholesale when
-their parent is re-scraped. Every table lives in the ``spotify`` schema; native enum types stay
-in ``public``.
+their parent is re-scraped. Every table lives in the ``spotify`` schema but the task journal,
+which all sources share and which lives in ``ops``; native enum types stay in ``public``.
 """
 
+from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Any
 from uuid import UUID
@@ -13,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import (
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Enum,
@@ -31,6 +33,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from spotify_scraper.domain.models import (
+    TASK_KINDS,
     AlbumGroup,
     AlbumType,
     DataSource,
@@ -38,11 +41,11 @@ from spotify_scraper.domain.models import (
     ReleaseDatePrecision,
     RestrictionReason,
     TaskEntityRole,
-    TaskKind,
     TaskStatus,
 )
 
 SPOTIFY_SCHEMA = "spotify"
+OPS_SCHEMA = "ops"
 
 NAMING_CONVENTION = {
     "ix": "ix_%(table_name)s_%(column_0_N_name)s",
@@ -59,7 +62,6 @@ _restriction_reason = Enum(RestrictionReason, name="restriction_reason", native_
 _entity_type = Enum(EntityType, name="entity_type", native_enum=True)
 _data_source = Enum(DataSource, name="data_source", native_enum=True)
 _task_status = Enum(TaskStatus, name="task_status", native_enum=True)
-_task_kind = Enum(TaskKind, name="task_kind", native_enum=True)
 _task_entity_role = Enum(TaskEntityRole, name="task_entity_role", native_enum=True)
 
 
@@ -415,17 +417,31 @@ class OAuthTokenRow(Base):
     )
 
 
+def one_of(column: str, values: Iterable[str]) -> str:
+    return f"{column} IN ({', '.join(f"'{value}'" for value in values)})"
+
+
+_SOURCE_KINDS = " OR ".join(
+    f"(source = '{source}' AND {one_of('kind', kinds)})" for source, kinds in TASK_KINDS.items()
+)
+
+
 class TaskRow(Base):
-    """One scraping job. ``target`` and ``params`` are interpreted according to ``kind``."""
+    """One job of any source.
+
+    ``target`` and ``params`` are interpreted according to ``source`` and ``kind``. A CHECK says
+    which kinds a source has, so a task no command could resume cannot be stored.
+    """
 
     __tablename__ = "tasks"
 
     id: Mapped[UUID] = mapped_column(primary_key=True)
-    kind: Mapped[TaskKind] = mapped_column(_task_kind)
+    source: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
     target: Mapped[str | None] = mapped_column(Text)
     params: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
     # Composite jobs will hang per-item subtasks off this; flat runs leave it NULL.
-    parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
+    parent_id: Mapped[UUID | None] = mapped_column(ForeignKey("ops.tasks.id", ondelete="CASCADE"))
     status: Mapped[TaskStatus] = mapped_column(_task_status)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -436,9 +452,13 @@ class TaskRow(Base):
     error: Mapped[str | None] = mapped_column(Text)
 
     __table_args__ = (
+        CheckConstraint(one_of("source", TASK_KINDS), name="source"),
+        CheckConstraint(_SOURCE_KINDS, name="source_kind"),
         Index("ix_tasks_kind_started_at", "kind", "started_at"),
+        Index("ix_tasks_source_kind_started_at", "source", "kind", "started_at"),
         Index("ix_tasks_target", "target"),
         Index("ix_tasks_params", "params", postgresql_using="gin"),
+        {"schema": OPS_SCHEMA},
     )
 
 
@@ -454,7 +474,7 @@ class TaskEntityRow(Base):
     __tablename__ = "task_entities"
 
     task_id: Mapped[UUID] = mapped_column(
-        ForeignKey("tasks.id", ondelete="CASCADE"), primary_key=True
+        ForeignKey("ops.tasks.id", ondelete="CASCADE"), primary_key=True
     )
     entity_type: Mapped[EntityType] = mapped_column(_entity_type, primary_key=True)
     entity_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -469,6 +489,22 @@ class TaskEntityRow(Base):
         Index("ix_task_entities_role", "role"),
         Index("ix_task_entities_added_at", "added_at"),
     )
+
+
+class SourceTaskEntityMixin:
+    """``task_entities`` of a source keyed by its own numeric ids. The rules are the same.
+
+    ``entity_id`` is an id of the source, not a foreign key: the table is polymorphic.
+    """
+
+    task_id: Mapped[UUID] = mapped_column(
+        ForeignKey("ops.tasks.id", ondelete="CASCADE"), primary_key=True
+    )
+    entity_type: Mapped[str] = mapped_column(Text, primary_key=True)
+    entity_id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    role: Mapped[str] = mapped_column(Text)
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class CatalogCompletionRow(Base):

@@ -76,6 +76,7 @@ class FakeBandcamp:
     missing: set[tuple[BandcampItemType, int]] = field(default_factory=set)
     failures: dict[str, Exception] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
+    not_ready: Exception | None = None
 
     @property
     def request_count(self) -> int:
@@ -83,6 +84,10 @@ class FakeBandcamp:
 
     def count(self, prefix: str) -> int:
         return sum(1 for call in self.calls if call.startswith(prefix))
+
+    def check_ready(self) -> None:
+        if self.not_ready is not None:
+            raise self.not_ready
 
     async def fetch(self, locator: BandcampLocator) -> BandcampDocument:
         if locator.kind is BandcampDocumentKind.account:

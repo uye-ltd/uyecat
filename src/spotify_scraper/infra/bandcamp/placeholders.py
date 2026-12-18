@@ -22,6 +22,9 @@ class PlaceholderFetcher:
     def request_count(self) -> int:
         return 0
 
+    def check_ready(self) -> None:
+        raise BandcampNotImplementedError
+
     async def fetch(self, locator: BandcampLocator) -> BandcampDocument:  # noqa: ARG002
         raise BandcampNotImplementedError
 

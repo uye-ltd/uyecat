@@ -63,7 +63,7 @@ from spotify_scraper.infra.db.catalog.models import (
 from spotify_scraper.infra.db.catalog.repository import SqlAlchemyCatalogStore
 from spotify_scraper.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
 from spotify_scraper.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
-from spotify_scraper.infra.db.models import Base
+from spotify_scraper.infra.db.models import OPS_SCHEMA, Base
 from spotify_scraper.infra.db.repository_set import SqlAlchemyRepositories
 from tests.conftest import make_settings
 from tests.db.factories import make_album, make_artist, make_link, make_track, sid
@@ -75,7 +75,7 @@ Build = Callable[[], Awaitable[dict[str, int]]]
 
 S, D, B = CatalogSource.spotify, CatalogSource.discogs, CatalogSource.bandcamp
 UPC = "5060003470021"
-SOURCES = [t for t in Base.metadata.sorted_tables if t.schema != CATALOG_SCHEMA]
+SOURCES = [t for t in Base.metadata.sorted_tables if t.schema not in (CATALOG_SCHEMA, OPS_SCHEMA)]
 CATALOG = [t for t in Base.metadata.sorted_tables if t.schema == CATALOG_SCHEMA]
 
 

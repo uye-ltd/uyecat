@@ -1,4 +1,4 @@
-"""SQL adapter for tasks."""
+"""SQL adapter for the task journal shared by every source."""
 
 from uuid import UUID
 
@@ -13,10 +13,10 @@ from spotify_scraper.infra.db import mappers
 from spotify_scraper.infra.db.models import (
     TaskRow,
 )
-from spotify_scraper.infra.db.repository_base import SqlRepositoryBase
+from spotify_scraper.infra.db.repository_base import SqlWriteBase
 
 
-class SqlAlchemyTaskRepository(SqlRepositoryBase):
+class SqlAlchemyTaskRepository(SqlWriteBase):
     async def save_task(self, task: ScrapeTask) -> None:
         await self._upsert(TaskRow, [mappers.task_row(task)])
 
@@ -29,6 +29,8 @@ class SqlAlchemyTaskRepository(SqlRepositoryBase):
         self, filters: TaskListFilter, *, limit: int, offset: int
     ) -> tuple[list[ScrapeTask], int]:
         predicates: list[ColumnElement[bool]] = []
+        if filters.sources:
+            predicates.append(TaskRow.source.in_(filters.sources))
         if filters.statuses:
             predicates.append(TaskRow.status.in_(filters.statuses))
         if filters.kinds:

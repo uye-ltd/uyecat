@@ -121,7 +121,7 @@ def run(
         use_case = ScrapeBandcampUseCase(
             world,
             world,
-            lambda: SqlAlchemyBandcampUnitOfWork(session_factory),
+            lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
             stop=stop,
             release_batch=batch,
         )
@@ -468,7 +468,7 @@ async def test_other_schemas_are_untouched(
 
     async with session_factory() as session:
         for table in Base.metadata.sorted_tables:
-            if table.schema == "bandcamp":
+            if table.schema in ("bandcamp", "ops"):  # `ops` is the journal every source writes
                 continue
             rows = await session.scalar(select(func.count()).select_from(table))
             assert rows == 0, table.fullname
@@ -482,7 +482,7 @@ def single(
         use_case = ScrapeBandcampUseCase(
             world,
             world,
-            lambda: SqlAlchemyBandcampUnitOfWork(session_factory),
+            lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
             stop=StopController(NO_LIMITS, meter=RunMeter(world)),
         )
         return await use_case.execute_release(BandcampReleaseRequest(url, store_raw_payloads=raw))

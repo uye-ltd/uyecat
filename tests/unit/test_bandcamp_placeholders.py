@@ -47,6 +47,8 @@ async def test_the_fetcher_refuses_without_a_request() -> None:
     fetcher = PlaceholderFetcher()
 
     with pytest.raises(BandcampNotImplementedError):
+        fetcher.check_ready()
+    with pytest.raises(BandcampNotImplementedError):
         await fetcher.fetch(LOCATOR)
 
     assert fetcher.request_count == 0

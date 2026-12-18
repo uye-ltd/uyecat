@@ -78,6 +78,10 @@ class CatalogBusyError(CatalogBuildError):
     """Another build is running."""
 
 
+class CatalogBuildStoppedError(CatalogBuildError):
+    """The build was asked to stop."""
+
+
 class InvalidSourceKeyError(ScraperError):
     """The text is not a ``source:key`` of the kind it was given for."""
 

@@ -40,7 +40,9 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from spotify_scraper.infra.db.models import Base
+from spotify_scraper.domain.discogs import DiscogsEntityType
+from spotify_scraper.domain.models import TaskEntityRole
+from spotify_scraper.infra.db.models import Base, SourceTaskEntityMixin, one_of
 
 DISCOGS_SCHEMA = "discogs"
 
@@ -305,5 +307,18 @@ class DiscogsMasterListingRow(Base):
     __table_args__ = (
         CheckConstraint("target_type IN ('artist', 'label')", name="target_type"),
         Index("ix_master_listings_master_id", "master_id"),
+        _schema(),
+    )
+
+
+class DiscogsTaskEntityRow(SourceTaskEntityMixin, Base):
+    """Which task saw which entity. Accumulates; only deleting the task removes rows."""
+
+    __tablename__ = "task_entities"
+
+    __table_args__ = (
+        CheckConstraint(one_of("entity_type", DiscogsEntityType), name="entity_type"),
+        CheckConstraint(one_of("role", TaskEntityRole), name="role"),
+        Index("ix_task_entities_entity_type_entity_id", "entity_type", "entity_id"),
         _schema(),
     )

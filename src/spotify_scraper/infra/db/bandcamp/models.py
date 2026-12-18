@@ -33,7 +33,9 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
-from spotify_scraper.infra.db.models import Base
+from spotify_scraper.domain.bandcamp import BandcampEntityType
+from spotify_scraper.domain.models import TaskEntityRole
+from spotify_scraper.infra.db.models import Base, SourceTaskEntityMixin, one_of
 
 BANDCAMP_SCHEMA = "bandcamp"
 
@@ -201,3 +203,16 @@ class BandcampSyncStateRow(Base):
     refetch_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (_schema(),)
+
+
+class BandcampTaskEntityRow(SourceTaskEntityMixin, Base):
+    """Which task saw which entity. Accumulates; only deleting the task removes rows."""
+
+    __tablename__ = "task_entities"
+
+    __table_args__ = (
+        CheckConstraint(one_of("entity_type", BandcampEntityType), name="entity_type"),
+        CheckConstraint(one_of("role", TaskEntityRole), name="role"),
+        Index("ix_task_entities_entity_type_entity_id", "entity_type", "entity_id"),
+        _schema(),
+    )

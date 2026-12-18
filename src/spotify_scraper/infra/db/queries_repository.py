@@ -7,6 +7,7 @@ from sqlalchemy import CompoundSelect, Select, and_, func, select
 
 from spotify_scraper.domain.models import (
     DEFAULT_CATALOG_PROFILE,
+    TASK_KINDS,
     AlbumGroup,
     AlbumType,
     Artist,
@@ -23,6 +24,7 @@ from spotify_scraper.domain.models import (
     SourceId,
     TaskEntityRole,
     TaskKind,
+    TaskSource,
 )
 from spotify_scraper.infra.db import mappers
 from spotify_scraper.infra.db.models import (
@@ -262,7 +264,11 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
     def _artists_seen_by(
         self, sources: Sequence[TaskKind], scope: DeepScope
     ) -> CompoundSelect[tuple[int]]:
-        """Artist ids a task of these kinds saw, narrowed to the credits *scope* asks for."""
+        """Artist ids a Spotify task of these kinds saw, narrowed to the credits of *scope*.
+
+        Other sources share the journal, and some of the kinds, but not these entities.
+        """
+        from_sources = and_(TaskRow.source == TaskSource.spotify, TaskRow.kind.in_(sources))
         album_credits = (
             select(AlbumArtistRow.artist_id)
             .join(
@@ -273,7 +279,7 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
                 ),
             )
             .join(TaskRow, TaskRow.id == TaskEntityRow.task_id)
-            .where(TaskRow.kind.in_(sources))
+            .where(from_sources)
         )
         track_credits = (
             select(TrackArtistRow.artist_id)
@@ -285,7 +291,7 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
                 ),
             )
             .join(TaskRow, TaskRow.id == TaskEntityRow.task_id)
-            .where(TaskRow.kind.in_(sources))
+            .where(from_sources)
         )
         # An artist the task enumerated is the collection itself, not a credit on one, so
         # it belongs in either scope: `library deepen --from followed` means the artists
@@ -295,7 +301,7 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
             .join(TaskRow, TaskRow.id == TaskEntityRow.task_id)
             .where(
                 TaskEntityRow.entity_type == EntityType.artist,
-                TaskRow.kind.in_(sources),
+                from_sources,
                 TaskEntityRow.role.in_((TaskEntityRole.target, TaskEntityRole.member)),
             )
         )
@@ -327,7 +333,7 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         # The same selection `deepen` makes, so the two numbers cannot disagree: an artist
         # no task ever credited has nothing to walk from and is not owed.
         owed = await self.count_artists_to_deepen(
-            sources=list(TaskKind), scope=DeepScope.all, stale_before=stale_before
+            sources=TASK_KINDS[TaskSource.spotify], scope=DeepScope.all, stale_before=stale_before
         )
         return LibraryStatus(
             playlists=counts["playlists"],

@@ -39,6 +39,7 @@ from spotify_scraper.domain.models import (
     TaskEntityRole,
     TaskKind,
     TaskListFilter,
+    TaskSource,
     Track,
 )
 from spotify_scraper.domain.ports import (
@@ -233,6 +234,8 @@ class FakeCatalogRepository:
         self, filters: TaskListFilter, *, limit: int, offset: int
     ) -> tuple[list[ScrapeTask], int]:
         tasks = list(reversed(self.tasks))
+        if filters.sources:
+            tasks = [task for task in tasks if task.source in filters.sources]
         if filters.statuses:
             tasks = [task for task in tasks if task.status in filters.statuses]
         if filters.kinds:
@@ -252,7 +255,11 @@ class FakeCatalogRepository:
     async def child_tasks(self, task_id: UUID) -> list[ScrapeTask]:
         return [task for task in self.tasks if task.parent_id == task_id]
 
-    async def task_entity_counts(self, task_id: UUID) -> dict[str, int]:
+    async def task_entity_counts(
+        self, task_id: UUID, source: TaskSource = TaskSource.spotify
+    ) -> dict[str, int]:
+        if source is not TaskSource.spotify:
+            return {}
         counts: dict[str, int] = {}
         for link in self.entity_links.values():
             if link.task_id == task_id:

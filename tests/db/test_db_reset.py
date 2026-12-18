@@ -141,6 +141,52 @@ def test_an_older_database_without_the_tables_can_be_reset(
     assert not has_stash(scratch)
 
 
+DISCOGS_TASK = (
+    "INSERT INTO ops.tasks (id, source, kind, target, params, status, started_at, counters)"
+    " VALUES ('00000000-0000-0000-0000-000000000001', 'discogs', 'label', '9', '{}',"
+    " 'succeeded', now(), '{}')"
+)
+DISCOGS_LINK = (
+    "INSERT INTO discogs.task_entities"
+    " (task_id, entity_type, entity_id, role, first_seen_at, last_seen_at)"
+    " VALUES ('00000000-0000-0000-0000-000000000001', 'label', 9, 'target', now(), now())"
+)
+
+
+def test_a_reset_passes_where_a_plain_downgrade_refuses_to_lose_other_sources_tasks(
+    scratch: str, reset: Callable[..., str]
+) -> None:
+    command.upgrade(alembic_config(scratch), "head")
+    sql(
+        scratch,
+        TOKEN.format(schema="spotify"),
+        DECISION.format(key="a", decision="confirm"),
+        DISCOGS_TASK,
+        DISCOGS_LINK,
+    )
+
+    refused = CliRunner().invoke(app, ["db", "downgrade", "base"])
+
+    assert refused.exit_code == 1
+    assert "discogs: 1" in " ".join(refused.output.split())
+    assert sql(scratch, "SELECT source FROM ops.tasks") == [("discogs",)]
+    assert sql(scratch, "SELECT entity_id FROM discogs.task_entities") == [(9,)]
+    assert decisions(scratch) == [KEPT_DECISION]
+    assert logins(scratch) == [KEPT_LOGIN]
+
+    output = reset()
+
+    assert "Kept 1 stored login(s)" in output
+    assert "Kept 1 match decision(s)" in output
+    assert sql(scratch, "SELECT count(*) FROM ops.tasks") == [(0,)]
+    assert decisions(scratch) == [KEPT_DECISION]
+    assert logins(scratch) == [KEPT_LOGIN]
+
+    # The permission was for that one reset: a later downgrade refuses again.
+    sql(scratch, DISCOGS_TASK)
+    assert CliRunner().invoke(app, ["db", "downgrade", "ab1200000010"]).exit_code == 1
+
+
 def test_a_failed_upgrade_loses_nothing_and_the_next_reset_restores(
     scratch: str, reset: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -20,6 +20,7 @@ Common rules for implementers
 from collections.abc import Sequence
 from types import TracebackType
 from typing import Protocol, Self, runtime_checkable
+from uuid import UUID
 
 from spotify_scraper.domain.bandcamp import (
     BandcampAccount,
@@ -32,6 +33,7 @@ from spotify_scraper.domain.bandcamp import (
     ListedRelease,
     SyncState,
 )
+from spotify_scraper.domain.ports import SourceProvenance, TaskRepository
 
 
 class BandcampFetcher(Protocol):
@@ -40,6 +42,15 @@ class BandcampFetcher(Protocol):
     @property
     def request_count(self) -> int:
         """Fetches issued by this process so far; ``--max-requests`` is checked against it."""
+        ...
+
+    def check_ready(self) -> None:
+        """Say before any work whether fetching is possible at all.
+
+        Called once per run, first. Raise a ``ScraperError`` when there is nothing to run with
+        (no implementation, no permission, a missing key): the command then fails and leaves
+        no trace in the task history. Must not send a request; usually does nothing.
+        """
         ...
 
     async def fetch(self, locator: BandcampLocator) -> BandcampDocument:
@@ -175,9 +186,11 @@ class BandcampRepository(Protocol):
 
 @runtime_checkable
 class BandcampUnitOfWork(Protocol):
-    """Transaction boundary exposing the Bandcamp repository."""
+    """Transaction boundary exposing the Bandcamp repository and the task journal."""
 
     bandcamp: BandcampRepository
+    provenance: SourceProvenance
+    tasks: TaskRepository
 
     async def __aenter__(self) -> Self: ...
 
@@ -194,4 +207,6 @@ class BandcampUnitOfWork(Protocol):
 
 
 class BandcampUnitOfWorkFactory(Protocol):
-    def __call__(self) -> BandcampUnitOfWork: ...
+    """Opens a unit of work; given a task, every entity written in it is linked to that task."""
+
+    def __call__(self, task_id: UUID | None = None) -> BandcampUnitOfWork: ...

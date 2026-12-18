@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from types import TracebackType
 from typing import Protocol, Self, runtime_checkable
+from uuid import UUID
 
 from spotify_scraper.domain.discogs import (
     DiscogsArtist,
@@ -20,6 +21,7 @@ from spotify_scraper.domain.discogs import (
     PendingMaster,
     SyncState,
 )
+from spotify_scraper.domain.ports import SourceProvenance, TaskRepository
 
 
 @runtime_checkable
@@ -125,9 +127,11 @@ class DiscogsRepository(Protocol):
 
 @runtime_checkable
 class DiscogsUnitOfWork(Protocol):
-    """Transaction boundary exposing the Discogs repository."""
+    """Transaction boundary exposing the Discogs repository and the task journal."""
 
     discogs: DiscogsRepository
+    provenance: SourceProvenance
+    tasks: TaskRepository
 
     async def __aenter__(self) -> Self: ...
 
@@ -144,7 +148,9 @@ class DiscogsUnitOfWork(Protocol):
 
 
 class DiscogsUnitOfWorkFactory(Protocol):
-    def __call__(self) -> DiscogsUnitOfWork: ...
+    """Opens a unit of work; given a task, every entity written in it is linked to that task."""
+
+    def __call__(self, task_id: UUID | None = None) -> DiscogsUnitOfWork: ...
 
 
 class DiscogsGateway(Protocol):

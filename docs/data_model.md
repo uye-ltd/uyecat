@@ -2,17 +2,19 @@
 
 ## Schemas
 
-One database, one PostgreSQL schema per source, and one that brings them together:
+One database, one PostgreSQL schema per source, one that brings them together and one for the
+history of runs:
 
 | Schema | Contents | Filled by |
 |---|---|---|
-| `spotify` | Everything from Spotify, plus tasks, provenance and your login | `scrape`, `library`, `auth` |
+| `ops` | `tasks`: every run of every source, and every catalog build | all of them |
+| `spotify` | Everything from Spotify, its provenance and your login | `scrape`, `library`, `auth` |
 | `discogs` | Discogs artists, labels, masters and releases | `discogs` |
 | `bandcamp` | Bandcamp accounts and releases (scaffold, empty for now) | `bandcamp` |
 | `catalog` | The same artists, labels and releases linked across sources | `catalog build` |
 | `public` | Enum types, `alembic_version` and the `blue_tracks` view | migrations |
 
-A source never writes to another one's schema, and only `catalog build` reads them all. Raw SQL
+Apart from the shared journal in `ops`, a source never writes to another one's schema, and only `catalog build` reads them all. Raw SQL
 must name the schema. `public.blue_tracks` reads `spotify` only and is not connected to `catalog`.
 
 ## Identity (schema `spotify`)
@@ -40,7 +42,7 @@ recording on two releases yields two tracks sharing one ISRC, so it cannot be an
 
 Enumerations are native PostgreSQL types.
 
-All tables below live in the PostgreSQL schema `spotify` (`spotify.artists`, …). The enum types,
+The tables of the next section live in the PostgreSQL schema `spotify` (`spotify.artists`, …). The enum types,
 `alembic_version` and the `blue_tracks` view stay in `public`; the view reads the `spotify`
 tables and keeps its columns, because another project queries it.
 
@@ -63,20 +65,44 @@ tables and keeps its columns, because another project queries it.
 | `oauth_tokens` | Your Spotify authorization — see [Authorization](auth.md) |
 | `rate_limits` | The newest quota refusal per endpoint group, with when it resets |
 | `catalog_completions` | Which artists have had a full catalogue walk, per source and profile |
-| `tasks` | One row per scraping job: kind, target, params, status, counters, error |
 | `task_entities` | Which task saw which entity, in what role — accumulated across runs |
 
-## Tasks
+## Tasks (schema `ops`)
 
-A task is one unit of scraping work. `kind` says what it was asked to collect, `target` is the
-thing it was pointed at, and `params` is a JSONB blob holding
-everything else — market, include groups, the flags in effect. Keeping parameters in JSONB means a
-new kind of task ("all artists in playlist N", "everyone with a release on label Z") needs a new
-enum value and nothing else in the schema.
+`ops.tasks` holds one row per run, whatever its source. `source` and `kind` say what it was asked to
+do, `target` is the thing it was pointed at, and `params` is a JSONB blob holding everything else:
+market, include groups, the flags in effect. `status`, `counters` and `error` say how it went.
 
-`parent_id` links each full artist scrape to the deepening task that selected it.
+| `source` | `kind` | `target` |
+|---|---|---|
+| `spotify` | `artist_catalog`, `followed_artists`, `saved_tracks`, `saved_albums`, `my_playlists`, `playlist`, `deepen`, `label` | depends on the kind |
+| `discogs` | `artist_catalog`, `label` | the Discogs id |
+| `bandcamp` | `account`, `release` | the URL |
+| `catalog` | `catalog_build` | none |
+
+A CHECK allows exactly these pairs. A new kind needs a migration of that CHECK and an entry in
+`TASK_KINDS` (`domain/models.py`).
+
+- Counters are committed in the same transaction as the data they count. A resumed task adds to
+  them; `attempt_counters` holds the last attempt alone.
+- Discogs and Bandcamp tasks also count `requests`. Running a finished collection again is a
+  `succeeded` task with zero of them.
+- Ctrl-C, a budget or a spent allowance gives `partial`, an error gives `failed` with its text. An
+  unexpected error outside Spotify is recorded by its type only, since its text may quote stored data.
+- A run that cannot begin (a malformed URL, the Bandcamp placeholders) leaves no task.
+- A catalog build writes its task outside its own transaction, so a build that was rolled back is
+  still in the history.
+
+`parent_id` links each full artist scrape to the deepening task that selected it. An interrupted
+`library deepen` therefore keeps the artists it finished, each with its own status and counters.
+
+The journal is history. Where a collection goes on from is the business of `discogs.sync_state` and
+`bandcamp.sync_state`.
 
 ## Provenance: `task_entities`
+
+Each source has a `task_entities` table in its own schema. This section describes
+`spotify.task_entities`; the [others](#provenance-in-discogs-and-bandcamp) follow the same rules.
 
 Every artist, album and track written during a task gets a row here, so you can always ask which
 job brought an entity in — and, from the other side, exactly what a given task produced.
@@ -114,7 +140,7 @@ deleted in normal operation.
 -- Which tasks found this artist?
 select t.kind, t.started_at, e.first_seen_at
 from spotify.task_entities e
-join spotify.tasks t on t.id = e.task_id
+join ops.tasks t on t.id = e.task_id
 join spotify.artist_external_ids x on x.artist_id = e.entity_id and x.source = 'spotify'
 where e.entity_type = 'artist' and x.external_id = '4Z8W4fKeB5YxbusRsdQVPb'
 order by t.started_at desc;
@@ -122,6 +148,20 @@ order by t.started_at desc;
 -- What did this task produce?
 select entity_type, count(*) from spotify.task_entities where task_id = '...' group by entity_type;
 ```
+
+### Provenance in Discogs and Bandcamp
+
+`discogs.task_entities` and `bandcamp.task_entities` hold `(task_id, entity_type, entity_id)`, `role`,
+`first_seen_at` and `last_seen_at`. `entity_id` is the source's own id.
+
+| | `entity_type` | `target` | `member` | `discovered` |
+|---|---|---|---|---|
+| `discogs` | `artist`, `label`, `master`, `release` | The artist or label collected | Releases it lists, editions of listed masters included | Masters, credited artists, labels |
+| `bandcamp` | `account`, `album`, `track` | The account, or the single release | Releases the account lists | Sellers |
+
+Albums and tracks on Bandcamp are separate id spaces, so `album` and `track` are the two types of
+release; the tracks of an album are not linked. A run links what it listed or fetched itself: a
+re-run with nothing left to do links its target only. A catalog build links nothing.
 
 ## Backfilling from stored payloads
 
@@ -153,17 +193,6 @@ present, so the missing columns are never touched.
 `raw_payloads` deliberately has no `task_id`: it is a cache of the latest response per endpoint,
 overwritten on every fetch, not an entity a task discovered.
 
-## Task kinds
-
-`tasks.kind` says what a job was asked to collect: `artist_catalog`, `followed_artists`,
-`saved_tracks`, `saved_albums`, `my_playlists`, `playlist`, `deepen`, `label`. `target` is what it was pointed at and
-`params` is a JSONB blob of everything kind-specific, so a new kind needs an enum value and no
-schema change.
-
-`parent_id` links a child to the job that spawned it. A `library followed --deep` run is one
-`followed_artists` task with an `artist_catalog` child per artist, each with its own status and
-counters — so an interrupted sweep keeps the artists it finished.
-
 ## Two kinds of artist link
 
 `album_artists` records who is **credited on the release**. `artist_albums` records that a release
@@ -181,7 +210,7 @@ was scraped in full. Scraping that artist later fills the row in and clears the 
 
 - Provider ids resolve to the same internal id every time, so re-scraping never duplicates an
   entity or renumbers it.
-- Parent rows (`artists`, `albums`, `tracks`, `playlists`, `raw_payloads`, `tasks`) use
+- Parent rows (`artists`, `albums`, `tracks`, `playlists`, `raw_payloads`, `ops.tasks`) use
   `INSERT … ON CONFLICT DO UPDATE`.
 - Child collections are deleted and re-inserted for the parents being written, so a release that
   loses an image or a copyright line does not keep a stale row.
@@ -296,11 +325,13 @@ order by year, catno;
 
 ## What `db reset` keeps
 
-`db reset` drops all four schemas and recreates them empty. Two tables come back with their rows:
+`db reset` drops all five schemas and recreates them empty, the task history included. Two tables come back with their rows:
 `spotify.oauth_tokens` and `catalog.match_decisions`. They are first copied to the schema
 `db_reset_stash`, which no migration touches and which is dropped once the rows are restored. If
 the reset fails after dropping the tables, the copy stays and the next `db reset` restores it.
 `db downgrade` has no such protection: going below `ab1200000009` drops the decisions.
+Going below `ab1200000011` is refused, and changes nothing, while `ops.tasks` holds tasks of a source
+other than Spotify: the older schema has no place for them. `db reset` erases them on purpose.
 
 ## Raw payloads
 

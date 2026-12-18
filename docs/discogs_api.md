@@ -25,6 +25,15 @@ Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
   and not requested again until `--force`.
 - Names keep their disambiguation suffix (`Artist (2)`).
 
+## Task history
+
+Every `discogs artist|label` run is a task in `ops.tasks`, with links in `discogs.task_entities`
+(see [Data model](data_model.md#tasks-schema-ops)). `task list --source discogs` and `task show` print
+ids, options and counters only, and an unexpected error is stored by its type, because its text may
+quote stored data. The token is in neither `params` nor `error`. `task resume` goes on from
+`discogs.sync_state` in the same task; running the command again does so in a new one. `discogs search`
+is not a task.
+
 ## Terms of use and what is shown
 
 The API terms do not allow showing data that lags the site by more than **six hours**. This

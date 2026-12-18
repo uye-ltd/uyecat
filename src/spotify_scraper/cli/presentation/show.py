@@ -2,6 +2,7 @@
 
 from typing import Any
 
+from rich.markup import escape
 from rich.table import Table
 
 from spotify_scraper.app.queries import (
@@ -18,6 +19,7 @@ DASH = "—"
 def task_payload(task: ScrapeTask) -> dict[str, Any]:
     return {
         "id": str(task.id),
+        "source": task.source.value,
         "kind": task.kind.value,
         "target": task.target,
         "params": task.params,
@@ -79,13 +81,14 @@ def render_stats(view: StatsView) -> None:
     if not view.recent_tasks:
         return
     tasks = Table(title="Recent tasks")
-    for column in ("started", "kind", "target", "status", "albums", "tracks"):
+    for column in ("started", "source", "kind", "target", "status", "albums", "tracks"):
         tasks.add_column(column)
     for task in view.recent_tasks:
         tasks.add_row(
             task.started_at.isoformat(timespec="seconds"),
+            task.source.value,
             task.kind.value,
-            blank(task.target),
+            escape(blank(task.target)),
             task.status.value,
             str(task.counters.get("albums", 0)),
             str(task.counters.get("tracks", 0)),
@@ -107,8 +110,9 @@ def task_row(task: ScrapeTask, indent: str = "") -> tuple[str, str, str, str, st
 def render_task(summary: TaskSummary) -> None:
     task = summary.task
     header = Table(title=f"{task.kind.value} {task.id}", show_header=False)
+    header.add_row("source", task.source.value)
     header.add_row("status", task.status.value)
-    header.add_row("target", blank(task.target))
+    header.add_row("target", escape(blank(task.target)))
     header.add_row("started", task.started_at.isoformat(timespec="seconds"))
     header.add_row(
         "finished",
@@ -121,7 +125,7 @@ def render_task(summary: TaskSummary) -> None:
     for key, value in sorted(task.attempt_counters.items()):
         header.add_row(f"attempt.{key}", str(value))
     if task.error:
-        header.add_row("error", f"[danger]{task.error}[/danger]")
+        header.add_row("error", f"[danger]{escape(task.error)}[/danger]")
     console.print(header)
 
     linked = Table(title="Linked entities")

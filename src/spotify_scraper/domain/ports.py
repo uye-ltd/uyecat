@@ -1,6 +1,6 @@
 """Protocols the application layer depends on. Implementations live in ``infra``."""
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from types import TracebackType
@@ -33,9 +33,11 @@ from spotify_scraper.domain.models import (
     SavedItem,
     ScrapeTask,
     SearchPage,
+    SourceEntityLink,
     SourceId,
     TaskKind,
     TaskListFilter,
+    TaskSource,
     Track,
 )
 
@@ -139,6 +141,37 @@ class TaskRepository(Protocol):
 
 
 @runtime_checkable
+class TaskUnitOfWork(Protocol):
+    """What the task lifecycle needs of any unit of work, whatever source it belongs to."""
+
+    @property
+    def tasks(self) -> TaskRepository: ...
+
+    async def __aenter__(self) -> Self: ...
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None: ...
+
+    async def commit(self) -> None: ...
+
+
+TaskUnitOfWorkFactory = Callable[[], TaskUnitOfWork]
+
+
+@runtime_checkable
+class SourceProvenance(Protocol):
+    """Which task saw which entity, for a source keyed by its own numeric ids."""
+
+    async def link_entities(self, task_id: UUID, links: Sequence[SourceEntityLink]) -> None:
+        """Record the links. They accumulate, and a role only ever gets more specific."""
+        ...
+
+
+@runtime_checkable
 class ProvenanceRepository(Protocol):
     async def link_entities(
         self,
@@ -147,7 +180,11 @@ class ProvenanceRepository(Protocol):
         links: Sequence[EntityLink],
     ) -> None: ...
 
-    async def task_entity_counts(self, task_id: UUID) -> dict[str, int]: ...
+    async def task_entity_counts(
+        self, task_id: UUID, source: TaskSource = TaskSource.spotify
+    ) -> dict[str, int]:
+        """Count a task's links per entity type, in the schema of the task's source."""
+        ...
 
     async def tasks_for_entity(
         self,
