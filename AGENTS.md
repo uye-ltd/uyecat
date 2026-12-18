@@ -90,6 +90,8 @@ src/spotify_scraper/
     models.py                    Frozen slotted dataclasses and StrEnums
     ports.py                     Narrow repository, gateway, decoder, and progress protocols
     harvest.py, labels.py        Derived payload data and pure label normalization
+    discogs.py, discogs_ports.py Discogs entities and repository/unit-of-work protocols
+    barcodes.py                  normalize_barcode (UPC-12 == EAN-13), shared with the catalog
     errors.py                    ScraperError hierarchy
   infra/
     spotify/                     auth (app-only), user_auth + pkce + callback (PKCE),
@@ -97,6 +99,7 @@ src/spotify_scraper/
                                  gateway (catalog), library_gateway (/me/*), refs
     db/                          engine, models, identity, mappers, per-capability repositories,
                                  repository_set, uow, token_store
+    db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
   core/
     settings.py                  ApiSettings | DbSettings | ScrapeSettings composed into Settings
     container.py                 Composition root: app_context()
@@ -249,6 +252,17 @@ two providers can use the same external id for different entities.
 
 `isrc`/`upc`/`ean` stay ordinary columns: an ISRC identifies a recording, so two tracks can share
 one and it cannot serve as an identity.
+
+### Discogs storage
+
+Schema `discogs`, same declarative `Base` as Spotify (tables set `schema` explicitly), Discogs'
+own integer ids as primary keys. An artist/label/master/release first seen as a reference is a
+stub (`is_stub`, `fetched_at IS NULL`); stubs are written with `ON CONFLICT DO UPDATE ... WHERE
+is_stub`, so they never overwrite a fetched row, while a full write always replaces one. Release
+children are keyed by position, not entity id; reference ids of 0 are stored as NULL with the name
+kept. `sync_state` + `release_listings` make a walk resumable: `unfetched_release_ids` is a join
+of listed releases that are still stubs. `SqlWriteBase` is the Spotify-free base of the
+repositories; `SqlRepositoryBase` adds identity on top. See `docs/data_model.md`.
 
 ### Persistence
 

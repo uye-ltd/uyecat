@@ -28,3 +28,34 @@ def test_inner_layers_do_not_import_outer_layers(layer: str, forbidden: tuple[st
                     or name.startswith(f"spotify_scraper.{outer}.")
                     for outer in forbidden
                 ), (path, name)
+
+
+def _imports(path: Path) -> list[str]:
+    names: list[str] = []
+    for node in ast.walk(ast.parse(path.read_text())):
+        if isinstance(node, ast.ImportFrom):
+            names.append(node.module or "")
+        elif isinstance(node, ast.Import):
+            names.extend(alias.name for alias in node.names)
+    return names
+
+
+SOURCE_PACKAGES = ("spotify", "discogs", "bandcamp")
+
+
+@pytest.mark.parametrize("package", SOURCE_PACKAGES)
+def test_source_packages_do_not_import_each_other(package: str) -> None:
+    """A package that does not exist yet passes vacuously."""
+    root = Path(__file__).parents[2] / "src" / "spotify_scraper" / "infra" / package
+    others = [f"spotify_scraper.infra.{other}" for other in SOURCE_PACKAGES if other != package]
+    for path in root.rglob("*.py"):
+        for name in _imports(path):
+            assert not any(name == o or name.startswith(f"{o}.") for o in others), (path, name)
+
+
+def test_discogs_storage_does_not_import_spotify_infrastructure() -> None:
+    root = Path(__file__).parents[2] / "src" / "spotify_scraper" / "infra" / "db" / "discogs"
+    for path in root.rglob("*.py"):
+        for name in _imports(path):
+            assert name != "spotify_scraper.infra.spotify", (path, name)
+            assert not name.startswith("spotify_scraper.infra.spotify."), (path, name)

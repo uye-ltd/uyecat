@@ -9,6 +9,7 @@ from alembic.config import Config
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from spotify_scraper.infra.db.discogs import models as _discogs_models  # noqa: F401
 from spotify_scraper.infra.db.models import Base
 from spotify_scraper.utils.misc import find_project_root
 
@@ -47,11 +48,14 @@ async def scratch_dsn(postgres_dsn: str) -> AsyncIterator[str]:
         await admin.dispose()
 
 
+OWNED_SCHEMAS = ("spotify", "discogs")
+
+
 def _all_tables(sync: Connection) -> set[str]:
     inspector = inspect(sync)
     return {
         f"{schema}.{name}" if schema else name
-        for schema in (None, *(s for s in inspector.get_schema_names() if s == "spotify"))
+        for schema in (None, *(s for s in inspector.get_schema_names() if s in OWNED_SCHEMAS))
         for name in inspector.get_table_names(schema=schema)
     }
 
@@ -88,12 +92,13 @@ async def test_downgrade_leaves_nothing_behind_and_upgrade_repeats(scratch_dsn: 
     await run_alembic("downgrade", scratch_dsn, "base")
 
     assert await table_names(scratch_dsn) == {"alembic_version"}
-    assert "spotify" not in await schema_names(scratch_dsn)
+    assert not set(OWNED_SCHEMAS) & await schema_names(scratch_dsn)
 
     # Re-applying must succeed: enum types are dropped on the way down.
     await run_alembic("upgrade", scratch_dsn, "head")
 
-    assert "spotify.artists" in await table_names(scratch_dsn)
+    tables = await table_names(scratch_dsn)
+    assert {"spotify.artists", "discogs.artists", "discogs.release_tracks"} <= tables
 
 
 async def test_models_and_migrations_do_not_drift(scratch_dsn: str) -> None:

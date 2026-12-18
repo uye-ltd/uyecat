@@ -176,6 +176,29 @@ was scraped in full. Scraping that artist later fills the row in and clears the 
   for a library sweep — so an interrupted run leaves finished work behind and a re-run picks up
   without duplicating anything.
 
+## Discogs (schema `discogs`)
+
+Discogs rows are keyed by Discogs' own integer ids (no surrogate ids, no `*_external_ids`):
+`artists`, `labels` (with `parent_label_id`), `masters`, `releases` (nullable `master_id`) and the
+release children `release_artists`, `release_labels` (with `catno`), `release_formats`,
+`release_identifiers`, `release_tracks`, plus `raw_payloads`, `sync_state` and `release_listings`.
+
+- **Stubs.** An entity seen only as a reference has `is_stub = true` and `fetched_at IS NULL`; a
+  CHECK keeps the two in step, so every fetched row has `fetched_at`. A stub may refine another
+  stub but never touches a fetched row.
+- **Children** are keyed by position (`release_id, position`; tracks by `sequence`), so a release
+  can credit one artist twice or carry one label with two catalogue numbers. Reference columns
+  are nullable (Discogs id 0 or missing); the name is always kept.
+- **Barcodes.** `release_identifiers.value` is verbatim; `barcode_normalized` holds digits with
+  leading zeros stripped (`domain.barcodes.normalize_barcode`) for `Barcode` identifiers only, so
+  UPC-12 and EAN-13 compare equal. Indexed, as are `release_labels.label_id`,
+  `release_artists.artist_id` and `releases.master_id`.
+- **Resuming.** `sync_state(target_type, target_id)` holds `next_page`, `total_pages` and the
+  started/completed/updated times. `release_listings` links each target to the releases its
+  listing showed (stubbing unknown ones), written together with the page, so releases still to
+  fetch are the listed ones with `is_stub`.
+- `fetched_at` records data age; nothing from Discogs is displayed.
+
 ## Raw payloads
 
 Every response is stored as JSONB alongside the normalised tables. A new field in the Spotify API

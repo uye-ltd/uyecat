@@ -14,17 +14,17 @@ from spotify_scraper.infra.db.chunks import chunked
 from spotify_scraper.infra.db.identity import IdentityResolver
 
 
-class SqlRepositoryBase:
+class SqlWriteBase:
+    """Session, clock and the bulk write helpers; knows nothing about any source's identity."""
+
     def __init__(
         self,
         session: AsyncSession,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
-        identity: IdentityResolver | None = None,
     ) -> None:
         self._session = session
         self._clock = clock
-        self._identity = identity or IdentityResolver(session)
 
     async def _replace_children(
         self,
@@ -68,6 +68,20 @@ class SqlRepositoryBase:
             await self._session.execute(
                 stmt.on_conflict_do_update(index_elements=sorted(pk_names), set_=updates)
             )
+
+
+class SqlRepositoryBase(SqlWriteBase):
+    """Adds the Spotify-side identity resolver to the neutral write helpers."""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        identity: IdentityResolver | None = None,
+    ) -> None:
+        super().__init__(session, clock=clock)
+        self._identity = identity or IdentityResolver(session)
 
 
 def _dedupe(rows: Sequence[dict[str, Any]], *key_fields: str) -> list[dict[str, Any]]:
