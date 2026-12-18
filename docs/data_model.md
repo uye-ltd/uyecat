@@ -203,6 +203,24 @@ release children `release_artists`, `release_labels` (with `catno`), `release_fo
   again. `sync_state.refetch_before` is set by `--force` and makes earlier fetches due again.
 - `fetched_at` records data age; nothing from Discogs is displayed.
 
+## Bandcamp (schema `bandcamp`)
+
+Scaffold: the tables exist and are filled only by a permitted implementation (`docs/bandcamp.md`).
+Keys are Bandcamp's own numeric ids, and **albums and tracks are separate id spaces**:
+
+- `accounts` (`is_label`, `host`, `name`, `location`), a band or label.
+- `releases`, primary key `(item_type, id)` with `item_type` `album` or `track`. `account_id` is the
+  seller; `artist` is free text kept apart, since on a label's account they differ. Also `title`,
+  `release_date`, `upc` (as given) and `upc_normalized` (indexed, `domain.barcodes.normalize_barcode`),
+  `label` (free text), `art_id`, `url`, `gone_at`.
+- `tracks` (keyed `(item_type, release_id, sequence)`, with `track_id`, `number`, `artist`, `isrc`,
+  `duration_seconds`), `release_tags`, `account_listings` (which releases an account's listing showed),
+  `raw_payloads` (the verbatim document per entity), `sync_state` (next listing page per account,
+  `refetch_before` set by `--force`).
+- Stubs follow the Discogs rules (`is_stub` / `fetched_at`, a stub never overwrites a fetched row).
+  `releases.gone_at` marks a release the source no longer has, so it is not asked again until
+  `--force`.
+
 ## Raw payloads
 
 Every response is stored as JSONB alongside the normalised tables. A new field in the Spotify API

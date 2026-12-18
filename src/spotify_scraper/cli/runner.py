@@ -13,8 +13,10 @@ from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController, StopR
 from spotify_scraper.core.container import (
     AppContext,
     AuthMode,
+    BandcampContext,
     DiscogsContext,
     app_context,
+    bandcamp_context,
     discogs_context,
 )
 from spotify_scraper.core.settings import Settings, get_settings
@@ -78,6 +80,16 @@ def run_with_discogs[T](
 ) -> T:
     """Like ``run_with_context`` for Discogs commands, which need no Spotify credentials."""
     return _run(lambda: discogs_context(settings or get_settings(), limits=limits), handler)
+
+
+def run_with_bandcamp[T](
+    handler: Callable[[BandcampContext], Awaitable[T]],
+    *,
+    settings: Settings | None = None,
+    limits: RunLimits = NO_LIMITS,
+) -> T:
+    """Like ``run_with_context`` for Bandcamp commands, which need no Spotify credentials."""
+    return _run(lambda: bandcamp_context(settings or get_settings(), limits=limits), handler)
 
 
 @contextmanager

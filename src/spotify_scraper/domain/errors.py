@@ -40,3 +40,31 @@ class QuotaExhaustedError(ScraperError):
         super().__init__(message)
         self.endpoint = endpoint
         self.resets_at = resets_at or datetime.now(UTC)
+
+
+class BandcampError(ScraperError):
+    """Base class for failures of a Bandcamp fetcher or parser implementation."""
+
+
+class InvalidBandcampUrlError(BandcampError):
+    """The supplied account or release URL is not an absolute http(s) URL with a host."""
+
+
+class BandcampNotFoundError(BandcampError):
+    """The fetcher found nothing at the locator (the equivalent of HTTP 404).
+
+    For a release this means deleted, hidden or moved, and the run records it as gone and
+    carries on. For an account it ends the run, because there is nothing to walk.
+    """
+
+
+class BandcampBlockedError(BandcampError):
+    """The source refused access: forbidden, challenged, or otherwise turning the client away.
+
+    Never retried and never worked around. The use case stops at once; what was already
+    committed stays, and the run reports ``failed`` so that an operator looks at it.
+    """
+
+
+class BandcampParseError(BandcampError):
+    """A document was fetched but is not something the parser can read at all."""

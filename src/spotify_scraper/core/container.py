@@ -8,6 +8,11 @@ from uuid import UUID
 
 from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController
 from spotify_scraper.core.settings import Settings
+from spotify_scraper.domain.bandcamp_ports import (
+    BandcampFetcher,
+    BandcampParser,
+    BandcampUnitOfWorkFactory,
+)
 from spotify_scraper.domain.discogs_ports import DiscogsGateway, DiscogsUnitOfWorkFactory
 from spotify_scraper.domain.models import ArtistReference
 from spotify_scraper.domain.ports import (
@@ -17,6 +22,8 @@ from spotify_scraper.domain.ports import (
     UnitOfWork,
     UnitOfWorkFactory,
 )
+from spotify_scraper.infra.bandcamp.factory import open_bandcamp
+from spotify_scraper.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
 from spotify_scraper.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 from spotify_scraper.infra.db.engine import create_engine, create_session_factory
 from spotify_scraper.infra.db.token_store import SqlAlchemyTokenStore
@@ -40,7 +47,15 @@ from spotify_scraper.infra.spotify.user_auth import (
     UserTokenProvider,
 )
 
-__all__ = ["AppContext", "AuthMode", "DiscogsContext", "app_context", "discogs_context"]
+__all__ = [
+    "AppContext",
+    "AuthMode",
+    "BandcampContext",
+    "DiscogsContext",
+    "app_context",
+    "bandcamp_context",
+    "discogs_context",
+]
 
 
 class AuthMode(StrEnum):
@@ -152,4 +167,46 @@ async def discogs_context(
         )
     finally:
         await http.aclose()
+        await engine.dispose()
+
+
+@dataclass(frozen=True, slots=True)
+class BandcampContext:
+    """Everything a Bandcamp command needs; no Spotify credentials among it."""
+
+    settings: Settings
+    fetcher: BandcampFetcher
+    parser: BandcampParser
+    uow_factory: BandcampUnitOfWorkFactory
+    stop: StopController
+
+
+@asynccontextmanager
+async def bandcamp_context(
+    settings: Settings,
+    *,
+    limits: RunLimits = NO_LIMITS,
+) -> AsyncIterator[BandcampContext]:
+    """Build the Bandcamp fetcher, parser and database session factory.
+
+    The fetcher and parser come from ``infra.bandcamp.factory.open_bandcamp``, the single
+    place a permitted implementation is plugged in; until then they are placeholders that
+    refuse every call.
+    """
+    engine = create_engine(settings.db)
+    try:
+        async with open_bandcamp(settings.bandcamp) as (fetcher, parser):
+            session_factory = create_session_factory(engine)
+
+            def uow_factory() -> SqlAlchemyBandcampUnitOfWork:
+                return SqlAlchemyBandcampUnitOfWork(session_factory)
+
+            yield BandcampContext(
+                settings=settings,
+                fetcher=fetcher,
+                parser=parser,
+                uow_factory=uow_factory,
+                stop=StopController(limits, meter=fetcher),
+            )
+    finally:
         await engine.dispose()

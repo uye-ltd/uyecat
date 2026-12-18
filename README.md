@@ -71,6 +71,7 @@ uv run spotify-scraper scrape artist "Radiohead"
 | `discogs artist <id>` | An artist's releases from Discogs (Main role; masters expand to all editions) into the `discogs` schema |
 | `discogs label <id>` | A label's releases from Discogs |
 | `discogs search artist\|label <query>` | Live Discogs search, IDs only; needs `SPOTIFY_SCRAPER_DISCOGS_TOKEN`, writes nothing |
+| `bandcamp account <url>` / `bandcamp release <url>` | Scaffold only: exits 1 until a permitted implementation is plugged in (see `docs/bandcamp.md`); sends no request |
 | `library followed` | Artists you follow |
 | `library saved-tracks` | Your Liked Songs, with their albums and artists |
 | `library saved-albums` | Your saved albums |
@@ -106,6 +107,10 @@ Discogs runs follow the same rules: re-running continues, a finished run costs n
 `--force` restarts and refetches, `--max-requests` / `--max-releases` cut a run to a slice and
 Ctrl-C stops cleanly. `discogs artist` collects only the `Main` role unless `--all-roles` is
 given. Output is counters and ids: Discogs data is stored, not displayed (see `docs/discogs_api.md`).
+
+Bandcamp is a scaffold: the `bandcamp` schema, use cases and commands exist, but its terms forbid
+automated collection, so no fetcher or parser is installed and nothing is requested or stored until
+Bandcamp permits it (see `docs/bandcamp.md`).
 
 Global options: `--output-format text|json`, `--verbose`, `--version`, `--authors`.
 

@@ -14,6 +14,7 @@ nav:
   - Data Model: data_model.md
   - Spotify API Notes: spotify_api.md
   - Discogs API Notes: discogs_api.md
+  - Bandcamp: bandcamp.md
   - Configuration: configuration.md
   - API Reference: reference/
 

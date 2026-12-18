@@ -7,6 +7,7 @@ from spotify_scraper.cli.callbacks import meta as meta_callbacks
 from spotify_scraper.cli.commands import (
     auth_app,
     backfill_app,
+    bandcamp_app,
     completion_app,
     db_app,
     discogs_app,
@@ -28,6 +29,7 @@ app.add_typer(show_app, name="show")
 app.add_typer(task_app, name="task")
 app.add_typer(db_app, name="db")
 app.add_typer(discogs_app, name="discogs")
+app.add_typer(bandcamp_app, name="bandcamp")
 app.add_typer(backfill_app, name="backfill")
 app.add_typer(completion_app, name="completion")
 

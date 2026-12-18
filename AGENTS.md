@@ -71,14 +71,15 @@ src/spotify_scraper/
   main.py                        Entry point: setup_logging(), get_console(), app()
   cli/
     app.py                       Root Typer app; global options; registers command groups
-    runner.py                    run_with_context()/run_with_discogs(): asyncio bridge + exit 1
+    runner.py                    run_with_context()/run_with_discogs()/run_with_bandcamp(): asyncio bridge + exit 1
     progress.py                  Rich adapter for the ProgressReporter port
-    callbacks/, commands/        Eager option callbacks; scrape, search, show, db, discogs, completion
+    callbacks/, commands/        Eager option callbacks; scrape, search, show, db, discogs, bandcamp, completion
   app/
     albums.py                    AlbumFetcher — album ids to stored albums and tracks
     scrape_artist.py             ScrapeArtistUseCase — orchestration only
     scrape_label.py              ScrapeLabelUseCase — search candidates, confirm, store
     scrape_discogs.py            ScrapeDiscogsUseCase — listing, masters' editions, releases
+    scrape_bandcamp.py           ScrapeBandcampUseCase — account, listing, releases via the ports
     scan_library.py              ScanLibraryUseCase — one source per task, snapshot-gated
     deepen.py                    DeepenUseCase — full catalogue per owed artist, in slices
     backfill.py                  BackfillUseCase — bounded replay of raw_payloads
@@ -92,6 +93,7 @@ src/spotify_scraper/
     ports.py                     Narrow repository, gateway, decoder, and progress protocols
     harvest.py, labels.py        Derived payload data and pure label normalization
     discogs.py, discogs_ports.py Discogs entities and repository/unit-of-work protocols
+    bandcamp.py, bandcamp_ports.py Bandcamp entities; BandcampFetcher/BandcampParser contracts
     barcodes.py                  normalize_barcode (UPC-12 == EAN-13), shared with the catalog
     errors.py                    ScraperError hierarchy
   infra/
@@ -100,12 +102,14 @@ src/spotify_scraper/
                                  gateway (catalog), library_gateway (/me/*), refs
     http/                        ratelimit: AsyncTokenBucket, shared by every source
     discogs/                     client (token, 429/5xx), schemas, mappers, gateway, errors
+    bandcamp/                    placeholder fetcher/parser (refuse); factory.open_bandcamp plugs in
     db/                          engine, models, identity, mappers, per-capability repositories,
                                  repository_set, uow, token_store
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
+    db/bandcamp/                 models (schema `bandcamp`), mappers, repository, uow
   core/
-    settings.py                  ApiSettings | DbSettings | ScrapeSettings | DiscogsSettings
-    container.py                 Composition root: app_context(), discogs_context()
+    settings.py                  ApiSettings | DbSettings | ScrapeSettings | DiscogsSettings | BandcampSettings
+    container.py                 Composition root: app_context(), discogs_context(), bandcamp_context()
   utils/                         console, log, output, stdin, meta, format, emoji, progress, misc
 migrations/                      Alembic (async env.py)
 docker/Dockerfile, compose.yaml
@@ -279,6 +283,19 @@ as releases (master and release ids are separate spaces). A 404 on a release or 
 `gone_at` and it is not asked again until `--force`. Only role `Main` is collected unless
 `--all-roles`. Nothing is written to Spotify's `tasks`; `discogs.sync_state` is the record.
 Discogs data is stored, never displayed; see `docs/discogs_api.md`.
+
+### Bandcamp scaffold
+
+Bandcamp's terms forbid automated collection, so only the frame exists: schema `bandcamp`, models,
+`app/scrape_bandcamp.py` and the `bandcamp account|release <url>` commands, driven through the
+`BandcampFetcher` and `BandcampParser` ports (`domain/bandcamp_ports.py`, no HTML assumptions).
+`infra/bandcamp/factory.open_bandcamp` is the one place that picks implementations and returns
+placeholders that raise `BandcampNotImplementedError`, so commands exit 1 before any request or
+write. **Never add a request to Bandcamp, API URLs, selectors or protection workarounds without
+written permission.** Releases are keyed `(item_type, id)` (album and track ids are separate
+spaces); seller account and artist text are separate columns. Use cases follow the Discogs
+patterns (stubs, `sync_state`, `gone_at`, resumable queues); `BandcampBlockedError` ends the run as
+`failed` and is never retried. See `docs/bandcamp.md`.
 
 ### Persistence
 

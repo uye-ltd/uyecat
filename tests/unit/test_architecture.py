@@ -53,8 +53,9 @@ def test_source_packages_do_not_import_each_other(package: str) -> None:
             assert not any(name == o or name.startswith(f"{o}.") for o in others), (path, name)
 
 
-def test_discogs_storage_does_not_import_spotify_infrastructure() -> None:
-    root = Path(__file__).parents[2] / "src" / "spotify_scraper" / "infra" / "db" / "discogs"
+@pytest.mark.parametrize("source", ["discogs", "bandcamp"])
+def test_source_storage_does_not_import_spotify_infrastructure(source: str) -> None:
+    root = Path(__file__).parents[2] / "src" / "spotify_scraper" / "infra" / "db" / source
     for path in root.rglob("*.py"):
         for name in _imports(path):
             assert name != "spotify_scraper.infra.spotify", (path, name)

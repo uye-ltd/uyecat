@@ -1,5 +1,6 @@
 from .auth import app as auth_app
 from .backfill import app as backfill_app
+from .bandcamp import app as bandcamp_app
 from .completion import app as completion_app
 from .db import app as db_app
 from .discogs import app as discogs_app
@@ -12,6 +13,7 @@ from .task import app as task_app
 __all__ = [
     "auth_app",
     "backfill_app",
+    "bandcamp_app",
     "completion_app",
     "db_app",
     "discogs_app",

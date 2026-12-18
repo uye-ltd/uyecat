@@ -9,6 +9,7 @@ import pytest
 
 from spotify_scraper.core.settings import (
     ApiSettings,
+    BandcampSettings,
     DbSettings,
     DiscogsSettings,
     ScrapeSettings,
@@ -51,6 +52,11 @@ def make_discogs_settings(**overrides: Any) -> DiscogsSettings:  # noqa: ANN401
     return DiscogsSettings(_env_file=None, **overrides)  # type: ignore[call-arg]
 
 
+def make_bandcamp_settings(**overrides: Any) -> BandcampSettings:  # noqa: ANN401
+    """Bandcamp settings that ignore ``.env``."""
+    return BandcampSettings(_env_file=None, **overrides)  # type: ignore[call-arg]
+
+
 @pytest.fixture(autouse=True)
 def _no_ambient_discogs_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep a developer's exported Discogs variables out of the tests."""
@@ -66,6 +72,7 @@ def make_settings(
     """Root settings built without reading any ``.env``."""
     return Settings(
         discogs=discogs or make_discogs_settings(),
+        bandcamp=make_bandcamp_settings(),
         api=make_api_settings(**api_overrides),
         db=DbSettings(_env_file=None),  # type: ignore[call-arg]
         scrape=ScrapeSettings(_env_file=None),  # type: ignore[call-arg]

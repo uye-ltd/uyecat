@@ -128,6 +128,28 @@ class DiscogsSettings(BaseSettings):
         return TOKEN_DISCOGS_RATE if self.has_token else ANONYMOUS_DISCOGS_RATE
 
 
+class BandcampSettings(BaseSettings):
+    """Settings a Bandcamp fetcher implementation reads (``SPOTIFY_SCRAPER_BANDCAMP_*``).
+
+    Nothing here sends a request by itself: collection is a scaffold until it is permitted
+    (``docs/bandcamp.md``), and an implementation decides how to honour these.
+    """
+
+    # Politeness ceiling for whatever fetcher is plugged in: one request per two seconds.
+    requests_per_second: float = Field(default=0.5, gt=0)
+    timeout: float = Field(default=30.0, gt=0)
+    # A wait asked for by the source that is longer than this stops the run instead.
+    max_retry_after: float = Field(default=300.0, gt=0)
+    store_raw_payloads: bool = True
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="SPOTIFY_SCRAPER_BANDCAMP_",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+
 class ScrapeSettings(BaseSettings):
     """Scrape behaviour settings (``SPOTIFY_SCRAPER_*``)."""
 
@@ -183,6 +205,7 @@ class Settings(BaseSettings):
     db: DbSettings = Field(default_factory=DbSettings)
     scrape: ScrapeSettings = Field(default_factory=ScrapeSettings)
     discogs: DiscogsSettings = Field(default_factory=DiscogsSettings)
+    bandcamp: BandcampSettings = Field(default_factory=BandcampSettings)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

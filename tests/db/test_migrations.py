@@ -9,6 +9,7 @@ from alembic.config import Config
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from spotify_scraper.infra.db.bandcamp import models as _bandcamp_models  # noqa: F401
 from spotify_scraper.infra.db.discogs import models as _discogs_models  # noqa: F401
 from spotify_scraper.infra.db.models import Base
 from spotify_scraper.utils.misc import find_project_root
@@ -48,7 +49,7 @@ async def scratch_dsn(postgres_dsn: str) -> AsyncIterator[str]:
         await admin.dispose()
 
 
-OWNED_SCHEMAS = ("spotify", "discogs")
+OWNED_SCHEMAS = ("spotify", "discogs", "bandcamp")
 
 
 def _all_tables(sync: Connection) -> set[str]:
@@ -98,7 +99,29 @@ async def test_downgrade_leaves_nothing_behind_and_upgrade_repeats(scratch_dsn: 
     await run_alembic("upgrade", scratch_dsn, "head")
 
     tables = await table_names(scratch_dsn)
-    assert {"spotify.artists", "discogs.artists", "discogs.release_tracks"} <= tables
+    assert {
+        "spotify.artists",
+        "discogs.artists",
+        "discogs.release_tracks",
+        "bandcamp.releases",
+        "bandcamp.tracks",
+    } <= tables
+
+
+async def test_the_bandcamp_migration_steps_down_cleanly(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, "head")
+    assert "bandcamp.releases" in await table_names(scratch_dsn)
+
+    await run_alembic("downgrade", scratch_dsn, "ab1200000007")
+
+    tables = await table_names(scratch_dsn)
+    assert not {t for t in tables if t.startswith("bandcamp.")}
+    assert "bandcamp" not in await schema_names(scratch_dsn)
+    assert {"spotify.artists", "discogs.releases"} <= tables
+
+    await run_alembic("upgrade", scratch_dsn, "head")
+
+    assert "bandcamp.account_listings" in await table_names(scratch_dsn)
 
 
 async def test_models_and_migrations_do_not_drift(scratch_dsn: str) -> None:
