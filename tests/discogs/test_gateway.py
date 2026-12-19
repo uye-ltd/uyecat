@@ -179,7 +179,8 @@ async def test_search_without_a_token_fails_before_any_request(
 
 @respx.mock
 async def test_null_text_fields_read_as_empty(gateway: DiscogsApiGateway) -> None:
-    payload = load("release") | {"country": None, "released": None, "extraartists": None}
+    payload = load("release")
+    payload |= {"country": None, "released": None, "extraartists": None}
     payload["labels"] = [{"id": 1, "name": "Label", "catno": None}]
     respx.get(url__regex=r".*/releases/\d+$").respond(json=payload)
 

@@ -77,13 +77,14 @@ class World:
                 label_key, label, normalize_label(strip_disambiguation(label))
             )
             fields["labels"] = (EditionLabel(label_key),)
+        fields.setdefault("type", T.album)
         self.snapshot.editions[edition] = SourceEdition(
             key=edition,
             work=work,
             title=title,
             year=year,
             credits=tuple(self.artist(source, a) for a in artists),
-            **({"type": T.album} | fields),
+            **fields,
         )
         return work
 
