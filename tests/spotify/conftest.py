@@ -5,10 +5,10 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from spotify_scraper.core.settings import ApiSettings
-from spotify_scraper.infra.http.ratelimit import AsyncTokenBucket
-from spotify_scraper.infra.spotify.client import SpotifyHttpClient
 from tests.conftest import make_api_settings
+from uyecat.core.settings import ApiSettings
+from uyecat.infra.http.ratelimit import AsyncTokenBucket
+from uyecat.infra.spotify.client import SpotifyHttpClient
 
 BASE_URL = "https://api.spotify.com/v1"
 

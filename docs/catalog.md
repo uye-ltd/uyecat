@@ -14,11 +14,11 @@ source. The tables and views are described in the [data model](data_model.md#cat
 5. **Build again**: decisions take effect only then.
 
 ```bash
-spotify-scraper catalog build
-spotify-scraper catalog review --kind artist --limit 50
-spotify-scraper catalog link artist spotify:0uCCBpmg6MrPb1KY2msceF discogs:413854
-spotify-scraper catalog reject label 'spotify:northern lights' discogs:1234
-spotify-scraper catalog build
+uyecat catalog build
+uyecat catalog review --kind artist --limit 50
+uyecat catalog link artist spotify:0uCCBpmg6MrPb1KY2msceF discogs:413854
+uyecat catalog reject label 'spotify:northern lights' discogs:1234
+uyecat catalog build
 ```
 
 Start with artists: a linked artist lets the next build link its releases by title and year, so

@@ -6,30 +6,6 @@ from uuid import UUID
 
 import pytest
 
-from spotify_scraper.app.deepen import (
-    ALL_SOURCES,
-    DeepenRequest,
-    DeepenSource,
-    DeepenUseCase,
-    kinds_for,
-)
-from spotify_scraper.app.scrape_artist import ScrapeArtistUseCase
-from spotify_scraper.app.stop import RunLimits, StopController, StopReason
-from spotify_scraper.domain.models import (
-    DEFAULT_CATALOG_PROFILE,
-    AlbumGroup,
-    ArtistCredit,
-    DeepScope,
-    EntityLink,
-    EntityType,
-    ExternalIds,
-    ScrapeTask,
-    TaskEntityRole,
-    TaskKind,
-    TaskStatus,
-)
-from spotify_scraper.domain.ports import UnitOfWork, UnitOfWorkFactory
-from spotify_scraper.infra.spotify.refs import parse_artist_ref
 from tests.app.fakes import (
     FakeCatalogRepository,
     FakeGateway,
@@ -48,6 +24,30 @@ from tests.db.factories import (
     make_track,
     sid,
 )
+from uyecat.app.deepen import (
+    ALL_SOURCES,
+    DeepenRequest,
+    DeepenSource,
+    DeepenUseCase,
+    kinds_for,
+)
+from uyecat.app.scrape_artist import ScrapeArtistUseCase
+from uyecat.app.stop import RunLimits, StopController, StopReason
+from uyecat.domain.models import (
+    DEFAULT_CATALOG_PROFILE,
+    AlbumGroup,
+    ArtistCredit,
+    DeepScope,
+    EntityLink,
+    EntityType,
+    ExternalIds,
+    ScrapeTask,
+    TaskEntityRole,
+    TaskKind,
+    TaskStatus,
+)
+from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
+from uyecat.infra.spotify.refs import parse_artist_ref
 
 NOW = datetime(2026, 9, 20, tzinfo=UTC)
 

@@ -15,7 +15,7 @@ scraper looks the way it does.
 | `GET /tracks/{id}` | live | — |
 | `GET /search` | live | spec caps at **10** |
 
-`SPOTIFY_SCRAPER_ALBUM_PAGE_SIZE` defaults to 50 because the API has historically accepted it. If a
+`UYECAT_ALBUM_PAGE_SIZE` defaults to 50 because the API has historically accepted it. If a
 request is refused with HTTP 400 the client logs a warning and retries that page at 10, then keeps
 using 10 for the rest of the walk.
 
@@ -30,7 +30,7 @@ Marked `deprecated: true` in the schema and unavailable to apps created after 20
 Losing the batch endpoints is what makes a large scrape expensive: an artist with 200 releases needs
 roughly 2500 single requests instead of about 150.
 
-`SPOTIFY_SCRAPER_ALLOW_DEPRECATED` defaults to **true**, so `GET /albums?ids=` (20 per call) and
+`UYECAT_ALLOW_DEPRECATED` defaults to **true**, so `GET /albums?ids=` (20 per call) and
 `GET /tracks?ids=` (50 per call) are used anyway: they still answer, and a full Radiohead scrape
 drops from ~86s to ~19s. On the first HTTP 403 or 410 the gateway logs a warning, disables batching
 for the remainder of the run, and falls back to the singular endpoints.
@@ -51,7 +51,7 @@ them they are stored; when it does not, the columns stay `NULL`.
 
 ## Market handling
 
-`SPOTIFY_SCRAPER_MARKET` (default `US`) is sent with every catalog request.
+`UYECAT_MARKET` (default `US`) is sent with every catalog request.
 
 When a market is supplied, Spotify returns `is_playable` and `restrictions` **instead of**
 `available_markets`. The `album_markets` and `track_markets` tables therefore stay empty unless the
@@ -63,7 +63,7 @@ Only public catalog data is read, so the app-only **Client Credentials** flow is
 authorization, no scopes, no refresh tokens. The access token is held in memory and renewed 30
 seconds before it expires; an HTTP 401 forces one refresh and a single retry.
 
-The client secret is read from `SPOTIFY_SCRAPER_CLIENT_SECRET` into a Pydantic `SecretStr`, so it
+The client secret is read from `UYECAT_CLIENT_SECRET` into a Pydantic `SecretStr`, so it
 never appears in logs or reprs.
 
 ## Rate limits
@@ -71,12 +71,12 @@ never appears in logs or reprs.
 Spotify measures a rolling 30-second window and publishes no fixed number; development-mode apps get
 a much smaller allowance than apps with extended quota.
 
-The client therefore combines a token bucket (`SPOTIFY_SCRAPER_REQUESTS_PER_SECOND`, default 8) with
-a concurrency semaphore (`SPOTIFY_SCRAPER_CONCURRENCY`, default 5), and on failure:
+The client therefore combines a token bucket (`UYECAT_REQUESTS_PER_SECOND`, default 8) with
+a concurrency semaphore (`UYECAT_CONCURRENCY`, default 5), and on failure:
 
 | Response | Behaviour |
 |----------|-----------|
-| 429 with `Retry-After` under `SPOTIFY_SCRAPER_MAX_RETRY_AFTER` | Sleep exactly that long, then retry |
+| 429 with `Retry-After` under `UYECAT_MAX_RETRY_AFTER` | Sleep exactly that long, then retry |
 | 429 with a longer `Retry-After` | Stop with a clear error — see below |
 | 429 without the header | Exponential backoff with jitter |
 | 5xx, timeouts, transport errors | Exponential backoff with jitter |
@@ -85,7 +85,7 @@ a concurrency semaphore (`SPOTIFY_SCRAPER_CONCURRENCY`, default 5), and on failu
 | 404 | Skip the entity, log a warning, mark the run `partial` |
 | Other 4xx | Raise with the `error.message` from the body |
 
-Retries are capped by `SPOTIFY_SCRAPER_MAX_RETRIES` (default 5).
+Retries are capped by `UYECAT_MAX_RETRIES` (default 5).
 
 ### An exhausted quota is not a pause
 
@@ -93,11 +93,11 @@ When the app's rolling quota runs out, Spotify answers 429 with a `Retry-After` 
 **hours** — 85014 seconds (23.6h) is a real value seen while sweeping a large playlist library.
 Obeying that literally would leave the CLI asleep for a day, indistinguishable from a hang.
 
-So anything above `SPOTIFY_SCRAPER_MAX_RETRY_AFTER` (default 300s) stops the run instead:
+So anything above `UYECAT_MAX_RETRY_AFTER` (default 300s) stops the run instead:
 
 ```
 rate limited for 23.6h; the app's quota looks exhausted. Re-run later — committed work
-is kept. Raise SPOTIFY_SCRAPER_MAX_RETRY_AFTER above 85014 to wait it out instead
+is kept. Raise UYECAT_MAX_RETRY_AFTER above 85014 to wait it out instead
 ```
 
 Because writes are committed in batches, everything already fetched stays in the database and a
@@ -141,11 +141,11 @@ Spotify's own advice, in order of effect:
    the ceiling; everything below only makes a run survive it.
 2. **Use `snapshot_id`** so unchanged playlists are not re-read. `library playlists` does, via
    `playlists.items_snapshot_id`.
-3. **Prefer batch endpoints** — `SPOTIFY_SCRAPER_ALLOW_DEPRECATED=true` (the default) does, at
+3. **Prefer batch endpoints** — `UYECAT_ALLOW_DEPRECATED=true` (the default) does, at
    roughly 4x fewer requests end to end.
 4. **Do not re-fetch what a payload already carried.** A full album brings its first page of
    tracks and a track brings its album; both are stored rather than read again, and
-   `spotify-scraper backfill` recovers them from `raw_payloads` with no requests at all.
+   `uyecat backfill` recovers them from `raw_payloads` with no requests at all.
 
 
 ## Labels: no entity, no documented filter
@@ -157,7 +157,7 @@ a search returns.
 The OpenAPI schema lists the search filters as `album`, `artist`, `track`, `year`, `upc`,
 `tag:hipster`, `tag:new`, `isrc` and `genre`. **`label` is not among them**, although
 `q=label:"Warp"&type=album` does work today. Undocumented behaviour carries no promise, so
-`scrape label` refuses to run unless `SPOTIFY_SCRAPER_ALLOW_UNDOCUMENTED=true`. That is a
+`scrape label` refuses to run unless `UYECAT_ALLOW_UNDOCUMENTED=true`. That is a
 stricter default than `ALLOW_DEPRECATED`, deliberately: a deprecated endpoint is in the
 schema and marked, this is not in it at all.
 

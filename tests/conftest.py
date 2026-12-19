@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from spotify_scraper.core.settings import (
+from uyecat.core.settings import (
     ApiSettings,
     BandcampSettings,
     DbSettings,
@@ -61,7 +61,7 @@ def make_bandcamp_settings(**overrides: Any) -> BandcampSettings:  # noqa: ANN40
 def _no_ambient_discogs_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep a developer's exported Discogs variables out of the tests."""
     for name in list(os.environ):
-        if name.upper().startswith("SPOTIFY_SCRAPER_DISCOGS_"):
+        if name.upper().startswith("UYECAT_DISCOGS_"):
             monkeypatch.delenv(name)
 
 

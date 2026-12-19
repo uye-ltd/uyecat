@@ -9,17 +9,17 @@ from uuid import UUID
 import pytest
 from typer.testing import CliRunner
 
-from spotify_scraper.app.scrape_discogs import DiscogsReport, DiscogsRequest
-from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
-from spotify_scraper.cli.app import app
-from spotify_scraper.core.container import DiscogsContext
-from spotify_scraper.core.settings import Settings
-from spotify_scraper.domain.discogs import DiscogsSearchHit, DiscogsTarget
-from spotify_scraper.domain.discogs_ports import DiscogsUnitOfWork
-from spotify_scraper.domain.errors import ScraperError
-from spotify_scraper.domain.models import TaskStatus
 from tests.app.fakes_discogs import FakeDiscogsGateway
 from tests.conftest import make_settings
+from uyecat.app.scrape_discogs import DiscogsReport, DiscogsRequest
+from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
+from uyecat.cli.app import app
+from uyecat.core.container import DiscogsContext
+from uyecat.core.settings import Settings
+from uyecat.domain.discogs import DiscogsSearchHit, DiscogsTarget
+from uyecat.domain.discogs_ports import DiscogsUnitOfWork
+from uyecat.domain.errors import ScraperError
+from uyecat.domain.models import TaskStatus
 
 SECRET_TITLE = "Some Stored Discogs Title"
 
@@ -81,8 +81,8 @@ def patched(monkeypatch: pytest.MonkeyPatch, gateway: FakeDiscogsGateway, seen: 
             seen.request = request
             return seen.report
 
-    monkeypatch.setattr("spotify_scraper.cli.runner.discogs_context", fake_context)
-    monkeypatch.setattr("spotify_scraper.cli.commands.discogs.ScrapeDiscogsUseCase", FakeUseCase)
+    monkeypatch.setattr("uyecat.cli.runner.discogs_context", fake_context)
+    monkeypatch.setattr("uyecat.cli.commands.discogs.ScrapeDiscogsUseCase", FakeUseCase)
     return settings
 
 

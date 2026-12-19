@@ -1,7 +1,8 @@
-# spotify-scraper
+# uyecat
 
-Scrape the Spotify catalog for a single artist — the artist, every release, every track and all
-credited collaborators — into a local PostgreSQL database.
+Collect music catalogs into a local PostgreSQL database: Spotify (artists, releases, tracks,
+credits, your library) and Discogs (artists and labels). `catalog build` links the same artists,
+labels and releases across the sources.
 
 Built on [Typer](https://typer.tiangolo.com/) with Rich output, structlog logging, Pydantic
 Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
@@ -25,7 +26,7 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 
 ```bash
 cp .env.example .env
-# fill in SPOTIFY_SCRAPER_CLIENT_ID and SPOTIFY_SCRAPER_CLIENT_SECRET
+# fill in UYECAT_CLIENT_ID and UYECAT_CLIENT_SECRET
 ```
 
 `.env` is git-ignored. Every setting is documented in [`.env.example`](.env.example).
@@ -35,7 +36,7 @@ cp .env.example .env
 The public catalog needs nothing. Reading **your own library** does:
 
 ```bash
-uv run spotify-scraper auth login --scope user-follow-read --scope user-library-read
+uv run uyecat auth login --scope user-follow-read --scope user-library-read
 ```
 
 Run that on your own machine — it opens a browser and catches the redirect locally. The token is
@@ -58,8 +59,8 @@ Locally, against the containerised database only:
 ```bash
 uv sync --all-extras
 docker compose up -d postgres
-uv run spotify-scraper db upgrade
-uv run spotify-scraper scrape artist "Radiohead"
+uv run uyecat db upgrade
+uv run uyecat scrape artist "Radiohead"
 ```
 
 ## Commands
@@ -70,7 +71,7 @@ uv run spotify-scraper scrape artist "Radiohead"
 | `scrape label <name>` | A label's albums, confirmed against each album's own `label` |
 | `discogs artist <id>` | An artist's releases from Discogs (Main role; masters expand to all editions) into the `discogs` schema |
 | `discogs label <id>` | A label's releases from Discogs |
-| `discogs search artist\|label <query>` | Live Discogs search, IDs only; needs `SPOTIFY_SCRAPER_DISCOGS_TOKEN`, writes nothing |
+| `discogs search artist\|label <query>` | Live Discogs search, IDs only; needs `UYECAT_DISCOGS_TOKEN`, writes nothing |
 | `bandcamp account <url>` / `bandcamp release <url>` | Scaffold only: exits 1 until a permitted implementation is plugged in (see `docs/bandcamp.md`); sends no request |
 | `library followed` | Artists you follow |
 | `library saved-tracks` | Your Liked Songs, with their albums and artists |
@@ -150,9 +151,9 @@ Each link records *why* the task saw the entity — `target`, `member` or `disco
 as a member".
 
 ```bash
-spotify-scraper task show <uuid>       # what this task produced
-spotify-scraper task resume <uuid>     # repeat an incomplete task under the same UUID
-spotify-scraper show artist Radiohead  # how many tasks have touched this artist
+uyecat task show <uuid>       # what this task produced
+uyecat task resume <uuid>     # repeat an incomplete task under the same UUID
+uyecat show artist Radiohead  # how many tasks have touched this artist
 ```
 
 See [docs/data_model.md](docs/data_model.md) for the table list.
@@ -161,7 +162,7 @@ See [docs/data_model.md](docs/data_model.md) for the table list.
 
 The live OpenAPI schema marks a lot as deprecated, which shapes the design: the batch endpoints and
 several metadata fields are all flagged. They still answer for now, so
-`SPOTIFY_SCRAPER_ALLOW_DEPRECATED` defaults to `true` (~4x faster); set it to `false` to stay
+`UYECAT_ALLOW_DEPRECATED` defaults to `true` (~4x faster); set it to `false` to stay
 strictly on the non-deprecated endpoints — the stored result is the same either way. Details in
 [docs/spotify_api.md](docs/spotify_api.md).
 
@@ -179,7 +180,7 @@ uv run pre-commit install
 
 Database tests start a throwaway Postgres container through
 [testcontainers](https://testcontainers-python.readthedocs.io/), so Docker must be running. Point
-`SPOTIFY_SCRAPER_TEST_DB_URL` at an existing database to reuse one instead.
+`UYECAT_TEST_DB_URL` at an existing database to reuse one instead.
 
 ```bash
 uv run --group docs mkdocs serve   # docs with live reload
@@ -189,7 +190,7 @@ uv run cz bump                     # version, CHANGELOG and tag
 ## Architecture
 
 ```
-src/spotify_scraper/
+src/uyecat/
   cli/             Typer commands, Rich rendering, async bridge
   app/            Use cases, task lifecycle, queries, provenance decorator
   domain/          Entities, ports (Protocols), errors — no I/O, no frameworks

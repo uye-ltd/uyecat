@@ -1,5 +1,5 @@
-from spotify_scraper.app.catalog_content import assign_ids
-from spotify_scraper.domain.catalog import CatalogSource, SourceKey
+from uyecat.app.catalog_content import assign_ids
+from uyecat.domain.catalog import CatalogSource, SourceKey
 
 
 def keys(text: str) -> list[SourceKey]:

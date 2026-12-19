@@ -7,9 +7,9 @@ import httpx
 import pytest
 import respx
 
-from spotify_scraper.infra.spotify.client import SpotifyHttpClient
-from spotify_scraper.infra.spotify.library_gateway import SpotifyLibraryGateway
 from tests.spotify.conftest import BASE_URL
+from uyecat.infra.spotify.client import SpotifyHttpClient
+from uyecat.infra.spotify.library_gateway import SpotifyLibraryGateway
 
 Fixture = Callable[[str], dict[str, Any]]
 

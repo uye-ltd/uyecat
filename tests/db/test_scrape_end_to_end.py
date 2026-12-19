@@ -11,11 +11,13 @@ from pydantic import SecretStr
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spotify_scraper.app.dto import ScrapeRequest
-from spotify_scraper.app.scrape_artist import ScrapeArtistUseCase
-from spotify_scraper.domain.models import AlbumGroup, EntityType, TaskStatus
-from spotify_scraper.domain.ports import UnitOfWorkFactory
-from spotify_scraper.infra.db.models import (
+from tests.conftest import load_fixture, make_api_settings
+from tests.spotify.conftest import BASE_URL, StubTokenProvider
+from uyecat.app.dto import ScrapeRequest
+from uyecat.app.scrape_artist import ScrapeArtistUseCase
+from uyecat.domain.models import AlbumGroup, EntityType, TaskStatus
+from uyecat.domain.ports import UnitOfWorkFactory
+from uyecat.infra.db.models import (
     AlbumArtistRow,
     ArtistExternalIdRow,
     ArtistRow,
@@ -25,12 +27,10 @@ from spotify_scraper.infra.db.models import (
     TrackArtistRow,
     TrackRow,
 )
-from spotify_scraper.infra.http.ratelimit import AsyncTokenBucket
-from spotify_scraper.infra.spotify.client import SpotifyHttpClient
-from spotify_scraper.infra.spotify.gateway import SpotifyCatalogGateway
-from spotify_scraper.infra.spotify.refs import parse_artist_ref
-from tests.conftest import load_fixture, make_api_settings
-from tests.spotify.conftest import BASE_URL, StubTokenProvider
+from uyecat.infra.http.ratelimit import AsyncTokenBucket
+from uyecat.infra.spotify.client import SpotifyHttpClient
+from uyecat.infra.spotify.gateway import SpotifyCatalogGateway
+from uyecat.infra.spotify.refs import parse_artist_ref
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

@@ -7,7 +7,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spotify_scraper.domain.discogs import (
+from uyecat.domain.discogs import (
     DiscogsArtist,
     DiscogsEntityType,
     DiscogsLabel,
@@ -24,7 +24,7 @@ from spotify_scraper.domain.discogs import (
     ReleaseLabel,
     ReleaseTrack,
 )
-from spotify_scraper.infra.db.discogs.models import (
+from uyecat.infra.db.discogs.models import (
     DiscogsArtistRow,
     DiscogsRawPayloadRow,
     DiscogsReleaseArtistRow,
@@ -32,9 +32,9 @@ from spotify_scraper.infra.db.discogs.models import (
     DiscogsReleaseLabelRow,
     DiscogsReleaseRow,
 )
-from spotify_scraper.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
-from spotify_scraper.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from spotify_scraper.infra.db.models import ArtistRow
+from uyecat.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
+from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
+from uyecat.infra.db.models import ArtistRow
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

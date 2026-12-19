@@ -13,16 +13,6 @@ import structlog
 from sqlalchemy.ext.asyncio import create_async_engine
 from typer.testing import CliRunner
 
-from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController
-from spotify_scraper.cli.app import app
-from spotify_scraper.core.container import BandcampContext, DiscogsContext
-from spotify_scraper.core.settings import DbSettings, Settings
-from spotify_scraper.domain.errors import ScraperError
-from spotify_scraper.domain.models import TaskKind, TaskSource, TaskStatus
-from spotify_scraper.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
-from spotify_scraper.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from spotify_scraper.infra.db.engine import create_session_factory
-from spotify_scraper.infra.db.repository_set import SqlAlchemyRepositories
 from tests.app.fakes_bandcamp import ACCOUNT_URL, FakeBandcamp
 from tests.app.fakes_discogs import FakeDiscogsGateway
 from tests.conftest import make_discogs_settings, make_settings
@@ -30,6 +20,16 @@ from tests.db import test_scrape_bandcamp as bandcamp_case
 from tests.db import test_scrape_discogs as discogs_case
 from tests.db.factories import make_task
 from tests.db.test_bandcamp_cli import _reset
+from uyecat.app.stop import NO_LIMITS, RunLimits, StopController
+from uyecat.cli.app import app
+from uyecat.core.container import BandcampContext, DiscogsContext
+from uyecat.core.settings import DbSettings, Settings
+from uyecat.domain.errors import ScraperError
+from uyecat.domain.models import TaskKind, TaskSource, TaskStatus
+from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
+from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
+from uyecat.infra.db.engine import create_session_factory
+from uyecat.infra.db.repository_set import SqlAlchemyRepositories
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -98,9 +98,9 @@ def database(
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("a command tried to send an HTTP request")
 
-    monkeypatch.setattr("spotify_scraper.cli.runner.get_settings", lambda: settings)
-    monkeypatch.setattr("spotify_scraper.cli.runner.discogs_context", discogs_context)
-    monkeypatch.setattr("spotify_scraper.cli.runner.bandcamp_context", bandcamp_context)
+    monkeypatch.setattr("uyecat.cli.runner.get_settings", lambda: settings)
+    monkeypatch.setattr("uyecat.cli.runner.discogs_context", discogs_context)
+    monkeypatch.setattr("uyecat.cli.runner.bandcamp_context", bandcamp_context)
     monkeypatch.setattr(httpx.AsyncClient, "send", refuse)
     return migrated_database
 

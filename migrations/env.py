@@ -5,17 +5,17 @@ from alembic import context
 from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from spotify_scraper.core.settings import get_settings
-from spotify_scraper.infra.db.bandcamp import (
+from uyecat.core.settings import get_settings
+from uyecat.infra.db.bandcamp import (
     models as bandcamp_models,  # noqa: F401  (registers tables)
 )
-from spotify_scraper.infra.db.catalog import (
+from uyecat.infra.db.catalog import (
     models as catalog_models,  # noqa: F401  (registers tables)
 )
-from spotify_scraper.infra.db.discogs import (
+from uyecat.infra.db.discogs import (
     models as discogs_models,  # noqa: F401  (registers tables)
 )
-from spotify_scraper.infra.db.models import Base
+from uyecat.infra.db.models import Base
 
 config = context.config
 if config.config_file_name is not None:

@@ -1,6 +1,6 @@
 import pytest
 
-from spotify_scraper.domain.versions import TitleKey, parse_title
+from uyecat.domain.versions import TitleKey, parse_title
 
 
 @pytest.mark.parametrize(

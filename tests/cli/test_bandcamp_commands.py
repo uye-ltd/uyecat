@@ -9,20 +9,20 @@ from uuid import UUID
 import pytest
 from typer.testing import CliRunner
 
-from spotify_scraper.app.scrape_bandcamp import (
+from tests.app.fakes_bandcamp import FakeBandcamp
+from tests.conftest import make_settings
+from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
     BandcampReleaseRequest,
     BandcampReport,
 )
-from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
-from spotify_scraper.cli.app import app
-from spotify_scraper.core.container import BandcampContext
-from spotify_scraper.core.settings import Settings
-from spotify_scraper.domain.bandcamp import BandcampItemType
-from spotify_scraper.domain.bandcamp_ports import BandcampUnitOfWork
-from spotify_scraper.domain.models import TaskStatus
-from tests.app.fakes_bandcamp import FakeBandcamp
-from tests.conftest import make_settings
+from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
+from uyecat.cli.app import app
+from uyecat.core.container import BandcampContext
+from uyecat.core.settings import Settings
+from uyecat.domain.bandcamp import BandcampItemType
+from uyecat.domain.bandcamp_ports import BandcampUnitOfWork
+from uyecat.domain.models import TaskStatus
 
 
 class Seen:
@@ -80,8 +80,8 @@ def patched(monkeypatch: pytest.MonkeyPatch, seen: Seen) -> Settings:
             seen.release = request
             return seen.report
 
-    monkeypatch.setattr("spotify_scraper.cli.runner.bandcamp_context", fake_context)
-    monkeypatch.setattr("spotify_scraper.cli.commands.bandcamp.ScrapeBandcampUseCase", FakeUseCase)
+    monkeypatch.setattr("uyecat.cli.runner.bandcamp_context", fake_context)
+    monkeypatch.setattr("uyecat.cli.commands.bandcamp.ScrapeBandcampUseCase", FakeUseCase)
     return settings
 
 

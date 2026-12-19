@@ -13,11 +13,11 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from typer.testing import CliRunner
 
-from spotify_scraper.cli.app import app
-from spotify_scraper.core.settings import DbSettings, Settings
-from spotify_scraper.infra.bandcamp.errors import NOT_IMPLEMENTED_MESSAGE
-from spotify_scraper.infra.db.models import Base
 from tests.conftest import make_settings
+from uyecat.cli.app import app
+from uyecat.core.settings import DbSettings, Settings
+from uyecat.infra.bandcamp.errors import NOT_IMPLEMENTED_MESSAGE
+from uyecat.infra.db.models import Base
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -62,7 +62,7 @@ def database(migrated_database: str, monkeypatch: pytest.MonkeyPatch) -> str:
         discogs=settings.discogs,
         bandcamp=settings.bandcamp,
     )
-    monkeypatch.setattr("spotify_scraper.cli.runner.get_settings", lambda: patched)
+    monkeypatch.setattr("uyecat.cli.runner.get_settings", lambda: patched)
 
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("a Bandcamp command tried to send an HTTP request")

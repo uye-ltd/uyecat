@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from spotify_scraper.domain.discogs import (
+from uyecat.domain.discogs import (
     DiscogsArtist,
     DiscogsEntityType,
     DiscogsFetched,

@@ -1,6 +1,6 @@
 import pytest
 
-from spotify_scraper.infra.http.ratelimit import AsyncTokenBucket
+from uyecat.infra.http.ratelimit import AsyncTokenBucket
 
 
 class FakeClock:

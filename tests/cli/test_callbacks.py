@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer import Exit
 
-from spotify_scraper.cli.callbacks.meta import summary_cb
+from uyecat.cli.callbacks.meta import summary_cb
 
 
 def test_summary_cb_noop_when_false() -> None:
@@ -18,8 +18,8 @@ def test_summary_cb_prints_summary_and_exits() -> None:
     mock_console = MagicMock()
 
     with (
-        patch("spotify_scraper.cli.callbacks.meta.get_project_meta", return_value=mock_meta),
-        patch("spotify_scraper.cli.callbacks.meta.get_console", return_value=mock_console),
+        patch("uyecat.cli.callbacks.meta.get_project_meta", return_value=mock_meta),
+        patch("uyecat.cli.callbacks.meta.get_console", return_value=mock_console),
         pytest.raises(Exit),
     ):
         summary_cb(True)

@@ -1,13 +1,13 @@
 import pytest
 from typer.testing import CliRunner
 
-from spotify_scraper.cli.app import app
+from uyecat.cli.app import app
 
 
 def test_version_output_contains_app_name(runner: CliRunner) -> None:
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0
-    assert "spotify-scraper" in result.output
+    assert "uyecat" in result.output
 
 
 @pytest.mark.parametrize("flag", ["--authors", "-A"])

@@ -6,16 +6,6 @@ from uuid import UUID
 
 import pytest
 
-from spotify_scraper.app.scrape_label import LabelRequest, ScrapeLabelUseCase
-from spotify_scraper.app.stop import RunLimits, StopController, StopReason
-from spotify_scraper.domain.models import (
-    EntityType,
-    SearchPage,
-    TaskEntityRole,
-    TaskKind,
-    TaskStatus,
-)
-from spotify_scraper.domain.ports import UnitOfWork, UnitOfWorkFactory
 from tests.app.fakes import FakeCatalogRepository, FakeGateway, FakeUnitOfWork
 from tests.db.factories import (
     ALBUM_ID,
@@ -26,6 +16,16 @@ from tests.db.factories import (
     make_track,
     sid,
 )
+from uyecat.app.scrape_label import LabelRequest, ScrapeLabelUseCase
+from uyecat.app.stop import RunLimits, StopController, StopReason
+from uyecat.domain.models import (
+    EntityType,
+    SearchPage,
+    TaskEntityRole,
+    TaskKind,
+    TaskStatus,
+)
+from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
 
 NOW = datetime(2026, 9, 20, tzinfo=UTC)
 LABEL = "Warp"

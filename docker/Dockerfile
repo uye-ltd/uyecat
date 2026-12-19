@@ -30,5 +30,5 @@ ENV PATH="/app/.venv/bin:$PATH" \
 WORKDIR /app
 USER scraper
 
-ENTRYPOINT ["spotify-scraper"]
+ENTRYPOINT ["uyecat"]
 CMD ["--help"]

@@ -6,14 +6,14 @@ from uuid import UUID
 
 import pytest
 
-from spotify_scraper.app.backfill import BackfillUseCase
-from spotify_scraper.domain.errors import ScraperError
-from spotify_scraper.domain.models import RawPayload
-from spotify_scraper.domain.ports import UnitOfWork, UnitOfWorkFactory
-from spotify_scraper.infra.spotify.decoder import SpotifyPayloadDecoder, handler_for
 from tests.app.fakes import FakeCatalogRepository, FakeUnitOfWork
 from tests.conftest import load_fixture
 from tests.db.factories import ALBUM_ID, ARTIST_ID, make_raw_payload
+from uyecat.app.backfill import BackfillUseCase
+from uyecat.domain.errors import ScraperError
+from uyecat.domain.models import RawPayload
+from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
+from uyecat.infra.spotify.decoder import SpotifyPayloadDecoder, handler_for
 
 Fixture = Callable[[str], dict[str, Any]]
 

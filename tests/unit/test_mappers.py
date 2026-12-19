@@ -4,7 +4,7 @@ from typing import Any
 
 import pytest
 
-from spotify_scraper.domain.models import (
+from uyecat.domain.models import (
     Album,
     AlbumGroup,
     AlbumType,
@@ -12,8 +12,8 @@ from spotify_scraper.domain.models import (
     ReleaseDatePrecision,
     SourceId,
 )
-from spotify_scraper.infra.spotify import mappers
-from spotify_scraper.infra.spotify.schemas import (
+from uyecat.infra.spotify import mappers
+from uyecat.infra.spotify.schemas import (
     AlbumBaseSchema,
     AlbumSchema,
     ArtistSchema,

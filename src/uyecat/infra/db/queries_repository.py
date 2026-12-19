@@ -1,0 +1,419 @@
+"""SQL adapter for queries."""
+
+from collections.abc import Sequence
+from datetime import datetime
+
+from sqlalchemy import CompoundSelect, Select, and_, func, select
+
+from uyecat.domain.models import (
+    DEFAULT_CATALOG_PROFILE,
+    TASK_KINDS,
+    AlbumGroup,
+    AlbumType,
+    Artist,
+    ArtistAlbumLink,
+    ArtistCandidate,
+    CatalogProfile,
+    CatalogShape,
+    DataSource,
+    DeepScope,
+    EntityType,
+    Image,
+    LibraryStatus,
+    ReleaseSummary,
+    SourceId,
+    TaskEntityRole,
+    TaskKind,
+    TaskSource,
+)
+from uyecat.infra.db import mappers
+from uyecat.infra.db.models import (
+    AlbumArtistRow,
+    AlbumExternalIdRow,
+    AlbumRow,
+    ArtistAlbumRow,
+    ArtistExternalIdRow,
+    ArtistGenreRow,
+    ArtistImageRow,
+    ArtistRow,
+    CatalogCompletionRow,
+    GenreRow,
+    PlaylistExternalIdRow,
+    PlaylistRow,
+    PlaylistTrackRow,
+    RawPayloadRow,
+    TaskEntityRow,
+    TaskRow,
+    TrackArtistRow,
+    TrackRow,
+)
+from uyecat.infra.db.repository_base import SqlRepositoryBase
+
+COUNTED_TABLES = (
+    ArtistRow,
+    AlbumRow,
+    TrackRow,
+    PlaylistRow,
+    RawPayloadRow,
+    TaskRow,
+    TaskEntityRow,
+)
+
+
+class SqlAlchemyCatalogQueries(SqlRepositoryBase):
+    async def playlist_item_snapshots(self) -> dict[str, str]:
+        """Map each playlist's provider id to the snapshot whose items are stored.
+
+        Playlists with no marker are left out, so a caller reads their absence as "owed".
+        """
+        stmt = (
+            select(PlaylistExternalIdRow.external_id, PlaylistRow.items_snapshot_id)
+            .join(PlaylistRow, PlaylistRow.id == PlaylistExternalIdRow.playlist_id)
+            .where(
+                PlaylistExternalIdRow.source == DataSource.spotify,
+                PlaylistRow.items_snapshot_id.is_not(None),
+            )
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return {row.external_id: row.items_snapshot_id for row in rows}
+
+    async def get_artist(self, source_id: SourceId) -> Artist | None:
+        keys = await self._identity.resolve(EntityType.artist, [source_id], create=False)
+        internal_id = keys.get(source_id.key)
+        if internal_id is None:
+            return None
+        row = await self._session.get(ArtistRow, internal_id)
+        if row is None:
+            return None
+        return (await self._load_artists([row], source=source_id.source))[0]
+
+    async def find_artists_by_name(self, name: str, limit: int) -> list[Artist]:
+        stmt = (
+            select(ArtistRow)
+            .join(ArtistExternalIdRow, ArtistExternalIdRow.artist_id == ArtistRow.id)
+            .where(
+                ArtistRow.name.ilike(f"%{name}%"), ArtistExternalIdRow.source == DataSource.spotify
+            )
+            .order_by(ArtistRow.is_stub, ArtistRow.name)
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return await self._load_artists(rows, source=DataSource.spotify)
+
+    async def artist_album_links(
+        self, artist_id: int, source: DataSource = DataSource.spotify
+    ) -> list[ArtistAlbumLink]:
+        stmt = (
+            select(ArtistAlbumRow, ArtistExternalIdRow.external_id, AlbumExternalIdRow.external_id)
+            .join(ArtistExternalIdRow, ArtistExternalIdRow.artist_id == ArtistAlbumRow.artist_id)
+            .join(AlbumExternalIdRow, AlbumExternalIdRow.album_id == ArtistAlbumRow.album_id)
+            .where(
+                ArtistAlbumRow.artist_id == artist_id,
+                ArtistExternalIdRow.source == source,
+                AlbumExternalIdRow.source == source,
+            )
+        )
+        return [
+            ArtistAlbumLink(
+                artist_source_id=SourceId(value=artist_external, source=source),
+                album_source_id=SourceId(value=album_external, source=source),
+                album_group=AlbumGroup(row.album_group),
+            )
+            for row, artist_external, album_external in (await self._session.execute(stmt)).all()
+        ]
+
+    async def artist_releases(
+        self, artist_id: int, source: DataSource = DataSource.spotify
+    ) -> list[ReleaseSummary]:
+        """One row per stored release, with how many of its tracks are already persisted."""
+        track_count = (
+            select(TrackRow.album_id, func.count().label("stored"))
+            .group_by(TrackRow.album_id)
+            .subquery()
+        )
+        stmt = (
+            select(
+                AlbumRow.id,
+                AlbumExternalIdRow.external_id,
+                AlbumRow.name,
+                AlbumRow.album_type,
+                ArtistAlbumRow.album_group,
+                AlbumRow.release_date,
+                AlbumRow.total_tracks,
+                func.coalesce(track_count.c.stored, 0),
+            )
+            .join(ArtistAlbumRow, ArtistAlbumRow.album_id == AlbumRow.id)
+            .join(AlbumExternalIdRow, AlbumExternalIdRow.album_id == AlbumRow.id)
+            .join(ArtistExternalIdRow, ArtistExternalIdRow.artist_id == ArtistAlbumRow.artist_id)
+            .outerjoin(track_count, track_count.c.album_id == AlbumRow.id)
+            .where(
+                ArtistAlbumRow.artist_id == artist_id,
+                ArtistExternalIdRow.source == source,
+                AlbumExternalIdRow.source == source,
+            )
+            .order_by(AlbumRow.release_date.desc().nullslast(), AlbumRow.name)
+        )
+        return [
+            ReleaseSummary(
+                album_id=row[0],
+                album_source_id=row[1],
+                name=row[2],
+                album_type=AlbumType(row[3]) if row[3] else AlbumType.album,
+                album_group=AlbumGroup(row[4]),
+                release_date=row[5],
+                total_tracks=row[6],
+                tracks_stored=row[7],
+                source=source,
+            )
+            for row in (await self._session.execute(stmt)).all()
+        ]
+
+    def _owed_stmt(
+        self,
+        *,
+        sources: Sequence[TaskKind],
+        scope: DeepScope,
+        stale_before: datetime,
+        profile: CatalogProfile,
+    ) -> Select[tuple[int, str]]:
+        seen = self._artists_seen_by(sources, scope)
+        return (
+            select(ArtistExternalIdRow.artist_id, ArtistExternalIdRow.external_id)
+            .join(ArtistRow, ArtistRow.id == ArtistExternalIdRow.artist_id)
+            .where(
+                ArtistExternalIdRow.source == DataSource.spotify,
+                ArtistRow.id.in_(seen),
+                # A stub has never been fetched at all, so it is always owed.
+                ~select(CatalogCompletionRow.artist_id)
+                .where(
+                    CatalogCompletionRow.artist_id == ArtistRow.id,
+                    CatalogCompletionRow.source == DataSource.spotify,
+                    CatalogCompletionRow.profile == profile.key,
+                    CatalogCompletionRow.completed_at >= stale_before,
+                )
+                .exists(),
+            )
+        )
+
+    async def artists_to_deepen(
+        self,
+        *,
+        sources: Sequence[TaskKind],
+        scope: DeepScope,
+        stale_before: datetime,
+        profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
+    ) -> list[SourceId]:
+        if not sources:
+            return []
+        stmt = self._owed_stmt(
+            sources=sources, scope=scope, stale_before=stale_before, profile=profile
+        ).order_by(ArtistExternalIdRow.artist_id)
+        rows = (await self._session.execute(stmt)).all()
+        return [SourceId(value=row.external_id) for row in rows]
+
+    async def count_artists_to_deepen(
+        self,
+        *,
+        sources: Sequence[TaskKind],
+        scope: DeepScope,
+        stale_before: datetime,
+        profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
+    ) -> int:
+        if not sources:
+            return 0
+        owed = self._owed_stmt(
+            sources=sources, scope=scope, stale_before=stale_before, profile=profile
+        ).subquery()
+        return (await self._session.execute(select(func.count()).select_from(owed))).scalar_one()
+
+    async def max_artist_id(self) -> int:
+        return (
+            await self._session.execute(select(func.coalesce(func.max(ArtistRow.id), 0)))
+        ).scalar_one()
+
+    async def artists_to_deepen_page(
+        self,
+        *,
+        sources: Sequence[TaskKind],
+        scope: DeepScope,
+        stale_before: datetime,
+        profile: CatalogProfile,
+        after_id: int,
+        through_id: int,
+        limit: int,
+    ) -> list[ArtistCandidate]:
+        if not sources:
+            return []
+        stmt = (
+            self._owed_stmt(
+                sources=sources, scope=scope, stale_before=stale_before, profile=profile
+            )
+            .where(
+                ArtistExternalIdRow.artist_id > after_id,
+                ArtistExternalIdRow.artist_id <= through_id,
+            )
+            .order_by(ArtistExternalIdRow.artist_id)
+            .limit(limit)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [
+            ArtistCandidate(internal_id=row.artist_id, source_id=SourceId(value=row.external_id))
+            for row in rows
+        ]
+
+    def _artists_seen_by(
+        self, sources: Sequence[TaskKind], scope: DeepScope
+    ) -> CompoundSelect[tuple[int]]:
+        """Artist ids a Spotify task of these kinds saw, narrowed to the credits of *scope*.
+
+        Other sources share the journal, and some of the kinds, but not these entities.
+        """
+        from_sources = and_(TaskRow.source == TaskSource.spotify, TaskRow.kind.in_(sources))
+        album_credits = (
+            select(AlbumArtistRow.artist_id)
+            .join(
+                TaskEntityRow,
+                and_(
+                    TaskEntityRow.entity_type == EntityType.album,
+                    TaskEntityRow.entity_id == AlbumArtistRow.album_id,
+                ),
+            )
+            .join(TaskRow, TaskRow.id == TaskEntityRow.task_id)
+            .where(from_sources)
+        )
+        track_credits = (
+            select(TrackArtistRow.artist_id)
+            .join(
+                TaskEntityRow,
+                and_(
+                    TaskEntityRow.entity_type == EntityType.track,
+                    TaskEntityRow.entity_id == TrackArtistRow.track_id,
+                ),
+            )
+            .join(TaskRow, TaskRow.id == TaskEntityRow.task_id)
+            .where(from_sources)
+        )
+        # An artist the task enumerated is the collection itself, not a credit on one, so
+        # it belongs in either scope: `library deepen --from followed` means the artists
+        # followed, whichever credits they happen to hold.
+        enumerated = (
+            select(TaskEntityRow.entity_id)
+            .join(TaskRow, TaskRow.id == TaskEntityRow.task_id)
+            .where(
+                TaskEntityRow.entity_type == EntityType.artist,
+                from_sources,
+                TaskEntityRow.role.in_((TaskEntityRole.target, TaskEntityRole.member)),
+            )
+        )
+        if scope is DeepScope.primary:
+            album_credits = album_credits.where(AlbumArtistRow.position == 0)
+            track_credits = track_credits.where(TrackArtistRow.position == 0)
+        return album_credits.union(track_credits, enumerated)
+
+    async def catalog_shape(self) -> CatalogShape:
+        """Average an artist's release count from the walks already done."""
+        stmt = select(
+            func.count(func.distinct(ArtistAlbumRow.artist_id)),
+            func.count(),
+        ).select_from(ArtistAlbumRow)
+        artists, edges = (await self._session.execute(stmt)).one()
+        return CatalogShape(walked_artists=artists, album_edges=edges)
+
+    async def library_status(self, stale_before: datetime) -> LibraryStatus:
+        """One row of headline numbers, so a sweep can be sized before it is started."""
+        counts = await self.table_counts()
+        fresh = await self._scalar(
+            select(func.count())
+            .select_from(PlaylistRow)
+            .where(PlaylistRow.items_snapshot_id.is_not(None))
+        )
+        fetched = await self._scalar(
+            select(func.count()).select_from(ArtistRow).where(ArtistRow.fetched_at.is_not(None))
+        )
+        # The same selection `deepen` makes, so the two numbers cannot disagree: an artist
+        # no task ever credited has nothing to walk from and is not owed.
+        owed = await self.count_artists_to_deepen(
+            sources=TASK_KINDS[TaskSource.spotify], scope=DeepScope.all, stale_before=stale_before
+        )
+        return LibraryStatus(
+            playlists=counts["playlists"],
+            playlists_fresh=fresh,
+            playlist_tracks=await self._scalar(select(func.count()).select_from(PlaylistTrackRow)),
+            artists=counts["artists"],
+            artists_fetched=fetched,
+            albums=counts["albums"],
+            tracks=counts["tracks"],
+            deepen_remaining=owed,
+        )
+
+    async def _scalar(self, stmt: Select[tuple[int]]) -> int:
+        return (await self._session.execute(stmt)).scalar_one()
+
+    async def table_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for model in COUNTED_TABLES:
+            stmt = select(func.count()).select_from(model)
+            counts[model.__tablename__] = (await self._session.execute(stmt)).scalar_one()
+        return counts
+
+    async def _load_artists(self, rows: Sequence[ArtistRow], *, source: DataSource) -> list[Artist]:
+        if not rows:
+            return []
+        ids = [row.id for row in rows]
+        externals = (
+            (
+                await self._session.execute(
+                    select(ArtistExternalIdRow).where(
+                        ArtistExternalIdRow.artist_id.in_(ids), ArtistExternalIdRow.source == source
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        by_id = {external.artist_id: external for external in externals}
+        genre_rows = (
+            await self._session.execute(
+                select(ArtistGenreRow.artist_id, GenreRow.name)
+                .join(GenreRow, GenreRow.id == ArtistGenreRow.genre_id)
+                .where(ArtistGenreRow.artist_id.in_(ids))
+                .order_by(GenreRow.name)
+            )
+        ).all()
+        image_rows = (
+            (
+                await self._session.execute(
+                    select(ArtistImageRow)
+                    .where(ArtistImageRow.artist_id.in_(ids))
+                    .order_by(ArtistImageRow.artist_id, ArtistImageRow.position)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        genres: dict[int, list[str]] = {}
+        images: dict[int, list[Image]] = {}
+        for artist_id, name in genre_rows:
+            genres.setdefault(artist_id, []).append(name)
+        for image in image_rows:
+            images.setdefault(image.artist_id, []).append(
+                Image(url=image.url, width=image.width, height=image.height)
+            )
+        results: list[Artist] = []
+        for row in rows:
+            external = by_id.get(row.id)
+            if external is None:
+                continue
+            source_id = SourceId(
+                value=external.external_id,
+                source=external.source,
+                uri=external.uri,
+                href=external.href,
+                external_url=external.external_url,
+            )
+            results.append(
+                mappers.to_artist(
+                    row, source_id, tuple(genres.get(row.id, ())), tuple(images.get(row.id, ()))
+                )
+            )
+        return results

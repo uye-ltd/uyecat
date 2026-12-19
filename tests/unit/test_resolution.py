@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from spotify_scraper.domain.catalog import (
+from uyecat.domain.catalog import (
     CatalogKind,
     CatalogSource,
     Credit,
@@ -21,9 +21,9 @@ from spotify_scraper.domain.catalog import (
     SourceMaster,
     SourceSnapshot,
 )
-from spotify_scraper.domain.labels import normalize_label
-from spotify_scraper.domain.normalization import normalize_artist, strip_disambiguation
-from spotify_scraper.domain.resolution import Resolution, resolve
+from uyecat.domain.labels import normalize_label
+from uyecat.domain.normalization import normalize_artist, strip_disambiguation
+from uyecat.domain.resolution import Resolution, resolve
 
 S, D, B = CatalogSource.spotify, CatalogSource.discogs, CatalogSource.bandcamp
 T = ReleaseType

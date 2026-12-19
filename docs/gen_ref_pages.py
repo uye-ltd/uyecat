@@ -1,10 +1,10 @@
-"""Generate API reference pages from src/spotify_scraper/ at docs build time."""  # noqa: INP001
+"""Generate API reference pages from src/uyecat/ at docs build time."""  # noqa: INP001
 
 from pathlib import Path
 
 import mkdocs_gen_files
 
-src = Path(__file__).parent.parent / "src" / "spotify_scraper"
+src = Path(__file__).parent.parent / "src" / "uyecat"
 nav = mkdocs_gen_files.Nav()
 
 for path in sorted(src.rglob("*.py")):

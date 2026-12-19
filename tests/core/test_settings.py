@@ -1,7 +1,8 @@
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from spotify_scraper.core.settings import (
+from tests.conftest import make_api_settings
+from uyecat.core.settings import (
     DEFAULT_ALBUM_GROUPS,
     DEFAULT_INCLUDE_GROUPS,
     ApiSettings,
@@ -10,8 +11,7 @@ from spotify_scraper.core.settings import (
     get_settings,
     parse_album_groups,
 )
-from spotify_scraper.domain.models import AlbumGroup
-from tests.conftest import make_api_settings
+from uyecat.domain.models import AlbumGroup
 
 
 def db_settings(**overrides: object) -> DbSettings:
@@ -32,8 +32,8 @@ def test_credentials_are_reported_as_missing_when_blank() -> None:
 
 
 def test_api_settings_read_the_prefixed_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SPOTIFY_SCRAPER_CLIENT_ID", "from-env")
-    monkeypatch.setenv("SPOTIFY_SCRAPER_CONCURRENCY", "12")
+    monkeypatch.setenv("UYECAT_CLIENT_ID", "from-env")
+    monkeypatch.setenv("UYECAT_CONCURRENCY", "12")
 
     settings = ApiSettings(_env_file=None)  # type: ignore[call-arg]
 
@@ -53,7 +53,7 @@ def test_batch_endpoints_are_enabled_by_default() -> None:
 
 
 def test_batch_endpoints_can_be_turned_off(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SPOTIFY_SCRAPER_ALLOW_DEPRECATED", "false")
+    monkeypatch.setenv("UYECAT_ALLOW_DEPRECATED", "false")
 
     assert ApiSettings(_env_file=None).allow_deprecated is False  # type: ignore[call-arg]
 

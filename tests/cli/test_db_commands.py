@@ -6,10 +6,10 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
-from spotify_scraper.cli.app import app
-from spotify_scraper.cli.commands import db as db_command
-from spotify_scraper.infra.spotify.user_auth import UserToken
 from tests.app.fakes import FakeResetStash, FakeTokenStore
+from uyecat.cli.app import app
+from uyecat.cli.commands import db as db_command
+from uyecat.infra.spotify.user_auth import UserToken
 
 # `db reset` reads and restores logins through the app context, so it must be the fake one.
 pytestmark = pytest.mark.usefixtures("context")

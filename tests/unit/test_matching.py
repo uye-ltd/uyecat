@@ -1,7 +1,7 @@
 import pytest
 
-from spotify_scraper.domain.catalog import CatalogSource, ReleaseType, SourceKey
-from spotify_scraper.domain.matching import (
+from uyecat.domain.catalog import CatalogSource, ReleaseType, SourceKey
+from uyecat.domain.matching import (
     Verdict,
     Work,
     YearFit,
@@ -14,7 +14,7 @@ from spotify_scraper.domain.matching import (
     year_of,
     years_agree,
 )
-from spotify_scraper.domain.versions import parse_title
+from uyecat.domain.versions import parse_title
 
 T = ReleaseType
 

@@ -1,6 +1,6 @@
 import pytest
 
-from spotify_scraper.domain.normalization import (
+from uyecat.domain.normalization import (
     is_placeholder_artist,
     is_self_released,
     normalize_artist,

@@ -6,14 +6,14 @@ import httpx
 import pytest
 import respx
 
-from spotify_scraper.domain.models import SearchPage
-from spotify_scraper.infra.spotify.client import SpotifyHttpClient
-from spotify_scraper.infra.spotify.errors import SpotifyUndocumentedError
-from spotify_scraper.infra.spotify.gateway import (
+from tests.spotify.conftest import BASE_URL
+from uyecat.domain.models import SearchPage
+from uyecat.infra.spotify.client import SpotifyHttpClient
+from uyecat.infra.spotify.errors import SpotifyUndocumentedError
+from uyecat.infra.spotify.gateway import (
     SEARCH_OFFSET_CAP,
     SpotifyCatalogGateway,
 )
-from tests.spotify.conftest import BASE_URL
 
 
 @pytest.fixture

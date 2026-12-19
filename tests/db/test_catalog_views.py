@@ -8,26 +8,26 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spotify_scraper.app.build_catalog import BuildCatalogUseCase
-from spotify_scraper.app.decide import DecideMatchUseCase, ReviewMatchesUseCase
-from spotify_scraper.domain.bandcamp import (
+from tests.db.test_catalog_build import UPC, discogs_release, seed_three_sources, spotify_album
+from uyecat.app.build_catalog import BuildCatalogUseCase
+from uyecat.app.decide import DecideMatchUseCase, ReviewMatchesUseCase
+from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampItemType,
     BandcampRelease,
     BandcampTrack,
 )
-from spotify_scraper.domain.catalog import CatalogKind, Decision
-from spotify_scraper.domain.discogs import (
+from uyecat.domain.catalog import CatalogKind, Decision
+from uyecat.domain.discogs import (
     DiscogsMaster,
     ReleaseArtist,
     ReleaseFormat,
     ReleaseLabel,
 )
-from spotify_scraper.domain.models import AlbumType
-from spotify_scraper.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
-from spotify_scraper.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
-from spotify_scraper.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
-from tests.db.test_catalog_build import UPC, discogs_release, seed_three_sources, spotify_album
+from uyecat.domain.models import AlbumType
+from uyecat.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
+from uyecat.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
+from uyecat.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

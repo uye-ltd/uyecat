@@ -4,9 +4,6 @@ from uuid import uuid4
 
 import pytest
 
-from spotify_scraper.app.task_scope import TaskScopedCatalogRepository
-from spotify_scraper.domain.models import EntityType
-from spotify_scraper.domain.ports import CatalogRepository
 from tests.app.fakes import FakeCatalogRepository
 from tests.db.factories import (
     ALBUM_ID,
@@ -21,6 +18,9 @@ from tests.db.factories import (
     make_track,
     sid,
 )
+from uyecat.app.task_scope import TaskScopedCatalogRepository
+from uyecat.domain.models import EntityType
+from uyecat.domain.ports import CatalogRepository
 
 TASK_ID = uuid4()
 

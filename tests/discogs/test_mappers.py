@@ -1,5 +1,5 @@
-from spotify_scraper.infra.discogs import mappers
-from spotify_scraper.infra.discogs.schemas import (
+from uyecat.infra.discogs import mappers
+from uyecat.infra.discogs.schemas import (
     ArtistReleasesSchema,
     ReleaseSchema,
     VersionsSchema,

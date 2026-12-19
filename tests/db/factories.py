@@ -4,8 +4,8 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import uuid4
 
-from spotify_scraper.domain.errors import QuotaExhaustedError
-from spotify_scraper.domain.models import (
+from uyecat.domain.errors import QuotaExhaustedError
+from uyecat.domain.models import (
     Album,
     AlbumGroup,
     AlbumType,

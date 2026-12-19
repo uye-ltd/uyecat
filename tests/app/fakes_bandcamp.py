@@ -7,7 +7,7 @@ name back and answers from canned data. Nothing here knows any real page format.
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
-from spotify_scraper.domain.bandcamp import (
+from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampDocument,
     BandcampDocumentKind,
@@ -18,7 +18,7 @@ from spotify_scraper.domain.bandcamp import (
     BandcampTrack,
     ListedRelease,
 )
-from spotify_scraper.domain.errors import BandcampNotFoundError, BandcampParseError
+from uyecat.domain.errors import BandcampNotFoundError, BandcampParseError
 
 ALBUM = BandcampItemType.album
 TRACK = BandcampItemType.track

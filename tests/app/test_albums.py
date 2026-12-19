@@ -4,10 +4,10 @@ from collections import Counter
 
 import pytest
 
-from spotify_scraper.app.albums import AlbumFetcher
-from spotify_scraper.domain.models import Album
 from tests.app.fakes import FakeGateway
 from tests.db.factories import ALBUM_ID, GUEST_ID, TRACK_ID, make_album, make_track, sid
+from uyecat.app.albums import AlbumFetcher
+from uyecat.domain.models import Album
 
 
 def complete(tracks_total: int = 1) -> Album:

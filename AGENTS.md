@@ -8,7 +8,7 @@ A Typer CLI that collects music catalogs into a local PostgreSQL database: Spoti
 releases, tracks, credits, your library) and Discogs (artists and labels), with a scaffold for
 Bandcamp. `catalog build` links the same artists, labels and releases across the sources.
 
-Distribution name: `spotify-scraper` | Python package: `spotify_scraper` | Entry point: `spotify-scraper`
+Distribution name: `uyecat` | Python package: `uyecat` | Entry point: `uyecat`
 
 ## Commands
 
@@ -19,7 +19,7 @@ This project uses [uv](https://docs.astral.sh/uv/) for package management.
 uv sync --all-extras
 
 # Run the CLI
-uv run spotify-scraper --help
+uv run uyecat --help
 
 # Tasks via taskipy (uv run task <name>)
 uv run task lint           # ruff check .
@@ -55,7 +55,7 @@ uv run --group docs mkdocs serve
   → pytest → pip-audit → trivy (CRITICAL/HIGH CVE scan).
 
 Database tests start a throwaway Postgres container via testcontainers, so the job needs Docker
-(present on `ubuntu-latest`). `SPOTIFY_SCRAPER_TEST_DB_URL` reuses an existing database instead.
+(present on `ubuntu-latest`). `UYECAT_TEST_DB_URL` reuses an existing database instead.
 
 `.github/workflows/release.yml` triggers on version tags (`v*`) and manual `workflow_dispatch`:
 builds the site with `mkdocs build` and deploys to GitHub Pages. There is **no PyPI publish**.
@@ -68,7 +68,7 @@ Clean architecture. Dependencies point inwards: `domain` ← `app` ← `infra` /
 `domain` imports nothing from the rest of the project.
 
 ```
-src/spotify_scraper/
+src/uyecat/
   main.py                        Entry point: setup_logging(), get_console(), app()
   cli/
     app.py                       Root Typer app; global options; registers command groups
@@ -128,12 +128,12 @@ migrations/                      Alembic (async env.py)
 docker/Dockerfile, compose.yaml
 ```
 
-All internal imports are **absolute**, using the `spotify_scraper.` prefix.
+All internal imports are **absolute**, using the `uyecat.` prefix.
 
 ### Adding a command group
 
-Create a file in `src/spotify_scraper/cli/commands/`, define a `Typer` app, export it from
-`__init__.py`, then `app.add_typer(...)` in `src/spotify_scraper/cli/app.py`. Commands stay
+Create a file in `src/uyecat/cli/commands/`, define a `Typer` app, export it from
+`__init__.py`, then `app.add_typer(...)` in `src/uyecat/cli/app.py`. Commands stay
 synchronous and call `run_with_context(handler)` from `cli/runner.py`, which builds the
 `AppContext` and maps `ScraperError` to exit code 1.
 
@@ -141,10 +141,10 @@ synchronous and call `run_with_context(handler)` from `cli/runner.py`, which bui
 
 All Pydantic `BaseSettings`, read from env vars and `.env`:
 
-- Spotify API and scrape behaviour: `SPOTIFY_SCRAPER_*` (`ApiSettings`, `ScrapeSettings`)
-- Database: `SPOTIFY_SCRAPER_DB_*` (`DbSettings`)
-- Console: `SPOTIFY_SCRAPER_CONSOLE_*`
-- Logging: `SPOTIFY_SCRAPER_LOG_*`
+- Spotify API and scrape behaviour: `UYECAT_*` (`ApiSettings`, `ScrapeSettings`)
+- Database: `UYECAT_DB_*` (`DbSettings`)
+- Console: `UYECAT_CONSOLE_*`
+- Logging: `UYECAT_LOG_*`
 
 `.env.example` documents every variable; `docs/gen_config_page.py` turns it into the docs
 Configuration page, so keep the `NAME=value  # description` format.
@@ -172,7 +172,7 @@ The live OpenAPI schema marks the batch endpoints (`GET /artists`, `/albums`, `/
 `/recommendations`, `/markets` and `/browse/*` as deprecated, plus many individual fields
 (`artist.genres`, `artist.popularity`, `artist.followers`, `album.label`, `track.popularity`,
 `track.preview_url`, `*.available_markets`). They still answer for this app, so
-`SPOTIFY_SCRAPER_ALLOW_DEPRECATED` defaults to `true` (batch forms, ~4x faster end to end) with
+`UYECAT_ALLOW_DEPRECATED` defaults to `true` (batch forms, ~4x faster end to end) with
 automatic fallback to the singular endpoints on the first 403/410. Set it to `false` for strict
 mode; the stored result is identical. Deprecated *fields* are always stored when present. See
 `docs/spotify_api.md` before touching `infra/spotify/`.
@@ -221,7 +221,7 @@ deepening to run days later, from any source, in slices.
 ### Labels
 
 There is no label entity in the API and no `label` filter in the OpenAPI schema, so
-`scrape label` is search-based and gated behind `SPOTIFY_SCRAPER_ALLOW_UNDOCUMENTED`
+`scrape label` is search-based and gated behind `UYECAT_ALLOW_UNDOCUMENTED`
 (default **false** — stricter than `ALLOW_DEPRECATED`, because this is absent from the
 schema rather than merely marked in it).
 
@@ -340,7 +340,7 @@ Native PG enums. Parents are upserted with
 `ON CONFLICT DO UPDATE`; child collections (images, copyrights, credits, markets, genres) are
 deleted and re-inserted for the parents being written. Collaborator placeholders use
 `ON CONFLICT DO NOTHING` so they never overwrite a fully scraped artist. `raw_payloads` keeps the
-verbatim JSON, and `spotify-scraper backfill` replays it through the current mappers with no API
+verbatim JSON, and `uyecat backfill` replays it through the current mappers with no API
 calls — that is what the table is for, so prefer improving a mapper plus a backfill over re-scraping.
 Raw rows carry their source and a stable `row_id`; backfill pages by `(fetched_at, row_id)` and
 commits each page independently while preserving the original fetch timestamp.
@@ -392,7 +392,7 @@ have tasks; `db reset` lifts that through `Config.attributes`, which no command 
 ### Logging
 
 `setup_logging()` bridges structlog through stdlib via `ProcessorFormatter`. Console output uses
-`ConsoleRenderer` by default; `SPOTIFY_SCRAPER_LOG_USE_JSON_FORMATTER=true` switches it to JSON.
+`ConsoleRenderer` by default; `UYECAT_LOG_USE_JSON_FORMATTER=true` switches it to JSON.
 File output is always JSON. Use `structlog.contextvars.bind_contextvars(...)` for request context.
 
 ## Tests

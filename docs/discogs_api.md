@@ -5,7 +5,7 @@ Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
 ## Limits
 
 - **25 requests a minute without a token, 60 with one.** The default rate follows
-  `SPOTIFY_SCRAPER_DISCOGS_TOKEN`; `..._REQUESTS_PER_MINUTE` overrides it. A 429 is retried after
+  `UYECAT_DISCOGS_TOKEN`; `..._REQUESTS_PER_MINUTE` overrides it. A 429 is retried after
   its `Retry-After` (a full minute when there is none); a longer wait than
   `..._MAX_RETRY_AFTER` stops the run as `partial` instead of sleeping.
 - `/database/search` needs a token. `discogs search` fails before any request without one.

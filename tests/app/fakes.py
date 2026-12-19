@@ -7,9 +7,10 @@ from types import TracebackType
 from typing import Self
 from uuid import UUID
 
-from spotify_scraper.app.task_scope import TaskScopedCatalogRepository
-from spotify_scraper.domain.errors import ScraperError
-from spotify_scraper.domain.models import (
+from tests.db.factories import make_raw_payload
+from uyecat.app.task_scope import TaskScopedCatalogRepository
+from uyecat.domain.errors import ScraperError
+from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     Album,
     AlbumGroup,
@@ -42,7 +43,7 @@ from spotify_scraper.domain.models import (
     TaskSource,
     Track,
 )
-from spotify_scraper.domain.ports import (
+from uyecat.domain.ports import (
     CatalogQueries,
     CatalogRepository,
     Kept,
@@ -51,10 +52,9 @@ from spotify_scraper.domain.ports import (
     RawPayloadRepository,
     TaskRepository,
 )
-from spotify_scraper.infra.spotify.errors import SpotifyAuthError
-from spotify_scraper.infra.spotify.pkce import PkceChallenge
-from spotify_scraper.infra.spotify.user_auth import UserToken, scope_flags
-from tests.db.factories import make_raw_payload
+from uyecat.infra.spotify.errors import SpotifyAuthError
+from uyecat.infra.spotify.pkce import PkceChallenge
+from uyecat.infra.spotify.user_auth import UserToken, scope_flags
 
 _PLACEHOLDER_ARTIST = Artist(source_id=SourceId(value="placeholder"), name="Placeholder")
 
@@ -710,12 +710,9 @@ def require_scopes(store: FakeTokenStore, client_id: str, scopes: Sequence[str])
         return
     token = store.tokens.get(client_id)
     if token is None:
-        raise SpotifyAuthError(
-            f"not logged in; run `spotify-scraper auth login {scope_flags(scopes)}`"
-        )
+        raise SpotifyAuthError(f"not logged in; run `uyecat auth login {scope_flags(scopes)}`")
     missing = token.missing(scopes)
     if missing:
         raise SpotifyAuthError(
-            f"missing scope(s) {', '.join(missing)}; run "
-            f"`spotify-scraper auth login {scope_flags(missing)}`"
+            f"missing scope(s) {', '.join(missing)}; run `uyecat auth login {scope_flags(missing)}`"
         )

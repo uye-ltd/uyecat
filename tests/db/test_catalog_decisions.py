@@ -11,20 +11,20 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from typer.testing import CliRunner
 
-from spotify_scraper.cli.app import app
-from spotify_scraper.core.settings import DbSettings, Settings
-from spotify_scraper.domain.bandcamp import (
+from tests.conftest import make_settings
+from tests.db.test_catalog_build import UPC, discogs_release, spotify_album
+from uyecat.cli.app import app
+from uyecat.core.settings import DbSettings, Settings
+from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampItemType,
     BandcampRelease,
     BandcampTrack,
 )
-from spotify_scraper.domain.discogs import ReleaseArtist, ReleaseLabel
-from spotify_scraper.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
-from spotify_scraper.infra.db.catalog.models import CatalogMatchDecisionRow
-from spotify_scraper.infra.db.models import Base
-from tests.conftest import make_settings
-from tests.db.test_catalog_build import UPC, discogs_release, spotify_album
+from uyecat.domain.discogs import ReleaseArtist, ReleaseLabel
+from uyecat.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
+from uyecat.infra.db.catalog.models import CatalogMatchDecisionRow
+from uyecat.infra.db.models import Base
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -129,7 +129,7 @@ def database(migrated_database: str, monkeypatch: pytest.MonkeyPatch) -> str:
         discogs=settings.discogs,
         bandcamp=settings.bandcamp,
     )
-    monkeypatch.setattr("spotify_scraper.cli.runner.get_settings", lambda: patched)
+    monkeypatch.setattr("uyecat.cli.runner.get_settings", lambda: patched)
 
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("a catalog command tried to send an HTTP request")

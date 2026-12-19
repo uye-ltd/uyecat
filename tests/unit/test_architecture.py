@@ -14,7 +14,7 @@ import pytest
     ],
 )
 def test_inner_layers_do_not_import_outer_layers(layer: str, forbidden: tuple[str, ...]) -> None:
-    root = Path(__file__).parents[2] / "src" / "spotify_scraper" / layer
+    root = Path(__file__).parents[2] / "src" / "uyecat" / layer
     for path in root.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             names = (
@@ -24,8 +24,7 @@ def test_inner_layers_do_not_import_outer_layers(layer: str, forbidden: tuple[st
             )
             for name in names:
                 assert not any(
-                    name == f"spotify_scraper.{outer}"
-                    or name.startswith(f"spotify_scraper.{outer}.")
+                    name == f"uyecat.{outer}" or name.startswith(f"uyecat.{outer}.")
                     for outer in forbidden
                 ), (path, name)
 
@@ -46,8 +45,8 @@ SOURCE_PACKAGES = ("spotify", "discogs", "bandcamp")
 @pytest.mark.parametrize("package", SOURCE_PACKAGES)
 def test_source_packages_do_not_import_each_other(package: str) -> None:
     """A package that does not exist yet passes vacuously."""
-    root = Path(__file__).parents[2] / "src" / "spotify_scraper" / "infra" / package
-    others = [f"spotify_scraper.infra.{other}" for other in SOURCE_PACKAGES if other != package]
+    root = Path(__file__).parents[2] / "src" / "uyecat" / "infra" / package
+    others = [f"uyecat.infra.{other}" for other in SOURCE_PACKAGES if other != package]
     for path in root.rglob("*.py"):
         for name in _imports(path):
             assert not any(name == o or name.startswith(f"{o}.") for o in others), (path, name)
@@ -55,8 +54,8 @@ def test_source_packages_do_not_import_each_other(package: str) -> None:
 
 @pytest.mark.parametrize("source", ["discogs", "bandcamp"])
 def test_source_storage_does_not_import_spotify_infrastructure(source: str) -> None:
-    root = Path(__file__).parents[2] / "src" / "spotify_scraper" / "infra" / "db" / source
+    root = Path(__file__).parents[2] / "src" / "uyecat" / "infra" / "db" / source
     for path in root.rglob("*.py"):
         for name in _imports(path):
-            assert name != "spotify_scraper.infra.spotify", (path, name)
-            assert not name.startswith("spotify_scraper.infra.spotify."), (path, name)
+            assert name != "uyecat.infra.spotify", (path, name)
+            assert not name.startswith("uyecat.infra.spotify."), (path, name)

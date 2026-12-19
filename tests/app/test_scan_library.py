@@ -6,20 +6,6 @@ from uuid import UUID
 
 import pytest
 
-from spotify_scraper.app.scan_library import (
-    LibrarySource,
-    ScanLibraryUseCase,
-    ScanRequest,
-)
-from spotify_scraper.app.stop import RunLimits, StopController, StopReason
-from spotify_scraper.domain.models import (
-    ArtistCredit,
-    EntityType,
-    Playlist,
-    TaskEntityRole,
-    TaskStatus,
-)
-from spotify_scraper.domain.ports import UnitOfWork, UnitOfWorkFactory
 from tests.app.fakes import (
     FakeCatalogRepository,
     FakeGateway,
@@ -39,6 +25,20 @@ from tests.db.factories import (
     make_track,
     sid,
 )
+from uyecat.app.scan_library import (
+    LibrarySource,
+    ScanLibraryUseCase,
+    ScanRequest,
+)
+from uyecat.app.stop import RunLimits, StopController, StopReason
+from uyecat.domain.models import (
+    ArtistCredit,
+    EntityType,
+    Playlist,
+    TaskEntityRole,
+    TaskStatus,
+)
+from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
 
 PLAYLIST_ID = "37i9dQZF1DXcBWIGoYBM5M"
 ADDED = datetime(2026, 3, 1, tzinfo=UTC)
@@ -292,7 +292,7 @@ async def test_work_is_committed_as_it_goes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A long sweep must leave finished batches behind rather than buffer everything."""
-    monkeypatch.setattr("spotify_scraper.app.scan_library.BATCH_SIZE", 2)
+    monkeypatch.setattr("uyecat.app.scan_library.BATCH_SIZE", 2)
     library.followed = [make_artist(source_id=sid(f"artist-{i}"), name=f"A{i}") for i in range(5)]
     committed: list[int] = []
     original = FakeUnitOfWork.commit

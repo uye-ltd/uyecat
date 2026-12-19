@@ -1,7 +1,7 @@
 import pytest
 
-from spotify_scraper.domain.errors import InvalidArtistRefError
-from spotify_scraper.infra.spotify.refs import parse_artist_ref
+from uyecat.domain.errors import InvalidArtistRefError
+from uyecat.infra.spotify.refs import parse_artist_ref
 
 ARTIST_ID = "4Z8W4fKeB5YxbusRsdQVPb"
 

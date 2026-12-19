@@ -9,8 +9,8 @@
 ## Installation
 
 ```bash
-git clone https://github.com/rwrotson/spotify-scraper
-cd spotify-scraper
+git clone https://github.com/uye-ltd/uyecat
+cd uyecat
 uv sync --all-extras
 uv run pre-commit install
 ```
@@ -28,15 +28,15 @@ cp .env.example .env
 ```
 
 ```dotenv
-SPOTIFY_SCRAPER_CLIENT_ID=...
-SPOTIFY_SCRAPER_CLIENT_SECRET=...
+UYECAT_CLIENT_ID=...
+UYECAT_CLIENT_SECRET=...
 ```
 
 Scraping the public catalog needs nothing more. Reading **your own library** needs a separate,
 one-time browser login — see [Authorization](auth.md):
 
 ```bash
-uv run spotify-scraper auth login --scope user-follow-read --scope user-library-read
+uv run uyecat auth login --scope user-follow-read --scope user-library-read
 ```
 
 ## Running everything in containers
@@ -52,8 +52,8 @@ one-shot `migrate` service, and only then runs the command.
 
 ```bash
 docker compose up -d postgres
-uv run spotify-scraper db upgrade
-uv run spotify-scraper scrape artist "Radiohead"
+uv run uyecat db upgrade
+uv run uyecat scrape artist "Radiohead"
 ```
 
 ## Global flags
@@ -61,24 +61,24 @@ uv run spotify-scraper scrape artist "Radiohead"
 These work in front of any subcommand:
 
 ```bash
-uv run spotify-scraper --verbose scrape artist <id>          # DEBUG logging
-uv run spotify-scraper --output-format json show stats       # machine-readable output
-uv run spotify-scraper --version
-uv run spotify-scraper --authors
+uv run uyecat --verbose scrape artist <id>          # DEBUG logging
+uv run uyecat --output-format json show stats       # machine-readable output
+uv run uyecat --version
+uv run uyecat --authors
 ```
 
 ## A first scrape
 
 ```bash
 # See what the artist reference resolves to, and how many releases are involved.
-uv run spotify-scraper scrape artist "Radiohead" --dry-run
+uv run uyecat scrape artist "Radiohead" --dry-run
 
 # Albums and singles only, no per-track fetch — much faster.
-uv run spotify-scraper scrape artist "Radiohead" \
+uv run uyecat scrape artist "Radiohead" \
     --include-groups album,single --no-full-tracks
 
 # Everything, including appearances on other artists' releases.
-uv run spotify-scraper scrape artist "Radiohead"
+uv run uyecat scrape artist "Radiohead"
 ```
 
 A large artist can take a long time: without the deprecated batch endpoints each release and each
@@ -89,11 +89,11 @@ track is a separate request. `--dry-run` tells you the release count before you 
 Each source is its own command and its own task; they are never mixed.
 
 ```bash
-uv run spotify-scraper library followed        # artists you follow
-uv run spotify-scraper library saved-tracks    # Liked Songs, with albums and artists
-uv run spotify-scraper library saved-albums
-uv run spotify-scraper library playlists --owned-only
-uv run spotify-scraper library playlist https://open.spotify.com/playlist/<id>
+uv run uyecat library followed        # artists you follow
+uv run uyecat library saved-tracks    # Liked Songs, with albums and artists
+uv run uyecat library saved-albums
+uv run uyecat library playlists --owned-only
+uv run uyecat library playlist https://open.spotify.com/playlist/<id>
 ```
 
 These are cheap — the library endpoints return complete objects, so a few thousand liked songs is
@@ -104,9 +104,9 @@ unchanged since its items were stored is skipped entirely, so the second run of 
 library costs two requests instead of hundreds:
 
 ```bash
-uv run spotify-scraper library playlists
-uv run spotify-scraper library playlists --force          # re-read them anyway
-uv run spotify-scraper library playlists --max-playlists 20
+uv run uyecat library playlists
+uv run uyecat library playlists --force          # re-read them anyway
+uv run uyecat library playlists --max-playlists 20
 ```
 
 ## Stopping, resuming and budgets
@@ -120,8 +120,8 @@ reached is committed.
 already stored is skipped, so each run takes the next slice.
 
 ```bash
-uv run spotify-scraper library status         # what is stored, what is owed, what is blocked
-uv run spotify-scraper library playlists      # picks up where the last run stopped
+uv run uyecat library status         # what is stored, what is owed, what is blocked
+uv run uyecat library playlists      # picks up where the last run stopped
 ```
 
 When the allowance runs out, the message says the moment it lifts rather than a duration,
@@ -145,9 +145,9 @@ in a rolling 30-second window. Splitting it from the sweep means a day's slice n
 sweep again.
 
 ```bash
-uv run spotify-scraper library deepen --dry-run                     # how many, roughly how costly
-uv run spotify-scraper library deepen --from saved-albums --max-requests 2000
-uv run spotify-scraper library deepen --from saved-albums           # tomorrow: the next slice
+uv run uyecat library deepen --dry-run                     # how many, roughly how costly
+uv run uyecat library deepen --from saved-albums --max-requests 2000
+uv run uyecat library deepen --from saved-albums           # tomorrow: the next slice
 ```
 
 - `--from followed|saved-tracks|saved-albums|playlists|artists|all` — where the artists were seen.
@@ -171,12 +171,12 @@ Each artist becomes an `artist_catalog` child task of the deepen task.
 ## Inspecting the result
 
 ```bash
-uv run spotify-scraper show stats                # row counts and recent tasks
-uv run spotify-scraper task list                  # task history; filter with --source, --status, --kind or --target
-uv run spotify-scraper task show <task-id>        # what one task produced
-uv run spotify-scraper task resume <task-id>      # continue partial or failed work
-uv run spotify-scraper show artist "Radiohead"   # releases, plus the tasks that found the artist
-uv run spotify-scraper --output-format json show artist "Radiohead" | jq '.releases | length'
+uv run uyecat show stats                # row counts and recent tasks
+uv run uyecat task list                  # task history; filter with --source, --status, --kind or --target
+uv run uyecat task show <task-id>        # what one task produced
+uv run uyecat task resume <task-id>      # continue partial or failed work
+uv run uyecat show artist "Radiohead"   # releases, plus the tasks that found the artist
+uv run uyecat --output-format json show artist "Radiohead" | jq '.releases | length'
 ```
 
 `task resume` retains the task UUID and its already-recorded provenance; its counters accumulate
@@ -194,10 +194,10 @@ docker compose exec postgres psql -U spotify -d spotify -c \
 ## Scraping a label
 
 ```bash
-export SPOTIFY_SCRAPER_ALLOW_UNDOCUMENTED=true
-uv run spotify-scraper scrape label "Stroom" --dry-run     # how many, roughly how costly
-uv run spotify-scraper scrape label "Stroom"
-uv run spotify-scraper scrape label "Warp" --exact --year 1990-1999
+export UYECAT_ALLOW_UNDOCUMENTED=true
+uv run uyecat scrape label "Stroom" --dry-run     # how many, roughly how costly
+uv run uyecat scrape label "Stroom"
+uv run uyecat scrape label "Warp" --exact --year 1990-1999
 ```
 
 Spotify has no label entity, so this searches for candidates and then confirms each one
@@ -206,7 +206,7 @@ is absent from the OpenAPI schema. Confirmed albums are linked to the task as `m
 rejected candidates as `discovered` — both are stored:
 
 ```bash
-uv run spotify-scraper --output-format json task show <task-id> | jq .entity_counts
+uv run uyecat --output-format json task show <task-id> | jq .entity_counts
 ```
 
 `--dry-run` pages the search to its end to count candidates exactly — Spotify's reported
@@ -224,8 +224,8 @@ Everything the API returned is kept verbatim in `raw_payloads`, so when a mapper
 apply it to what you already have instead of scraping again:
 
 ```bash
-uv run spotify-scraper backfill --dry-run
-uv run spotify-scraper backfill
+uv run uyecat backfill --dry-run
+uv run uyecat backfill
 ```
 
 It makes no API calls, so it also works when Spotify's daily quota is spent.
@@ -240,7 +240,7 @@ Each run is a new task, and every entity it writes is linked to it. Those links 
 artist picked up by several tasks remembers all of them:
 
 ```bash
-uv run spotify-scraper --output-format json show artist "Radiohead" | jq '.tasks | length'
+uv run uyecat --output-format json show artist "Radiohead" | jq '.tasks | length'
 ```
 
 ## Linking the sources
@@ -248,9 +248,9 @@ uv run spotify-scraper --output-format json show artist "Radiohead" | jq '.tasks
 Once more than one source is collected:
 
 ```bash
-uv run spotify-scraper catalog build      # offline
-uv run spotify-scraper catalog review     # suggestions, with the commands to decide on them
-uv run spotify-scraper catalog build      # applies the decisions
+uv run uyecat catalog build      # offline
+uv run uyecat catalog review     # suggestions, with the commands to decide on them
+uv run uyecat catalog build      # applies the decisions
 ```
 
 See [Catalog](catalog.md).
@@ -258,10 +258,10 @@ See [Catalog](catalog.md).
 ## Schema management
 
 ```bash
-uv run spotify-scraper db current
-uv run spotify-scraper db upgrade
-uv run spotify-scraper db downgrade -- -1     # `--` is needed for relative revisions
-uv run spotify-scraper db reset --yes         # drops every table, then re-applies
+uv run uyecat db current
+uv run uyecat db upgrade
+uv run uyecat db downgrade -- -1     # `--` is needed for relative revisions
+uv run uyecat db reset --yes         # drops every table, then re-applies
 ```
 
 `db reset` deletes everything collected from Spotify, Discogs and Bandcamp, and the catalog. Only
@@ -276,6 +276,6 @@ uv run task makemigration "describe the change"
 ## Shell completion
 
 ```bash
-uv run spotify-scraper completion install
-uv run spotify-scraper completion show
+uv run uyecat completion install
+uv run uyecat completion show
 ```

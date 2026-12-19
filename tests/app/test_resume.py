@@ -4,11 +4,11 @@ from typing import Any
 
 import pytest
 
-from spotify_scraper.app.dto import ScrapeRequest
-from spotify_scraper.app.resume import ResumeSpec, TaskResumeError, prepare_resume
-from spotify_scraper.domain.models import TaskKind, TaskStatus
 from tests.app.fakes import FakeCatalogRepository, FakeUnitOfWork
 from tests.db.factories import make_task
+from uyecat.app.dto import ScrapeRequest
+from uyecat.app.resume import ResumeSpec, TaskResumeError, prepare_resume
+from uyecat.domain.models import TaskKind, TaskStatus
 
 
 @pytest.mark.parametrize(

@@ -6,12 +6,12 @@ import httpx
 import pytest
 import respx
 
-from spotify_scraper.core.settings import ApiSettings
-from spotify_scraper.infra.spotify.errors import SpotifyAuthError
-from spotify_scraper.infra.spotify.pkce import generate_challenge
-from spotify_scraper.infra.spotify.user_auth import UserToken, UserTokenProvider
 from tests.app.fakes import FakeTokenStore
 from tests.conftest import make_api_settings
+from uyecat.core.settings import ApiSettings
+from uyecat.infra.spotify.errors import SpotifyAuthError
+from uyecat.infra.spotify.pkce import generate_challenge
+from uyecat.infra.spotify.user_auth import UserToken, UserTokenProvider
 
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 REDIRECT = "http://127.0.0.1:8888/callback"

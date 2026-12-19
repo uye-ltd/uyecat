@@ -1,7 +1,7 @@
 import pytest
 from rich.console import Console
 
-from spotify_scraper.utils.console import ConsoleConfig, get_console
+from uyecat.utils.console import ConsoleConfig, get_console
 
 _DEFAULT_TAB_SIZE = 8
 _CONSOLE_WIDTH = 120
@@ -29,6 +29,6 @@ def test_get_console_is_cached() -> None:
 
 
 def test_console_config_env_var_override(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SPOTIFY_SCRAPER_CONSOLE_WIDTH", str(_CONSOLE_WIDTH))
+    monkeypatch.setenv("UYECAT_CONSOLE_WIDTH", str(_CONSOLE_WIDTH))
     config = ConsoleConfig()
     assert config.width == _CONSOLE_WIDTH

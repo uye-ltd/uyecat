@@ -7,44 +7,6 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spotify_scraper.app.tasks import commit_progress
-from spotify_scraper.domain.models import (
-    DEFAULT_CATALOG_PROFILE,
-    Album,
-    AlbumGroup,
-    AlbumType,
-    CatalogProfile,
-    DeepScope,
-    EntityLink,
-    EntityType,
-    ExternalIds,
-    Image,
-    RateLimit,
-    RawCursor,
-    TaskEntityRole,
-    TaskKind,
-    TaskStatus,
-)
-from spotify_scraper.domain.ports import UnitOfWorkFactory
-from spotify_scraper.infra.db.models import (
-    AlbumArtistRow,
-    AlbumCopyrightRow,
-    AlbumExternalIdRow,
-    AlbumImageRow,
-    AlbumMarketRow,
-    AlbumRow,
-    ArtistGenreRow,
-    ArtistImageRow,
-    ArtistRow,
-    GenreRow,
-    PlaylistRow,
-    TrackArtistRow,
-    TrackRow,
-)
-from spotify_scraper.infra.db.repository_set import SqlAlchemyRepositories
-from spotify_scraper.infra.db.uow import SqlAlchemyUnitOfWork
-from spotify_scraper.infra.spotify.mappers import to_track
-from spotify_scraper.infra.spotify.schemas import SimplifiedTrackSchema, TrackSchema
 from tests.db.factories import (
     ALBUM_ID,
     ARTIST_ID,
@@ -62,6 +24,44 @@ from tests.db.factories import (
     make_track,
     sid,
 )
+from uyecat.app.tasks import commit_progress
+from uyecat.domain.models import (
+    DEFAULT_CATALOG_PROFILE,
+    Album,
+    AlbumGroup,
+    AlbumType,
+    CatalogProfile,
+    DeepScope,
+    EntityLink,
+    EntityType,
+    ExternalIds,
+    Image,
+    RateLimit,
+    RawCursor,
+    TaskEntityRole,
+    TaskKind,
+    TaskStatus,
+)
+from uyecat.domain.ports import UnitOfWorkFactory
+from uyecat.infra.db.models import (
+    AlbumArtistRow,
+    AlbumCopyrightRow,
+    AlbumExternalIdRow,
+    AlbumImageRow,
+    AlbumMarketRow,
+    AlbumRow,
+    ArtistGenreRow,
+    ArtistImageRow,
+    ArtistRow,
+    GenreRow,
+    PlaylistRow,
+    TrackArtistRow,
+    TrackRow,
+)
+from uyecat.infra.db.repository_set import SqlAlchemyRepositories
+from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
+from uyecat.infra.spotify.mappers import to_track
+from uyecat.infra.spotify.schemas import SimplifiedTrackSchema, TrackSchema
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

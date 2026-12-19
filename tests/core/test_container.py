@@ -1,14 +1,14 @@
 import pytest
 
-from spotify_scraper.core.container import app_context, discogs_context
-from spotify_scraper.core.settings import Settings
-from spotify_scraper.domain.discogs_ports import DiscogsGateway
-from spotify_scraper.domain.ports import CatalogGateway, CatalogRepository
-from spotify_scraper.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from spotify_scraper.infra.db.uow import SqlAlchemyUnitOfWork
-from spotify_scraper.infra.discogs.gateway import DiscogsApiGateway
-from spotify_scraper.infra.spotify.gateway import SpotifyCatalogGateway
 from tests.conftest import make_settings
+from uyecat.core.container import app_context, discogs_context
+from uyecat.core.settings import Settings
+from uyecat.domain.discogs_ports import DiscogsGateway
+from uyecat.domain.ports import CatalogGateway, CatalogRepository
+from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
+from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
+from uyecat.infra.discogs.gateway import DiscogsApiGateway
+from uyecat.infra.spotify.gateway import SpotifyCatalogGateway
 
 
 @pytest.fixture

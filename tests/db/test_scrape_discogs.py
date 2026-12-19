@@ -6,13 +6,14 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spotify_scraper.app.scrape_discogs import (
+from tests.app.fakes_discogs import FakeDiscogsGateway, listing
+from uyecat.app.scrape_discogs import (
     DiscogsReport,
     DiscogsRequest,
     ScrapeDiscogsUseCase,
 )
-from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
-from spotify_scraper.domain.discogs import (
+from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
+from uyecat.domain.discogs import (
     DiscogsArtist,
     DiscogsLabel,
     DiscogsMaster,
@@ -22,16 +23,15 @@ from spotify_scraper.domain.discogs import (
     ListedRelease,
     ReleaseArtist,
 )
-from spotify_scraper.domain.errors import QuotaExhaustedError, ScraperError
-from spotify_scraper.domain.models import TaskStatus
-from spotify_scraper.infra.db.discogs.models import (
+from uyecat.domain.errors import QuotaExhaustedError, ScraperError
+from uyecat.domain.models import TaskStatus
+from uyecat.infra.db.discogs.models import (
     DiscogsMasterRow,
     DiscogsRawPayloadRow,
     DiscogsReleaseListingRow,
     DiscogsReleaseRow,
 )
-from spotify_scraper.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from tests.app.fakes_discogs import FakeDiscogsGateway, listing
+from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

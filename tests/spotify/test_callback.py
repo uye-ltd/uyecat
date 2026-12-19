@@ -6,8 +6,8 @@ import socket
 import httpx
 import pytest
 
-from spotify_scraper.infra.spotify.callback import wait_for_code
-from spotify_scraper.infra.spotify.errors import SpotifyAuthError
+from uyecat.infra.spotify.callback import wait_for_code
+from uyecat.infra.spotify.errors import SpotifyAuthError
 
 HOST = "127.0.0.1"
 STATE = "the-expected-state"

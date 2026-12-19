@@ -1,8 +1,8 @@
 import pytest
 
-from spotify_scraper.domain.catalog import CatalogKind, CatalogSource, SourceKey
-from spotify_scraper.domain.errors import InvalidSourceKeyError
-from spotify_scraper.domain.source_keys import (
+from uyecat.domain.catalog import CatalogKind, CatalogSource, SourceKey
+from uyecat.domain.errors import InvalidSourceKeyError
+from uyecat.domain.source_keys import (
     format_source_key,
     parse_source_key,
     source_url,

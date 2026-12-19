@@ -6,9 +6,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from typer.testing import CliRunner
 
-from spotify_scraper.cli.app import app
-from spotify_scraper.domain.models import Playlist, RateLimit, TaskStatus
-from spotify_scraper.infra.spotify.user_auth import UserToken
 from tests.app.fakes import FakeCatalogRepository, FakeLibraryGateway, FakeTokenStore
 from tests.db.factories import (
     ALBUM_ID,
@@ -21,6 +18,9 @@ from tests.db.factories import (
     make_track,
     sid,
 )
+from uyecat.cli.app import app
+from uyecat.domain.models import Playlist, RateLimit, TaskStatus
+from uyecat.infra.spotify.user_auth import UserToken
 
 pytestmark = pytest.mark.usefixtures("context")
 ADDED = datetime(2026, 3, 1, tzinfo=UTC)

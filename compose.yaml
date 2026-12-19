@@ -1,34 +1,34 @@
-name: spotify-scraper
+name: uyecat
 
 x-app: &app
   build:
     context: .
     dockerfile: docker/Dockerfile
   # Shared tag so `migrate` and `app` are one image, built and rebuilt together.
-  image: spotify-scraper:local
+  image: uyecat:local
   env_file:
     - path: .env
       required: false
   environment:
-    SPOTIFY_SCRAPER_DB_HOST: postgres
-    SPOTIFY_SCRAPER_DB_PORT: 5432
-    SPOTIFY_SCRAPER_LOG_DIR: /tmp/logs
+    UYECAT_DB_HOST: postgres
+    UYECAT_DB_PORT: 5432
+    UYECAT_LOG_DIR: /tmp/logs
 
 services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: ${SPOTIFY_SCRAPER_DB_USER:-spotify}
-      POSTGRES_PASSWORD: ${SPOTIFY_SCRAPER_DB_PASSWORD:-spotify}
-      POSTGRES_DB: ${SPOTIFY_SCRAPER_DB_NAME:-spotify}
+      POSTGRES_USER: ${UYECAT_DB_USER:-spotify}
+      POSTGRES_PASSWORD: ${UYECAT_DB_PASSWORD:-spotify}
+      POSTGRES_DB: ${UYECAT_DB_NAME:-spotify}
     ports:
-      - "${SPOTIFY_SCRAPER_DB_PORT:-5432}:5432"
+      - "${UYECAT_DB_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test:
         - CMD-SHELL
-        - pg_isready -U ${SPOTIFY_SCRAPER_DB_USER:-spotify} -d ${SPOTIFY_SCRAPER_DB_NAME:-spotify}
+        - pg_isready -U ${UYECAT_DB_USER:-spotify} -d ${UYECAT_DB_NAME:-spotify}
       interval: 3s
       timeout: 3s
       retries: 20

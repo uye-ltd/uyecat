@@ -4,11 +4,11 @@ from uuid import UUID, uuid4
 import pytest
 from typer.testing import CliRunner
 
-from spotify_scraper.cli.app import app
-from spotify_scraper.core.container import AppContext
-from spotify_scraper.domain.models import AlbumGroup, TaskStatus
 from tests.app.fakes import FakeCatalogRepository, FakeGateway
 from tests.db.factories import ALBUM_ID, ARTIST_ID, make_album, make_artist, make_link, sid
+from uyecat.cli.app import app
+from uyecat.core.container import AppContext
+from uyecat.domain.models import AlbumGroup, TaskStatus
 
 pytestmark = pytest.mark.usefixtures("context")
 

@@ -5,10 +5,6 @@ from sqlalchemy import delete, func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spotify_scraper.domain.models import DataSource, EntityType, SourceId
-from spotify_scraper.infra.db.identity import IdentityResolver
-from spotify_scraper.infra.db.models import ArtistExternalIdRow, ArtistRow, RawPayloadRow
-from spotify_scraper.infra.db.repository_set import SqlAlchemyRepositories
 from tests.db.factories import (
     ARTIST_ID,
     make_album,
@@ -17,6 +13,10 @@ from tests.db.factories import (
     make_raw_payload,
     sid,
 )
+from uyecat.domain.models import DataSource, EntityType, SourceId
+from uyecat.infra.db.identity import IdentityResolver
+from uyecat.infra.db.models import ArtistExternalIdRow, ArtistRow, RawPayloadRow
+from uyecat.infra.db.repository_set import SqlAlchemyRepositories
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

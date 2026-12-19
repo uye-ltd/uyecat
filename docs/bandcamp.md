@@ -25,7 +25,7 @@ covers (pages, an official API, an export) decides which implementation is allow
 - Every run that begins is a task in `ops.tasks` with links in `bandcamp.task_entities`;
   `task resume` continues one. With the placeholders installed nothing begins, so nothing is recorded.
 - `infra/bandcamp/`: placeholder fetcher and parser raising `BandcampNotImplementedError`.
-- `SPOTIFY_SCRAPER_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads).
+- `UYECAT_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads).
 
 ## The two extension points
 

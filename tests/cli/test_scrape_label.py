@@ -5,12 +5,12 @@ import json
 import pytest
 from typer.testing import CliRunner
 
-from spotify_scraper.cli.app import app
-from spotify_scraper.core.settings import Settings
-from spotify_scraper.domain.models import SearchPage, TaskStatus
-from spotify_scraper.infra.spotify.errors import SpotifyUndocumentedError
 from tests.app.fakes import FakeCatalogRepository, FakeGateway
 from tests.db.factories import ALBUM_ID, make_album, sid
+from uyecat.cli.app import app
+from uyecat.core.settings import Settings
+from uyecat.domain.models import SearchPage, TaskStatus
+from uyecat.infra.spotify.errors import SpotifyUndocumentedError
 
 pytestmark = pytest.mark.usefixtures("context")
 

@@ -6,11 +6,6 @@ from uuid import UUID
 import pytest
 from typer.testing import CliRunner
 
-from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController
-from spotify_scraper.core.container import AppContext, AuthMode
-from spotify_scraper.core.settings import Settings
-from spotify_scraper.domain.models import ExternalIds
-from spotify_scraper.domain.ports import UnitOfWork
 from tests.app.fakes import (
     FakeCatalogRepository,
     FakeGateway,
@@ -30,6 +25,11 @@ from tests.db.factories import (
     make_link,
     make_track,
 )
+from uyecat.app.stop import NO_LIMITS, RunLimits, StopController
+from uyecat.core.container import AppContext, AuthMode
+from uyecat.core.settings import Settings
+from uyecat.domain.models import ExternalIds
+from uyecat.domain.ports import UnitOfWork
 
 
 @pytest.fixture
@@ -114,5 +114,5 @@ def context(
         # A fresh controller per run, so a command's budget flags actually take effect.
         yield replace(context, stop=StopController(limits))
 
-    monkeypatch.setattr("spotify_scraper.cli.runner.app_context", fake_app_context)
+    monkeypatch.setattr("uyecat.cli.runner.app_context", fake_app_context)
     return context

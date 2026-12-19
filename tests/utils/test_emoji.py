@@ -1,4 +1,4 @@
-from spotify_scraper.utils.emoji import Emoji
+from uyecat.utils.emoji import Emoji
 
 
 def test_emoji_values() -> None:

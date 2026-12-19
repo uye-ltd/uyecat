@@ -5,9 +5,6 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spotify_scraper.domain.models import EntityLink, EntityType, TaskEntityRole
-from spotify_scraper.infra.db.models import TaskEntityRow, TaskRow
-from spotify_scraper.infra.db.repository_set import SqlAlchemyRepositories
 from tests.db.factories import (
     ALBUM_ID,
     ARTIST_ID,
@@ -17,6 +14,9 @@ from tests.db.factories import (
     make_task,
     sid,
 )
+from uyecat.domain.models import EntityLink, EntityType, TaskEntityRole
+from uyecat.infra.db.models import TaskEntityRow, TaskRow
+from uyecat.infra.db.repository_set import SqlAlchemyRepositories
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

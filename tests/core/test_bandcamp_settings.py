@@ -1,8 +1,8 @@
 import pytest
 from pydantic import ValidationError
 
-from spotify_scraper.core.settings import BandcampSettings
 from tests.conftest import make_bandcamp_settings, make_settings
+from uyecat.core.settings import BandcampSettings
 
 
 def test_defaults() -> None:
@@ -15,8 +15,8 @@ def test_defaults() -> None:
 
 
 def test_variables_use_the_bandcamp_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SPOTIFY_SCRAPER_BANDCAMP_REQUESTS_PER_SECOND", "0.2")
-    monkeypatch.setenv("SPOTIFY_SCRAPER_BANDCAMP_STORE_RAW_PAYLOADS", "false")
+    monkeypatch.setenv("UYECAT_BANDCAMP_REQUESTS_PER_SECOND", "0.2")
+    monkeypatch.setenv("UYECAT_BANDCAMP_STORE_RAW_PAYLOADS", "false")
 
     settings = BandcampSettings(_env_file=None)  # type: ignore[call-arg]
 

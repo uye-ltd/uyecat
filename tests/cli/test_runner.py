@@ -7,18 +7,18 @@ from contextlib import asynccontextmanager
 import pytest
 import typer
 
-from spotify_scraper.app.stop import (
+from tests.app.fakes import FakeResetStash, FakeTokenStore
+from uyecat.app.stop import (
     NO_LIMITS,
     RunLimits,
     StopController,
     StopReason,
 )
-from spotify_scraper.cli import runner as runner_module
-from spotify_scraper.core.container import AppContext, AuthMode
-from spotify_scraper.core.settings import Settings
-from spotify_scraper.domain.errors import ArtistNotFoundError
-from spotify_scraper.utils.output import OutputFormat
-from tests.app.fakes import FakeResetStash, FakeTokenStore
+from uyecat.cli import runner as runner_module
+from uyecat.core.container import AppContext, AuthMode
+from uyecat.core.settings import Settings
+from uyecat.domain.errors import ArtistNotFoundError
+from uyecat.utils.output import OutputFormat
 
 
 class FakeContext:

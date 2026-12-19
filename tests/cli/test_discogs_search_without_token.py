@@ -3,9 +3,9 @@
 import respx
 from typer.testing import CliRunner
 
-from spotify_scraper.cli.app import app
-from spotify_scraper.cli.runner import run_with_discogs
 from tests.conftest import make_settings
+from uyecat.cli.app import app
+from uyecat.cli.runner import run_with_discogs
 
 
 @respx.mock
@@ -15,13 +15,13 @@ def test_search_without_a_token_exits_one_before_any_request(
     route = respx.get("https://api.discogs.com/database/search")
     settings = make_settings()
     monkeypatch.setattr(  # type: ignore[attr-defined]
-        "spotify_scraper.cli.runner.get_settings", lambda: settings
+        "uyecat.cli.runner.get_settings", lambda: settings
     )
 
     result = runner.invoke(app, ["discogs", "search", "artist", "aphex"])
 
     assert result.exit_code == 1
-    assert "SPOTIFY_SCRAPER_DISCOGS_TOKEN" in result.output
+    assert "UYECAT_DISCOGS_TOKEN" in result.output
     assert route.call_count == 0
 
 

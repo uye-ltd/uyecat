@@ -1,8 +1,8 @@
 import pytest
 from pydantic import SecretStr
 
-from spotify_scraper.core.settings import DiscogsSettings
 from tests.conftest import make_discogs_settings, make_settings
+from uyecat.core.settings import DiscogsSettings
 
 
 def test_defaults_without_a_token() -> None:
@@ -16,9 +16,9 @@ def test_defaults_without_a_token() -> None:
 
 
 def test_variables_use_the_discogs_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("SPOTIFY_SCRAPER_DISCOGS_TOKEN", "abc")
-    monkeypatch.setenv("SPOTIFY_SCRAPER_DISCOGS_REQUESTS_PER_MINUTE", "")
-    monkeypatch.setenv("SPOTIFY_SCRAPER_DISCOGS_STORE_RAW_PAYLOADS", "false")
+    monkeypatch.setenv("UYECAT_DISCOGS_TOKEN", "abc")
+    monkeypatch.setenv("UYECAT_DISCOGS_REQUESTS_PER_MINUTE", "")
+    monkeypatch.setenv("UYECAT_DISCOGS_STORE_RAW_PAYLOADS", "false")
 
     settings = DiscogsSettings(_env_file=None)  # type: ignore[call-arg]
 
@@ -30,7 +30,7 @@ def test_variables_use_the_discogs_prefix(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_tests_do_not_see_a_developers_exported_token() -> None:
-    # conftest strips SPOTIFY_SCRAPER_DISCOGS_* from the environment for every test.
+    # conftest strips UYECAT_DISCOGS_* from the environment for every test.
     assert not make_discogs_settings().has_token
 
 

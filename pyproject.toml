@@ -1,8 +1,8 @@
 # PROJECT ----------------------------------------------------------------------
 [project]
-name = "spotify-scraper"
+name = "uyecat"
 version = "0.1.0"
-description = "Scrape Spotify catalog metadata for artists, releases and tracks into Postgres"
+description = "Collect Spotify and Discogs music catalogs into Postgres and link them together"
 authors = [
     { name = "Igor Lashkov", email = "rwrotson@yandex.ru" },
 ]
@@ -10,6 +10,8 @@ maintainers = []
 keywords = [
     "spotify",
     "spotify-web-api",
+    "discogs",
+    "music-catalog",
     "scraper",
     "etl",
     "postgres",
@@ -60,7 +62,7 @@ docs = [
 ]
 
 [project.scripts]
-spotify-scraper = "spotify_scraper.main:main"
+uyecat = "uyecat.main:main"
 
 
 
@@ -70,7 +72,7 @@ requires = ["uv_build>=0.11.26,<0.12"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-module-name = "spotify_scraper"
+module-name = "uyecat"
 module-root = "src"
 
 
@@ -83,7 +85,7 @@ asyncio_default_fixture_loop_scope = "function"
 markers = ["db: requires a live Postgres container"]
 
 [tool.coverage.run]
-source = ["spotify_scraper"]
+source = ["uyecat"]
 omit = ["*/__init__.py"]
 parallel = true
 # "greenlet": SQLAlchemy runs async database code in greenlets; without it whole modules that
@@ -236,12 +238,12 @@ unfixable = []
 dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"  # Allow unused variables when underscore-prefixed.
 
 [tool.ruff.lint.isort]
-known-local-folder = ["spotify_scraper", "tests"]
+known-local-folder = ["uyecat", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "migrations/env.py" = ["INP001"]
 # Typer builds its interface from function parameters, so commands are inherently wide.
-"src/spotify_scraper/cli/commands/*.py" = ["PLR0917"]
+"src/uyecat/cli/commands/*.py" = ["PLR0917"]
 # Literal expectations, fake credentials and adapter internals are the point of a test.
 "tests/**/*.py" = ["PLR2004", "SLF001", "PLR0917", "S105", "S106", "S107"]
 

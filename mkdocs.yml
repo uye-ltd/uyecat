@@ -1,10 +1,10 @@
-site_name: spotify-scraper
+site_name: uyecat
 site_description: Scrape Spotify catalog metadata for artists, releases and tracks into Postgres
-repo_url: https://github.com/rwrotson/spotify-scraper
-repo_name: rwrotson/spotify-scraper
+repo_url: https://github.com/uye-ltd/uyecat
+repo_name: uye-ltd/uyecat
 
 watch:
-  - src/spotify_scraper/
+  - src/uyecat/
   - .env.example
 
 nav:

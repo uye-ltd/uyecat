@@ -2,16 +2,16 @@ import httpx
 import pytest
 import respx
 
-from spotify_scraper.domain.discogs import DiscogsEntityType, DiscogsTarget
-from spotify_scraper.infra.discogs.client import DiscogsHttpClient
-from spotify_scraper.infra.discogs.errors import (
+from tests.conftest import make_discogs_settings
+from tests.discogs.conftest import BASE_URL, FROZEN_NOW, load
+from uyecat.domain.discogs import DiscogsEntityType, DiscogsTarget
+from uyecat.infra.discogs.client import DiscogsHttpClient
+from uyecat.infra.discogs.errors import (
     DiscogsApiError,
     DiscogsAuthError,
     DiscogsNotFoundError,
 )
-from spotify_scraper.infra.discogs.gateway import DiscogsApiGateway
-from tests.conftest import make_discogs_settings
-from tests.discogs.conftest import BASE_URL, FROZEN_NOW, load
+from uyecat.infra.discogs.gateway import DiscogsApiGateway
 
 
 @respx.mock
@@ -171,7 +171,7 @@ async def test_search_without_a_token_fails_before_any_request(
     route = respx.get(f"{BASE_URL}/database/search")
     anonymous = DiscogsApiGateway(DiscogsHttpClient(http, make_discogs_settings()))
 
-    with pytest.raises(DiscogsAuthError, match="SPOTIFY_SCRAPER_DISCOGS_TOKEN"):
+    with pytest.raises(DiscogsAuthError, match="UYECAT_DISCOGS_TOKEN"):
         await anonymous.search(DiscogsTarget.label, "Warp")
 
     assert route.call_count == 0

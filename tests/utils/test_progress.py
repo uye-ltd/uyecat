@@ -1,7 +1,7 @@
 import pytest
 
-from spotify_scraper.utils.console import get_console
-from spotify_scraper.utils.progress import generate_progress_bar
+from uyecat.utils.console import get_console
+from uyecat.utils.progress import generate_progress_bar
 
 
 def test_generate_progress_bar_uses_shared_console() -> None:

@@ -1,6 +1,6 @@
 """Fixtures backed by a real Postgres instance.
 
-By default a throwaway container is started; point ``SPOTIFY_SCRAPER_TEST_DB_URL`` at an
+By default a throwaway container is started; point ``UYECAT_TEST_DB_URL`` at an
 existing database to reuse one instead. All database tests share one xdist worker, so the
 container is created once per run.
 """
@@ -21,15 +21,15 @@ from sqlalchemy.ext.asyncio import (
 )
 from testcontainers.community.postgres import PostgresContainer
 
-from spotify_scraper.domain.ports import UnitOfWork, UnitOfWorkFactory
-from spotify_scraper.infra.db.bandcamp import models as _bandcamp_models  # noqa: F401
-from spotify_scraper.infra.db.catalog import models as _catalog_models  # noqa: F401
-from spotify_scraper.infra.db.discogs import models as _discogs_models  # noqa: F401
-from spotify_scraper.infra.db.engine import create_session_factory
-from spotify_scraper.infra.db.models import Base
-from spotify_scraper.infra.db.repository_set import SqlAlchemyRepositories
-from spotify_scraper.infra.db.uow import SqlAlchemyUnitOfWork
-from spotify_scraper.utils.misc import find_project_root
+from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
+from uyecat.infra.db.bandcamp import models as _bandcamp_models  # noqa: F401
+from uyecat.infra.db.catalog import models as _catalog_models  # noqa: F401
+from uyecat.infra.db.discogs import models as _discogs_models  # noqa: F401
+from uyecat.infra.db.engine import create_session_factory
+from uyecat.infra.db.models import Base
+from uyecat.infra.db.repository_set import SqlAlchemyRepositories
+from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
+from uyecat.utils.misc import find_project_root
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -38,7 +38,7 @@ TABLES = ", ".join(table.fullname for table in reversed(Base.metadata.sorted_tab
 
 @pytest.fixture(scope="session")
 def postgres_dsn() -> Iterator[str]:
-    external = os.environ.get("SPOTIFY_SCRAPER_TEST_DB_URL")
+    external = os.environ.get("UYECAT_TEST_DB_URL")
     if external:
         yield external
         return

@@ -4,10 +4,10 @@ import httpx
 import pytest
 import respx
 
-from spotify_scraper.infra.spotify.client import SpotifyHttpClient
-from spotify_scraper.infra.spotify.errors import SpotifyApiError
-from spotify_scraper.infra.spotify.pagination import SAFE_PAGE_LIMIT, iter_items
 from tests.spotify.conftest import BASE_URL
+from uyecat.infra.spotify.client import SpotifyHttpClient
+from uyecat.infra.spotify.errors import SpotifyApiError
+from uyecat.infra.spotify.pagination import SAFE_PAGE_LIMIT, iter_items
 
 PATH = "/artists/abc/albums"
 URL = f"{BASE_URL}{PATH}"

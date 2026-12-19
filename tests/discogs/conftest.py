@@ -8,11 +8,11 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from spotify_scraper.core.settings import DiscogsSettings
-from spotify_scraper.infra.discogs.client import DiscogsHttpClient
-from spotify_scraper.infra.discogs.gateway import DiscogsApiGateway
-from spotify_scraper.infra.http.ratelimit import AsyncTokenBucket
 from tests.conftest import make_discogs_settings
+from uyecat.core.settings import DiscogsSettings
+from uyecat.infra.discogs.client import DiscogsHttpClient
+from uyecat.infra.discogs.gateway import DiscogsApiGateway
+from uyecat.infra.http.ratelimit import AsyncTokenBucket
 
 BASE_URL = "https://api.discogs.com"
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "discogs"

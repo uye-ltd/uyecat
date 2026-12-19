@@ -19,14 +19,14 @@ http://127.0.0.1:8888/callback
 ```
 
 Spotify rejects `localhost` and wildcards; `127.0.0.1` is the one loopback form it accepts. Change
-the host or port with `SPOTIFY_SCRAPER_REDIRECT_HOST` / `_PORT` and update the Dashboard to match.
+the host or port with `UYECAT_REDIRECT_HOST` / `_PORT` and update the Dashboard to match.
 
 ## Logging in
 
 ```bash
-uv run spotify-scraper auth login --scope user-follow-read --scope user-library-read
-uv run spotify-scraper auth status
-uv run spotify-scraper auth logout
+uv run uyecat auth login --scope user-follow-read --scope user-library-read
+uv run uyecat auth status
+uv run uyecat auth logout
 ```
 
 `auth login` opens your browser, catches the redirect on a one-shot local server, checks the
@@ -52,7 +52,7 @@ If the stored login is missing one, the command stops **before making any API ca
 command that fixes it:
 
 ```
-missing scope(s) user-follow-read; run `spotify-scraper auth login --scope user-follow-read`
+missing scope(s) user-follow-read; run `uyecat auth login --scope user-follow-read`
 ```
 
 No task row is written in that case — a missing consent is not a failed scrape. `--scope` adds to

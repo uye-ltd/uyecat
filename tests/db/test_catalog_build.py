@@ -12,18 +12,20 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from typer.testing import CliRunner
 
-from spotify_scraper.app.build_catalog import BuildCatalogUseCase
-from spotify_scraper.app.stop import StopController, StopReason
-from spotify_scraper.cli.app import app
-from spotify_scraper.core.settings import DbSettings, Settings
-from spotify_scraper.domain.bandcamp import (
+from tests.conftest import make_settings
+from tests.db.factories import make_album, make_artist, make_link, make_track, sid
+from uyecat.app.build_catalog import BuildCatalogUseCase
+from uyecat.app.stop import StopController, StopReason
+from uyecat.cli.app import app
+from uyecat.core.settings import DbSettings, Settings
+from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampItemType,
     BandcampRelease,
     BandcampTrack,
     ListedRelease,
 )
-from spotify_scraper.domain.catalog import (
+from uyecat.domain.catalog import (
     CatalogContent,
     CatalogKind,
     CatalogSource,
@@ -31,7 +33,7 @@ from spotify_scraper.domain.catalog import (
     MatchDecision,
     SourceKey,
 )
-from spotify_scraper.domain.discogs import (
+from uyecat.domain.discogs import (
     DiscogsArtist,
     DiscogsLabel,
     DiscogsMaster,
@@ -42,11 +44,11 @@ from spotify_scraper.domain.discogs import (
     ReleaseIdentifier,
     ReleaseLabel,
 )
-from spotify_scraper.domain.discogs import ListedRelease as DiscogsListed
-from spotify_scraper.domain.errors import CatalogBuildError, CatalogBusyError
-from spotify_scraper.domain.models import AlbumGroup, AlbumType, ArtistCredit, ExternalIds, Image
-from spotify_scraper.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
-from spotify_scraper.infra.db.catalog.models import (
+from uyecat.domain.discogs import ListedRelease as DiscogsListed
+from uyecat.domain.errors import CatalogBuildError, CatalogBusyError
+from uyecat.domain.models import AlbumGroup, AlbumType, ArtistCredit, ExternalIds, Image
+from uyecat.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
+from uyecat.infra.db.catalog.models import (
     CATALOG_SCHEMA,
     CatalogArtistLinkRow,
     CatalogArtistRow,
@@ -60,13 +62,11 @@ from spotify_scraper.infra.db.catalog.models import (
     CatalogReleaseLinkRow,
     CatalogReleaseRow,
 )
-from spotify_scraper.infra.db.catalog.repository import SqlAlchemyCatalogStore
-from spotify_scraper.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
-from spotify_scraper.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
-from spotify_scraper.infra.db.models import OPS_SCHEMA, Base
-from spotify_scraper.infra.db.repository_set import SqlAlchemyRepositories
-from tests.conftest import make_settings
-from tests.db.factories import make_album, make_artist, make_link, make_track, sid
+from uyecat.infra.db.catalog.repository import SqlAlchemyCatalogStore
+from uyecat.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
+from uyecat.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
+from uyecat.infra.db.models import OPS_SCHEMA, Base
+from uyecat.infra.db.repository_set import SqlAlchemyRepositories
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -604,7 +604,7 @@ def test_the_command_prints_counters_only_and_stays_offline(
         discogs=settings.discogs,
         bandcamp=settings.bandcamp,
     )
-    monkeypatch.setattr("spotify_scraper.cli.runner.get_settings", lambda: patched)
+    monkeypatch.setattr("uyecat.cli.runner.get_settings", lambda: patched)
 
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("catalog build tried to send an HTTP request")

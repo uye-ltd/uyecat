@@ -4,19 +4,19 @@ import httpx
 import pytest
 import respx
 
-from spotify_scraper.domain.bandcamp import (
+from tests.conftest import make_bandcamp_settings
+from uyecat.domain.bandcamp import (
     BandcampDocument,
     BandcampDocumentKind,
     BandcampLocator,
 )
-from spotify_scraper.domain.errors import BandcampError, ScraperError
-from spotify_scraper.infra.bandcamp.errors import (
+from uyecat.domain.errors import BandcampError, ScraperError
+from uyecat.infra.bandcamp.errors import (
     NOT_IMPLEMENTED_MESSAGE,
     BandcampNotImplementedError,
 )
-from spotify_scraper.infra.bandcamp.factory import open_bandcamp
-from spotify_scraper.infra.bandcamp.placeholders import PlaceholderFetcher, PlaceholderParser
-from tests.conftest import make_bandcamp_settings
+from uyecat.infra.bandcamp.factory import open_bandcamp
+from uyecat.infra.bandcamp.placeholders import PlaceholderFetcher, PlaceholderParser
 
 LOCATOR = BandcampLocator(BandcampDocumentKind.account, "https://band.example.com")
 DOCUMENT = BandcampDocument(url="https://band.example.com", body="")

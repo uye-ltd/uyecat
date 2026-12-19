@@ -3,24 +3,6 @@ from uuid import UUID
 
 import pytest
 
-from spotify_scraper.app.dto import ScrapeRequest
-from spotify_scraper.app.scrape_artist import ScrapeArtistUseCase
-from spotify_scraper.app.stop import StopController, StopReason
-from spotify_scraper.domain.errors import (
-    ArtistNotFoundError,
-    CatalogUnavailableError,
-    QuotaExhaustedError,
-)
-from spotify_scraper.domain.models import (
-    AlbumGroup,
-    ArtistCredit,
-    ExternalIds,
-    Fetched,
-    TaskStatus,
-    Track,
-)
-from spotify_scraper.domain.ports import UnitOfWork, UnitOfWorkFactory
-from spotify_scraper.infra.spotify.refs import parse_artist_ref
 from tests.app.fakes import FakeCatalogRepository, FakeGateway, FakeUnitOfWork
 from tests.db.factories import (
     ALBUM_ID,
@@ -34,6 +16,24 @@ from tests.db.factories import (
     make_track,
     sid,
 )
+from uyecat.app.dto import ScrapeRequest
+from uyecat.app.scrape_artist import ScrapeArtistUseCase
+from uyecat.app.stop import StopController, StopReason
+from uyecat.domain.errors import (
+    ArtistNotFoundError,
+    CatalogUnavailableError,
+    QuotaExhaustedError,
+)
+from uyecat.domain.models import (
+    AlbumGroup,
+    ArtistCredit,
+    ExternalIds,
+    Fetched,
+    TaskStatus,
+    Track,
+)
+from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
+from uyecat.infra.spotify.refs import parse_artist_ref
 
 SECOND_ALBUM = "0000000000000000000009"
 

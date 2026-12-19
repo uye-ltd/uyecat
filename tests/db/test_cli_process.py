@@ -66,16 +66,16 @@ async def test_cli_scrape_resume_and_backfill(
 ) -> None:
     # session_factory has reset this isolated database before any subprocess runs.
     assert session_factory is not None
-    env = {k: v for k, v in os.environ.items() if not k.startswith("SPOTIFY_SCRAPER_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("UYECAT_")}
     env.update(
         {
-            "SPOTIFY_SCRAPER_DB_URL": migrated_database,
-            "SPOTIFY_SCRAPER_BASE_URL": spotify_server,
-            "SPOTIFY_SCRAPER_TOKEN_URL": spotify_server + "/token",
-            "SPOTIFY_SCRAPER_CLIENT_ID": "test",
-            "SPOTIFY_SCRAPER_CLIENT_SECRET": "test",
-            "SPOTIFY_SCRAPER_ALLOW_DEPRECATED": "false",
-            "SPOTIFY_SCRAPER_LOG_DIR": str(tmp_path / "logs"),
+            "UYECAT_DB_URL": migrated_database,
+            "UYECAT_BASE_URL": spotify_server,
+            "UYECAT_TOKEN_URL": spotify_server + "/token",
+            "UYECAT_CLIENT_ID": "test",
+            "UYECAT_CLIENT_SECRET": "test",
+            "UYECAT_ALLOW_DEPRECATED": "false",
+            "UYECAT_LOG_DIR": str(tmp_path / "logs"),
         }
     )
 
@@ -83,7 +83,7 @@ async def test_cli_scrape_resume_and_backfill(
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-c",
-            "from spotify_scraper.main import main; main()",
+            "from uyecat.main import main; main()",
             "--output-format",
             "json",
             *args,

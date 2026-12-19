@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from spotify_scraper.utils.output import OutputFormat, echo_json, render_output
+from uyecat.utils.output import OutputFormat, echo_json, render_output
 
 
 def test_output_format_values() -> None:

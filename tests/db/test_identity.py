@@ -4,14 +4,14 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spotify_scraper.domain.models import DataSource, EntityType, SourceId
-from spotify_scraper.infra.db.identity import REGISTRY, IdentityResolver
-from spotify_scraper.infra.db.models import (
+from tests.db.factories import ARTIST_ID, sid
+from uyecat.domain.models import DataSource, EntityType, SourceId
+from uyecat.infra.db.identity import REGISTRY, IdentityResolver
+from uyecat.infra.db.models import (
     ArtistExternalIdRow,
     ArtistRow,
     TrackExternalIdRow,
 )
-from tests.db.factories import ARTIST_ID, sid
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

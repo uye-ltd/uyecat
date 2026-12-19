@@ -165,14 +165,14 @@ re-run with nothing left to do links its target only. A catalog build links noth
 
 ## Backfilling from stored payloads
 
-`raw_payloads` is not just an archive: `spotify-scraper backfill` replays every stored response
+`raw_payloads` is not just an archive: `uyecat backfill` replays every stored response
 through the current schemas and mappers and re-upserts the result. No API calls, so it works with
 an exhausted quota.
 
 ```bash
-spotify-scraper backfill --dry-run           # report without writing
-spotify-scraper backfill                     # apply
-spotify-scraper backfill --endpoint /me/tracks
+uyecat backfill --dry-run           # report without writing
+uyecat backfill                     # apply
+uyecat backfill --endpoint /me/tracks
 ```
 
 Use it when a mapper learns to read a field the payloads already contained. It fills in attributes
@@ -180,7 +180,7 @@ only — it creates no task and writes no provenance links, because it discovers
 entities keep the links of whatever task first fetched them. Running it twice changes nothing.
 
 Its reach is bounded by what was stored: an entity whose payload was never saved (or was saved with
-`SPOTIFY_SCRAPER_STORE_RAW_PAYLOADS=false`) can only be recovered by scraping it again.
+`UYECAT_STORE_RAW_PAYLOADS=false`) can only be recovered by scraping it again.
 
 ### Simplified albums never overwrite full ones
 
@@ -337,4 +337,4 @@ other than Spotify: the older schema has no place for them. `db reset` erases th
 
 Every response is stored as JSONB alongside the normalised tables. A new field in the Spotify API
 can therefore be backfilled with SQL instead of a second scrape. Set
-`SPOTIFY_SCRAPER_STORE_RAW_PAYLOADS=false` to turn this off.
+`UYECAT_STORE_RAW_PAYLOADS=false` to turn this off.

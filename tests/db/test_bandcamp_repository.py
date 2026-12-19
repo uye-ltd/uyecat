@@ -7,7 +7,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spotify_scraper.domain.bandcamp import (
+from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampDocument,
     BandcampEntityType,
@@ -17,14 +17,14 @@ from spotify_scraper.domain.bandcamp import (
     BandcampTrack,
     ListedRelease,
 )
-from spotify_scraper.infra.db.bandcamp.models import (
+from uyecat.infra.db.bandcamp.models import (
     BandcampAccountRow,
     BandcampRawPayloadRow,
     BandcampReleaseRow,
     BandcampTrackRow,
 )
-from spotify_scraper.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
-from spotify_scraper.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
+from uyecat.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
+from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

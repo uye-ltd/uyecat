@@ -9,11 +9,11 @@ from alembic.config import Config
 from sqlalchemy import Connection, inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from spotify_scraper.infra.db.bandcamp import models as _bandcamp_models  # noqa: F401
-from spotify_scraper.infra.db.catalog import models as _catalog_models  # noqa: F401
-from spotify_scraper.infra.db.discogs import models as _discogs_models  # noqa: F401
-from spotify_scraper.infra.db.models import Base
-from spotify_scraper.utils.misc import find_project_root
+from uyecat.infra.db.bandcamp import models as _bandcamp_models  # noqa: F401
+from uyecat.infra.db.catalog import models as _catalog_models  # noqa: F401
+from uyecat.infra.db.discogs import models as _discogs_models  # noqa: F401
+from uyecat.infra.db.models import Base
+from uyecat.utils.misc import find_project_root
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

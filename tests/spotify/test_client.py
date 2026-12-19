@@ -4,16 +4,16 @@ import httpx
 import pytest
 import respx
 
-from spotify_scraper.core.settings import ApiSettings
-from spotify_scraper.infra.http.ratelimit import AsyncTokenBucket
-from spotify_scraper.infra.spotify.client import SpotifyHttpClient, build_http_client
-from spotify_scraper.infra.spotify.errors import (
+from tests.spotify.conftest import BASE_URL, FROZEN_NOW, RecordingSleeper, StubTokenProvider
+from uyecat.core.settings import ApiSettings
+from uyecat.infra.http.ratelimit import AsyncTokenBucket
+from uyecat.infra.spotify.client import SpotifyHttpClient, build_http_client
+from uyecat.infra.spotify.errors import (
     SpotifyApiError,
     SpotifyEndpointRetiredError,
     SpotifyNotFoundError,
     SpotifyRateLimitError,
 )
-from tests.spotify.conftest import BASE_URL, FROZEN_NOW, RecordingSleeper, StubTokenProvider
 
 ENDPOINT = f"{BASE_URL}/artists/abc"
 

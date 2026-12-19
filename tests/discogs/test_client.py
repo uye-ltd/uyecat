@@ -5,19 +5,19 @@ import pytest
 import respx
 from pydantic import SecretStr
 
-from spotify_scraper.domain.discogs_ports import DiscogsGateway
-from spotify_scraper.domain.errors import QuotaExhaustedError
-from spotify_scraper.domain.ports import RequestMeter
-from spotify_scraper.infra.discogs.client import DiscogsHttpClient, build_http_client
-from spotify_scraper.infra.discogs.errors import (
+from tests.conftest import make_discogs_settings
+from tests.discogs.conftest import BASE_URL, FROZEN_NOW, TOKEN, RecordingSleeper
+from uyecat.domain.discogs_ports import DiscogsGateway
+from uyecat.domain.errors import QuotaExhaustedError
+from uyecat.domain.ports import RequestMeter
+from uyecat.infra.discogs.client import DiscogsHttpClient, build_http_client
+from uyecat.infra.discogs.errors import (
     DiscogsApiError,
     DiscogsAuthRejectedError,
     DiscogsNotFoundError,
     DiscogsRateLimitError,
 )
-from spotify_scraper.infra.discogs.gateway import DiscogsApiGateway
-from tests.conftest import make_discogs_settings
-from tests.discogs.conftest import BASE_URL, FROZEN_NOW, TOKEN, RecordingSleeper
+from uyecat.infra.discogs.gateway import DiscogsApiGateway
 
 ENDPOINT = f"{BASE_URL}/artists/45"
 

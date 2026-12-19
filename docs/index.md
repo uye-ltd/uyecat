@@ -1,7 +1,8 @@
-# spotify-scraper
+# uyecat
 
-Scrape the Spotify catalog for a single artist — the artist, every release, every track and all
-credited collaborators — into a local PostgreSQL database.
+Collect music catalogs into a local PostgreSQL database: Spotify (artists, releases, tracks,
+credits, your library) and Discogs (artists and labels). `catalog build` links the same artists,
+labels and releases across the sources.
 
 Built on [Typer](https://typer.tiangolo.com/) with Rich output, structlog logging, Pydantic
 Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
@@ -66,7 +67,7 @@ Global options: `--output-format text|json`, `--verbose`, `--version`, `--author
 ## Architecture
 
 ```
-src/spotify_scraper/
+src/uyecat/
   cli/             Typer commands, Rich rendering, async bridge
   app/     Use cases: scrape_artist, queries
   domain/          Entities, ports (Protocols), errors — no I/O, no frameworks

@@ -9,49 +9,6 @@ import pytest
 from sqlalchemy import func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spotify_scraper.app.build_catalog import BuildCatalogUseCase
-from spotify_scraper.app.dto import ScrapeRequest
-from spotify_scraper.app.resume import BandcampResumeSpec, DiscogsResumeSpec, prepare_resume
-from spotify_scraper.app.scrape_bandcamp import (
-    BandcampAccountRequest,
-    BandcampReleaseRequest,
-    BandcampReport,
-    ScrapeBandcampUseCase,
-)
-from spotify_scraper.app.scrape_discogs import DiscogsReport, DiscogsRequest, ScrapeDiscogsUseCase
-from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
-from spotify_scraper.app.tasks import RESTARTED
-from spotify_scraper.domain.catalog import CatalogContent
-from spotify_scraper.domain.discogs import DiscogsEntityType, DiscogsTarget
-from spotify_scraper.domain.errors import (
-    BandcampBlockedError,
-    CatalogBuildError,
-    CatalogBusyError,
-    QuotaExhaustedError,
-    ScraperError,
-)
-from spotify_scraper.domain.models import (
-    DeepScope,
-    ScrapeTask,
-    SourceEntityLink,
-    TaskEntityRole,
-    TaskKind,
-    TaskListFilter,
-    TaskSource,
-    TaskStatus,
-)
-from spotify_scraper.infra.bandcamp.placeholders import PlaceholderFetcher
-from spotify_scraper.infra.db.bandcamp.models import BandcampTaskEntityRow
-from spotify_scraper.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
-from spotify_scraper.infra.db.catalog.repository import SqlAlchemyCatalogStore
-from spotify_scraper.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
-from spotify_scraper.infra.db.discogs.models import DiscogsReleaseRow, DiscogsTaskEntityRow
-from spotify_scraper.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
-from spotify_scraper.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from spotify_scraper.infra.db.models import TaskEntityRow, TaskRow
-from spotify_scraper.infra.db.repository_set import SqlAlchemyRepositories
-from spotify_scraper.infra.db.source_provenance import SqlSourceProvenance
-from spotify_scraper.infra.db.uow import SqlAlchemyUnitOfWork
 from tests.app.fakes_bandcamp import (
     ACCOUNT_URL,
     ALBUM,
@@ -64,6 +21,49 @@ from tests.app.fakes_discogs import FakeDiscogsGateway
 from tests.db import test_scrape_bandcamp as bandcamp_case
 from tests.db import test_scrape_discogs as discogs_case
 from tests.db.factories import make_artist, make_task
+from uyecat.app.build_catalog import BuildCatalogUseCase
+from uyecat.app.dto import ScrapeRequest
+from uyecat.app.resume import BandcampResumeSpec, DiscogsResumeSpec, prepare_resume
+from uyecat.app.scrape_bandcamp import (
+    BandcampAccountRequest,
+    BandcampReleaseRequest,
+    BandcampReport,
+    ScrapeBandcampUseCase,
+)
+from uyecat.app.scrape_discogs import DiscogsReport, DiscogsRequest, ScrapeDiscogsUseCase
+from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
+from uyecat.app.tasks import RESTARTED
+from uyecat.domain.catalog import CatalogContent
+from uyecat.domain.discogs import DiscogsEntityType, DiscogsTarget
+from uyecat.domain.errors import (
+    BandcampBlockedError,
+    CatalogBuildError,
+    CatalogBusyError,
+    QuotaExhaustedError,
+    ScraperError,
+)
+from uyecat.domain.models import (
+    DeepScope,
+    ScrapeTask,
+    SourceEntityLink,
+    TaskEntityRole,
+    TaskKind,
+    TaskListFilter,
+    TaskSource,
+    TaskStatus,
+)
+from uyecat.infra.bandcamp.placeholders import PlaceholderFetcher
+from uyecat.infra.db.bandcamp.models import BandcampTaskEntityRow
+from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
+from uyecat.infra.db.catalog.repository import SqlAlchemyCatalogStore
+from uyecat.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
+from uyecat.infra.db.discogs.models import DiscogsReleaseRow, DiscogsTaskEntityRow
+from uyecat.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
+from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
+from uyecat.infra.db.models import TaskEntityRow, TaskRow
+from uyecat.infra.db.repository_set import SqlAlchemyRepositories
+from uyecat.infra.db.source_provenance import SqlSourceProvenance
+from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

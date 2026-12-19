@@ -1,6 +1,6 @@
 import pytest
 
-from spotify_scraper.domain.barcodes import normalize_barcode
+from uyecat.domain.barcodes import normalize_barcode
 
 
 @pytest.mark.parametrize(

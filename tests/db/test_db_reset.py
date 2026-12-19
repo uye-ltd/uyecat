@@ -10,11 +10,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 from typer.testing import CliRunner
 
-from spotify_scraper.cli.app import app
-from spotify_scraper.cli.commands import db as db_command
-from spotify_scraper.core.settings import DbSettings, Settings
 from tests.conftest import make_settings
 from tests.db.test_migrations import alembic_config
+from uyecat.cli.app import app
+from uyecat.cli.commands import db as db_command
+from uyecat.core.settings import DbSettings, Settings
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -80,7 +80,7 @@ def scratch(postgres_dsn: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]
         discogs=settings.discogs,
         bandcamp=settings.bandcamp,
     )
-    monkeypatch.setattr("spotify_scraper.cli.runner.get_settings", lambda: patched)
+    monkeypatch.setattr("uyecat.cli.runner.get_settings", lambda: patched)
     monkeypatch.setattr(db_command, "alembic_config", lambda: alembic_config(dsn))
     yield dsn
     sql(postgres_dsn, drop)

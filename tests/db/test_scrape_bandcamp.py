@@ -6,33 +6,6 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spotify_scraper.app.scrape_bandcamp import (
-    BandcampAccountRequest,
-    BandcampReleaseRequest,
-    BandcampReport,
-    ScrapeBandcampUseCase,
-)
-from spotify_scraper.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
-from spotify_scraper.domain.bandcamp import (
-    BandcampAccount,
-    BandcampListingPage,
-    ListedRelease,
-)
-from spotify_scraper.domain.errors import (
-    BandcampBlockedError,
-    QuotaExhaustedError,
-)
-from spotify_scraper.domain.models import TaskStatus
-from spotify_scraper.infra.db.bandcamp.models import (
-    BandcampAccountRow,
-    BandcampListingRow,
-    BandcampRawPayloadRow,
-    BandcampReleaseRow,
-    BandcampReleaseTagRow,
-    BandcampTrackRow,
-)
-from spotify_scraper.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
-from spotify_scraper.infra.db.models import Base
 from tests.app.fakes_bandcamp import (
     ACCOUNT_URL,
     ALBUM,
@@ -44,6 +17,33 @@ from tests.app.fakes_bandcamp import (
     listed,
     release_url,
 )
+from uyecat.app.scrape_bandcamp import (
+    BandcampAccountRequest,
+    BandcampReleaseRequest,
+    BandcampReport,
+    ScrapeBandcampUseCase,
+)
+from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
+from uyecat.domain.bandcamp import (
+    BandcampAccount,
+    BandcampListingPage,
+    ListedRelease,
+)
+from uyecat.domain.errors import (
+    BandcampBlockedError,
+    QuotaExhaustedError,
+)
+from uyecat.domain.models import TaskStatus
+from uyecat.infra.db.bandcamp.models import (
+    BandcampAccountRow,
+    BandcampListingRow,
+    BandcampRawPayloadRow,
+    BandcampReleaseRow,
+    BandcampReleaseTagRow,
+    BandcampTrackRow,
+)
+from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
+from uyecat.infra.db.models import Base
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

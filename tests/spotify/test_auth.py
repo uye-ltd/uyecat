@@ -3,10 +3,10 @@ import pytest
 import respx
 from pydantic import SecretStr
 
-from spotify_scraper.core.settings import ApiSettings
-from spotify_scraper.infra.spotify.auth import ClientCredentialsTokenProvider
-from spotify_scraper.infra.spotify.errors import SpotifyAuthError
 from tests.conftest import make_api_settings
+from uyecat.core.settings import ApiSettings
+from uyecat.infra.spotify.auth import ClientCredentialsTokenProvider
+from uyecat.infra.spotify.errors import SpotifyAuthError
 
 TOKEN_URL = "https://accounts.spotify.com/api/token"
 
@@ -115,5 +115,5 @@ async def test_missing_credentials_are_reported_before_any_request(
     settings = make_api_settings(client_id="", client_secret=SecretStr(""))
     provider = ClientCredentialsTokenProvider(http, settings)
 
-    with pytest.raises(SpotifyAuthError, match="SPOTIFY_SCRAPER_CLIENT_ID"):
+    with pytest.raises(SpotifyAuthError, match="UYECAT_CLIENT_ID"):
         await provider.token()

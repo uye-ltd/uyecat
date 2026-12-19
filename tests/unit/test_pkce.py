@@ -5,7 +5,7 @@ import hashlib
 import re
 from urllib.parse import parse_qs, urlsplit
 
-from spotify_scraper.infra.spotify import pkce
+from uyecat.infra.spotify import pkce
 
 # RFC 7636 appendix B.
 RFC_VERIFIER = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
