@@ -26,7 +26,6 @@ from uyecat.app.queries import (
     REQUESTS_PER_ALBUM_WITH_TRACKS,
     CostEstimate,
 )
-from uyecat.app.quota import remember
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
 from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
 from uyecat.app.tasks import commit_progress, finish, guard_task, reopen
@@ -244,7 +243,6 @@ class DeepenUseCase:
                 except QuotaExhaustedError as exc:
                     self._stop.request(StopReason.quota)
                     log.warning("deepen stopped on quota", artist=source_id.value)
-                    await remember(self._uow_factory, exc)
                     return TaskStatus.partial, str(exc)
                 failures = failures + 1 if outcome is TaskStatus.failed else 0
                 if failures == MAX_CONSECUTIVE_FAILURES:

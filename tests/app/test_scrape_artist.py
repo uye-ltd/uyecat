@@ -339,6 +339,27 @@ async def test_an_exhausted_quota_is_not_the_artists_fault(
     assert repository.tasks[0].finished_at is not None
 
 
+@pytest.mark.parametrize("reference", [ARTIST_ID, "Radiohead"])
+async def test_a_refusal_before_the_task_exists_is_remembered(
+    gateway: FakeGateway,
+    repository: FakeCatalogRepository,
+    uow_factory: UnitOfWorkFactory,
+    reference: str,
+) -> None:
+    gateway.search_results = [make_artist()]
+    gateway.artist_failure = make_quota_error("/artists/abc")
+    use_case = ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref)
+
+    with pytest.raises(QuotaExhaustedError):
+        await use_case.execute(ScrapeRequest(reference=reference, dry_run=True))
+    assert repository.limits == {}
+
+    with pytest.raises(QuotaExhaustedError):
+        await use_case.execute(ScrapeRequest(reference=reference))
+    assert list(repository.limits) == ["artists"]
+    assert repository.tasks == []
+
+
 async def test_an_ordinary_upstream_failure_is_still_the_artists(
     gateway: FakeGateway,
     uow_factory: UnitOfWorkFactory,

@@ -71,8 +71,7 @@ class ScrapeArtistUseCase:
         """
         if stop is not None:
             self._stop = stop
-        artist_id = await self._resolve_artist_id(request)
-        fetched_artist = await self._gateway.get_artist(artist_id)
+        fetched_artist = await self._fetch_artist(request)
         artist = fetched_artist.value
         task = existing_task or self._new_task(artist, request, parent_id)
         async with guard_task(self._uow_factory, task, self._clock, enabled=not request.dry_run):
@@ -114,6 +113,15 @@ class ScrapeArtistUseCase:
                 await uow.tasks.save_task(task)
                 await uow.commit()
             return report
+
+    async def _fetch_artist(self, request: ScrapeRequest) -> Fetched[Artist]:
+        """Read the artist. There is no task yet, so a refusal here is only remembered."""
+        try:
+            return await self._gateway.get_artist(await self._resolve_artist_id(request))
+        except QuotaExhaustedError as exc:
+            if not request.dry_run:
+                await remember(self._uow_factory, exc)
+            raise
 
     async def _resolve_artist_id(self, request: ScrapeRequest) -> str:
         reference = self._parse_reference(request.reference)
