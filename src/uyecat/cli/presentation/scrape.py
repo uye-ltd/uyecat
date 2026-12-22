@@ -7,6 +7,7 @@ from uyecat.app.dto import ScrapeReport
 from uyecat.app.scrape_label import (
     LabelReport,
 )
+from uyecat.cli.presentation.stops import add_stop_row, resume
 from uyecat.infra.spotify.pagination import SAFE_PAGE_LIMIT as SEARCH_PAGE
 from uyecat.utils.console import get_console
 
@@ -29,11 +30,7 @@ def render_label(report: LabelReport) -> None:
             "truncated",
             "[warning]more hits than search can page through; narrow with --year[/warning]",
         )
-    if report.stop_reason:
-        table.add_row(
-            "stopped",
-            f"[warning]{report.stop_reason.value} — {report.stop_reason.hint}[/warning]",
-        )
+    add_stop_row(table, report.stop_reason, resume(report.task_id))
     if report.error:
         table.add_row("error", f"[danger]{report.error}[/danger]")
     console.print(table)
@@ -55,6 +52,7 @@ def render_report(report: ScrapeReport) -> None:
         table.add_row(f"total {key}", str(value))
     for key, value in sorted(report.attempt_counters.items()):
         table.add_row(f"attempt {key}", str(value))
+    add_stop_row(table, report.stop_reason, resume(report.task_id))
     if report.error:
         table.add_row("error", f"[danger]{report.error}[/danger]")
     console.print(table)

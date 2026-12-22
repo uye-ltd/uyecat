@@ -54,7 +54,9 @@ since its items were stored is skipped, so re-running the same command after an 
 sweep continues where it stopped instead of paying for the library again; `--force` re-reads
 everything. `--max-playlists`, `--max-artists` and `--max-requests` cut a run down to a slice,
 and Ctrl-C or an exhausted quota ends the task as `partial` with its counters recorded rather
-than killing it mid-playlist. Re-running is how you resume — there is no cursor to manage.
+than killing it mid-playlist. Re-running continues `library playlists` and `library deepen`;
+`scrape artist` and `scrape label` continue with `task resume <id>`, which skips the albums the
+task has already stored. The other library sweeps are cheap and start over.
 
 Walking each artist's full catalog is `library deepen`, a separate command because it is the
 slow half: tens of thousands of requests for a large library. It picks its artists by querying

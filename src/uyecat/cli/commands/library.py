@@ -51,19 +51,25 @@ MaxRequests = Annotated[
 
 @app.command("followed")
 def followed(ctx: Context, max_requests: MaxRequests = None) -> None:
-    """Scrape the artists you follow."""
+    """Scrape the artists you follow. Always reads the list from the start."""
     _run(ctx, ScanRequest(source=LibrarySource.followed_artists), max_requests=max_requests)
 
 
 @app.command("saved-tracks")
 def saved_tracks(ctx: Context, max_requests: MaxRequests = None) -> None:
-    """Scrape your Liked Songs, with the albums and artists behind them."""
+    """Scrape your Liked Songs, with the albums and artists behind them.
+
+    Always reads the list from the start, so a run cut short is not continued by the next.
+    """
     _run(ctx, ScanRequest(source=LibrarySource.saved_tracks), max_requests=max_requests)
 
 
 @app.command("saved-albums")
 def saved_albums(ctx: Context, max_requests: MaxRequests = None) -> None:
-    """Scrape your saved albums, including the tracks on them."""
+    """Scrape your saved albums, including the tracks on them.
+
+    Always reads the list from the start, so a run cut short is not continued by the next.
+    """
     _run(ctx, ScanRequest(source=LibrarySource.saved_albums), max_requests=max_requests)
 
 

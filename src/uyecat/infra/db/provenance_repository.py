@@ -4,7 +4,16 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import case, func, select
+from sqlalchemy import (
+    ColumnElement,
+    CompoundSelect,
+    Select,
+    case,
+    func,
+    literal,
+    select,
+    union,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from uyecat.domain.models import (
@@ -20,8 +29,12 @@ from uyecat.infra.db.bandcamp.models import BandcampTaskEntityRow
 from uyecat.infra.db.chunks import chunked
 from uyecat.infra.db.discogs.models import DiscogsTaskEntityRow
 from uyecat.infra.db.models import (
+    AlbumArtistRow,
+    AlbumRow,
     TaskEntityRow,
     TaskRow,
+    TrackArtistRow,
+    TrackRow,
 )
 from uyecat.infra.db.repository_base import SqlRepositoryBase, _dedupe
 
@@ -30,6 +43,17 @@ _TASK_ENTITIES: Mapping[TaskSource, type[Any]] = {
     TaskSource.discogs: DiscogsTaskEntityRow,
     TaskSource.bandcamp: BandcampTaskEntityRow,
 }
+
+
+def _entities(
+    entity_type: EntityType, ids: Select[tuple[int]] | CompoundSelect[tuple[int]]
+) -> Select[tuple[EntityType, int]]:
+    found = ids.subquery()
+    entity_id: ColumnElement[int] = next(iter(found.c))
+    return select(
+        literal(entity_type, TaskEntityRow.entity_type.type).label("entity_type"),
+        entity_id.label("entity_id"),
+    )
 
 
 class SqlAlchemyProvenanceRepository(SqlRepositoryBase):
@@ -85,6 +109,42 @@ class SqlAlchemyProvenanceRepository(SqlRepositoryBase):
                             statement.excluded.added_at, TaskEntityRow.added_at
                         ),
                     },
+                )
+            )
+
+    async def link_stored_albums(self, task_id: UUID, albums: Sequence[SourceId]) -> None:
+        """Link stored albums, their tracks and everyone credited on either."""
+        now = self._clock()
+        keys = await self._identity.resolve(EntityType.album, albums, create=False)
+        for chunk in chunked(list(keys.values())):
+            tracks = select(TrackRow.id).where(TrackRow.album_id.in_(chunk))
+            contents = union(
+                _entities(EntityType.album, select(AlbumRow.id).where(AlbumRow.id.in_(chunk))),
+                _entities(EntityType.track, tracks),
+                _entities(
+                    EntityType.artist,
+                    select(AlbumArtistRow.artist_id)
+                    .where(AlbumArtistRow.album_id.in_(chunk))
+                    .union(
+                        select(TrackArtistRow.artist_id).where(TrackArtistRow.track_id.in_(tracks))
+                    ),
+                ),
+            ).subquery()
+            statement = pg_insert(TaskEntityRow).from_select(
+                ["task_id", "entity_type", "entity_id", "role", "first_seen_at", "last_seen_at"],
+                select(
+                    literal(task_id, TaskEntityRow.task_id.type),
+                    contents.c.entity_type,
+                    contents.c.entity_id,
+                    literal(TaskEntityRole.discovered, TaskEntityRow.role.type),
+                    literal(now, TaskEntityRow.first_seen_at.type),
+                    literal(now, TaskEntityRow.last_seen_at.type),
+                ),
+            )
+            await self._session.execute(
+                statement.on_conflict_do_update(
+                    index_elements=["task_id", "entity_type", "entity_id"],
+                    set_={"last_seen_at": statement.excluded.last_seen_at},
                 )
             )
 

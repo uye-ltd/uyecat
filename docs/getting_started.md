@@ -116,8 +116,17 @@ A sweep too big for one sitting does not have to finish. Ctrl-C, an exhausted qu
 task is closed as `partial` with its counters, never left saying `running`, and every item it
 reached is committed.
 
-**Resuming is re-running the same command.** There is no cursor and no run to point at: what is
-already stored is skipped, so each run takes the next slice.
+How to go on depends on the command, and its output says so:
+
+- `library playlists` and `library deepen`: **re-run the same command**. What is already stored is
+  skipped, so each run takes the next slice.
+- `scrape artist` and `scrape label`: `task resume <task-id>`. Albums stored since the task began
+  are skipped and counted in `albums_skipped`. Running the command again fetches everything anew.
+- `library followed`, `saved-tracks` and `saved-albums` are read from the start every time. They
+  cost a handful of requests.
+
+A budget never cuts a run so short that it gets nowhere: a walk stores at least one batch of
+albums, even when finding them has used the budget up.
 
 ```bash
 uv run uyecat library status         # what is stored, what is owed, what is blocked

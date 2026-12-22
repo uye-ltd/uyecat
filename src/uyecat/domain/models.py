@@ -497,6 +497,40 @@ DEFAULT_CATALOG_PROFILE = CatalogProfile()
 
 
 @dataclass(frozen=True, slots=True)
+class AlbumProfile:
+    """How much of an album a fetch stored: the release alone, its tracks, or full tracks."""
+
+    market: str | None = None
+    fetch_tracks: bool = True
+    fetch_full_tracks: bool = False
+
+    @property
+    def key(self) -> str:
+        return self._key(self.fetch_tracks, self.fetch_full_tracks)
+
+    @property
+    def satisfied_by(self) -> tuple[str, ...]:
+        """Keys of every fetch that stored at least as much as this one would."""
+        keys = [self._key(True, True)]
+        if not self.fetch_tracks or not self.fetch_full_tracks:
+            keys.append(self._key(True, False))
+        if not self.fetch_tracks:
+            keys.append(self._key(False, False))
+        return tuple(keys)
+
+    def _key(self, tracks: bool, full_tracks: bool) -> str:
+        return json.dumps([self.market, tracks, tracks and full_tracks], separators=(",", ":"))
+
+
+@dataclass(frozen=True, slots=True)
+class CompletedAlbum:
+    """An album that need not be fetched, with the field a label search confirms it by."""
+
+    source_id: SourceId
+    label: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ArtistReference:
     """Either a resolved Spotify ID or a free-text name to search for."""
 

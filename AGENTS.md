@@ -183,7 +183,13 @@ semaphore, retries (429 `Retry-After`, 5xx backoff, one 401 refresh) and error m
 ### Incremental sweeps and stopping
 
 A sweep must survive a rate limit measured in a rolling 30-second window, so nothing assumes one
-run finishes. **Resuming is re-running the same command**; there is no cursor.
+run finishes. `library playlists` and `library deepen` resume by re-running the same command;
+`scrape artist|label` resume with `task resume`; the other library sweeps start over. There is no
+cursor: `album_completions` records per `AlbumProfile` when an album was last stored in full, and
+`completed_albums(..., since)` is what a walk skips (`deepen` passes its stale cutoff, a resumed
+task its own start, a new scrape nothing). A skipped album still gets its `artist_albums` edge and
+its provenance (`link_stored_albums`). Before the first batch of real work `check_after` lets a
+budget pass, or a slice smaller than the listing would never advance.
 
 `playlists.items_snapshot_id` records the snapshot whose items are actually stored, written only
 by `mark_playlist_items_fetched` in the same transaction as `replace_playlist_tracks`. Comparing

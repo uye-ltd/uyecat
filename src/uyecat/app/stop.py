@@ -32,14 +32,14 @@ class StopReason(StrEnum):
 
     @property
     def hint(self) -> str:
-        """What the operator should do about it."""
+        """What happened. How to go on depends on the command, so its output says that."""
         return _HINTS[self]
 
 
 _HINTS: dict[StopReason, str] = {
-    StopReason.interrupted: "stopped on request; re-run the same command to continue",
-    StopReason.quota: "the app's Spotify quota looks spent; re-run once it resets",
-    StopReason.budget: "run budget spent; re-run the same command for the next slice",
+    StopReason.interrupted: "stopped on request",
+    StopReason.quota: "the app's Spotify quota looks spent; wait until it resets",
+    StopReason.budget: "run budget spent",
 }
 
 
@@ -92,6 +92,15 @@ class StopController:
         if self._reason is None and self._over_budget():
             self.request(StopReason.budget)
         return self._reason
+
+    def check_after(self, *, progressed: bool) -> StopReason | None:
+        """Report the reason to stop, letting a budget pay for one step of real work first.
+
+        Finding out what to fetch costs requests too. A budget smaller than that would
+        otherwise be spent the same way by every run, and none would get anywhere.
+        """
+        reason = self.check()
+        return None if reason is StopReason.budget and not progressed else reason
 
     @property
     def units(self) -> int:

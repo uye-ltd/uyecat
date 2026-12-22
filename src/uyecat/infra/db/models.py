@@ -166,7 +166,6 @@ class AlbumRow(TimestampMixin, Base):
     isrc: Mapped[str | None] = mapped_column(Text)
     ean: Mapped[str | None] = mapped_column(Text)
     upc: Mapped[str | None] = mapped_column(Text)
-    tracks_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (Index("ix_albums_release_date", "release_date"),)
@@ -514,5 +513,20 @@ class CatalogCompletionRow(Base):
         ForeignKey("artists.id", ondelete="CASCADE"), primary_key=True
     )
     source: Mapped[DataSource] = mapped_column(_data_source, primary_key=True)
+    profile: Mapped[str] = mapped_column(Text, primary_key=True)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AlbumCompletionRow(Base):
+    """When an album was last stored in full, per ``AlbumProfile``.
+
+    ``albums.fetched_at`` cannot say that: it does not tell which tracks came with the album.
+    """
+
+    __tablename__ = "album_completions"
+
+    album_id: Mapped[int] = mapped_column(
+        ForeignKey("albums.id", ondelete="CASCADE"), primary_key=True
+    )
     profile: Mapped[str] = mapped_column(Text, primary_key=True)
     completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

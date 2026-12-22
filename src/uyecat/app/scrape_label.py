@@ -11,7 +11,7 @@ stays exactly the set that was confirmed.
 """
 
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -28,6 +28,8 @@ from uyecat.domain.errors import QuotaExhaustedError, ScraperError
 from uyecat.domain.labels import labels_match, normalize_label
 from uyecat.domain.models import (
     Album,
+    AlbumProfile,
+    CompletedAlbum,
     EntityLink,
     EntityType,
     ScrapeTask,
@@ -57,6 +59,10 @@ class LabelRequest:
     fetch_full_tracks: bool = True
     store_raw_payloads: bool = True
     dry_run: bool = False
+
+    @property
+    def album_profile(self) -> AlbumProfile:
+        return AlbumProfile(self.market, self.fetch_tracks, self.fetch_full_tracks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,7 +149,13 @@ class ScrapeLabelUseCase:
                 await uow.commit()
 
             try:
-                await self._walk(task, request, counters, seen)
+                finished = await self._walk(
+                    task,
+                    request,
+                    counters,
+                    seen,
+                    fresh_since=existing_task.started_at if existing_task else None,
+                )
             except QuotaExhaustedError as exc:
                 self._stop.request(StopReason.quota)
                 log.warning("label scrape stopped on quota", label=request.label)
@@ -153,7 +165,7 @@ class ScrapeLabelUseCase:
                 log.exception("label scrape failed", label=request.label)
                 return await self._finish(task, TaskStatus.failed, counters, seen, error=str(exc))
 
-            status = TaskStatus.partial if self._stop.check() else TaskStatus.succeeded
+            status = TaskStatus.succeeded if finished else TaskStatus.partial
             return await self._finish(task, status, counters, seen)
 
     # --- walking ------------------------------------------------------------
@@ -170,7 +182,11 @@ class ScrapeLabelUseCase:
         request: LabelRequest,
         counters: Counter[str],
         seen: _Progress,
-    ) -> None:
+        *,
+        fresh_since: datetime | None,
+    ) -> bool:
+        """Handle every candidate. False when the run was asked to stop first."""
+        progressed = False
         fetcher = AlbumFetcher(
             self._gateway,
             fetch_tracks=request.fetch_tracks,
@@ -180,14 +196,42 @@ class ScrapeLabelUseCase:
         async for page in self._gateway.iter_label_albums(request.label, years=request.years):
             seen.candidates += len(page.source_ids)
             seen.truncated |= page.truncated
-            pending.extend(page.source_ids)
+            due = list(page.source_ids)
+            if fresh_since is not None:
+                due = await self._skip_completed(task, request, due, counters, fresh_since)
+            pending.extend(due)
             while len(pending) >= self._batch_size:
-                if self._stop.check():
-                    return
+                if self._stop.check_after(progressed=progressed):
+                    return False
                 await self._handle(task, request, fetcher, pending[: self._batch_size], counters)
+                progressed = True
                 pending = pending[self._batch_size :]
-        if pending and not self._stop.check():
+        if pending:
+            if self._stop.check_after(progressed=progressed):
+                return False
             await self._handle(task, request, fetcher, pending, counters)
+        return True
+
+    async def _skip_completed(
+        self,
+        task: ScrapeTask,
+        request: LabelRequest,
+        candidates: list[SourceId],
+        counters: Counter[str],
+        fresh_since: datetime,
+    ) -> list[SourceId]:
+        """Record the candidates that are stored already and return the ones still to fetch."""
+        async with self._uow_factory(task.id) as uow:
+            completed = await uow.queries.completed_albums(
+                candidates, request.album_profile, fresh_since
+            )
+            await uow.provenance.link_stored_albums(task.id, [a.source_id for a in completed])
+            await self._promote(task, uow, _confirmed(completed, request))
+            counters["albums_skipped"] += len(completed)
+            await commit_progress(uow, task, counters)
+        self._progress.advance(len(completed))
+        done = {album.source_id.value for album in completed}
+        return [candidate for candidate in candidates if candidate.value not in done]
 
     async def _handle(
         self,
@@ -200,11 +244,7 @@ class ScrapeLabelUseCase:
         batch = await fetcher.fetch([c.value for c in candidates])
         staged = Counter(counters)
         staged.update(batch.counters)
-        confirmed = [
-            album
-            for album in batch.albums
-            if labels_match(album.label, request.label, exact=request.exact)
-        ]
+        confirmed = _confirmed(batch.albums, request)
         staged["confirmed"] += len(confirmed)
         staged["rejected"] += len(batch.albums) - len(confirmed)
         await self._persist(task, request, batch, confirmed, staged)
@@ -218,19 +258,22 @@ class ScrapeLabelUseCase:
         task: ScrapeTask,
         request: LabelRequest,
         batch: AlbumBatch,
-        confirmed: list[Album],
+        confirmed: list[SourceId],
         counters: Counter[str],
     ) -> None:
         async with self._uow_factory(task.id) as uow:
             await uow.catalog.upsert_artist_credits(batch.credits)
             await uow.catalog.upsert_albums(batch.albums)
             await uow.catalog.upsert_tracks(batch.tracks)
+            await uow.catalog.mark_albums_completed(
+                [album.source_id for album in batch.albums], request.album_profile, self._clock()
+            )
             await self._promote(task, uow, confirmed)
             if request.store_raw_payloads:
                 await uow.payloads.upsert_raw_payloads(batch.raw)
             await commit_progress(uow, task, counters)
 
-    async def _promote(self, task: ScrapeTask, uow: UnitOfWork, confirmed: list[Album]) -> None:
+    async def _promote(self, task: ScrapeTask, uow: UnitOfWork, confirmed: list[SourceId]) -> None:
         """Raise the confirmed albums above the candidates that merely came back."""
         if not confirmed:
             return
@@ -238,8 +281,8 @@ class ScrapeLabelUseCase:
             task.id,
             EntityType.album,
             [
-                EntityLink(source_id=album.source_id, role=TaskEntityRole.member)
-                for album in confirmed
+                EntityLink(source_id=source_id, role=TaskEntityRole.member)
+                for source_id in confirmed
             ],
         )
 
@@ -300,14 +343,15 @@ class ScrapeLabelUseCase:
             counters=dict(task.counters),
             attempt_counters=dict(counters),
             truncated=seen.truncated,
-            stop_reason=self._stop.check(),
+            stop_reason=self._stop.check() if status is TaskStatus.partial else None,
             error=error,
             dry_run=bool(task.params.get("dry_run")),
         )
 
 
-def _resume(task: ScrapeTask) -> None:
-    task.status = TaskStatus.running
-    task.finished_at = None
-    task.error = None
-    task.attempt_counters = {}
+def _confirmed(albums: Sequence[Album | CompletedAlbum], request: LabelRequest) -> list[SourceId]:
+    return [
+        album.source_id
+        for album in albums
+        if labels_match(album.label, request.label, exact=request.exact)
+    ]

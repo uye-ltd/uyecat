@@ -29,6 +29,7 @@ from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     Album,
     AlbumGroup,
+    AlbumProfile,
     AlbumType,
     CatalogProfile,
     DeepScope,
@@ -914,3 +915,26 @@ async def test_checkpoint_rolls_back_data_and_counters_together(
         assert stored is not None
         assert stored.counters == {}
         assert await uow.queries.get_artist(sid(ARTIST_ID)) is None
+
+
+async def test_an_album_counts_as_completed_for_what_was_stored(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    await repository.catalog.upsert_albums([make_album(label="Warp")])
+    albums = [sid(ALBUM_ID), sid("never-seen")]
+    tracks = AlbumProfile("US", fetch_tracks=True, fetch_full_tracks=False)
+    await repository.catalog.mark_albums_completed([sid(ALBUM_ID)], tracks, MARKED_AT)
+
+    async def found(profile: AlbumProfile, since: datetime = MARKED_AT) -> list[str | None]:
+        done = await repository.queries.completed_albums(albums, profile, since)
+        return [album.label for album in done]
+
+    assert await found(tracks) == ["Warp"]
+    assert await found(AlbumProfile("US", fetch_tracks=False)) == ["Warp"]
+    assert await found(AlbumProfile("US", fetch_full_tracks=True)) == []
+    assert await found(AlbumProfile("GB")) == []
+    assert await found(tracks, MARKED_AT + timedelta(seconds=1)) == []
+    await repository.catalog.mark_albums_completed(
+        [sid(ALBUM_ID)], tracks, MARKED_AT + timedelta(hours=1)
+    )
+    assert await found(tracks, MARKED_AT + timedelta(seconds=1)) == ["Warp"]

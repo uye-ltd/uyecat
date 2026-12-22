@@ -170,6 +170,9 @@ class DeepenUseCase:
         self, request: DeepenRequest, *, existing_task: ScrapeTask | None = None
     ) -> DeepenReport:
         stale_before = self._clock() - request.stale_after
+        if existing_task is not None:
+            # What this task has already done stays done, however long ago it started.
+            stale_before = min(stale_before, existing_task.started_at)
         candidate_count, estimate, through_id = await self._survey(request, stale_before)
         task = existing_task or self._new_task(request, candidate_count)
         async with guard_task(self._uow_factory, task, self._clock, enabled=not request.dry_run):
@@ -256,7 +259,12 @@ class DeepenUseCase:
                     return TaskStatus.partial, None
                 try:
                     outcome, error = await self._attempt(
-                        task, request, source_id, counters=counters, children=children
+                        task,
+                        request,
+                        source_id,
+                        fresh_since=stale_before,
+                        counters=counters,
+                        children=children,
                     )
                 except QuotaExhaustedError as exc:
                     self._stop.request(StopReason.quota)
@@ -276,13 +284,14 @@ class DeepenUseCase:
         request: DeepenRequest,
         source_id: SourceId,
         *,
+        fresh_since: datetime,
         counters: Counter[str],
         children: list[UUID],
     ) -> tuple[TaskStatus, str | None]:
         """Deepen one artist and count it. Only a spent quota is raised: it ends the run."""
         error: str | None
         try:
-            report = await self._scrape_one(task, request, source_id)
+            report = await self._scrape_one(task, request, source_id, fresh_since)
         except QuotaExhaustedError:
             raise
         except ArtistNotFoundError:
@@ -319,6 +328,7 @@ class DeepenUseCase:
         task: ScrapeTask,
         request: DeepenRequest,
         source_id: SourceId,
+        fresh_since: datetime,
     ) -> ScrapeReport:
         return await self._scrape_artist.execute(
             ScrapeRequest(
@@ -331,6 +341,7 @@ class DeepenUseCase:
             ),
             parent_id=task.id,
             stop=self._stop,
+            fresh_since=fresh_since,
         )
 
     def _new_task(self, request: DeepenRequest, candidates: int) -> ScrapeTask:

@@ -1,4 +1,6 @@
 from collections.abc import Sequence
+from datetime import UTC, datetime
+from itertools import groupby
 from uuid import UUID
 
 import pytest
@@ -16,9 +18,9 @@ from tests.db.factories import (
     make_track,
     sid,
 )
-from uyecat.app.dto import ScrapeRequest
+from uyecat.app.dto import ScrapeReport, ScrapeRequest
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.app.stop import StopController, StopReason
+from uyecat.app.stop import RunLimits, StopController, StopReason
 from uyecat.domain.errors import (
     ArtistNotFoundError,
     CatalogUnavailableError,
@@ -29,6 +31,7 @@ from uyecat.domain.models import (
     ArtistCredit,
     ExternalIds,
     Fetched,
+    ScrapeTask,
     TaskStatus,
     Track,
 )
@@ -396,3 +399,109 @@ async def test_quota_mid_batch_does_not_count_unsaved_albums(
     assert report.counters.get("albums", 0) == 0
     assert repository.albums == {}
     assert repository.completions == {}
+
+
+# --- continuing -------------------------------------------------------------
+
+
+def discography(gateway: FakeGateway, size: int) -> list[str]:
+    ids = [f"album-{index}" for index in range(size)]
+    gateway.links = [make_link(album_source_id=sid(value)) for value in ids]
+    gateway.albums = {value: make_album(source_id=sid(value)) for value in ids}
+    return ids
+
+
+class Meter:
+    """Counts as spent whatever the walk needs before its first album."""
+
+    request_count = 100
+
+
+async def test_a_resumed_scrape_advances_on_any_budget(
+    gateway: FakeGateway, repository: FakeCatalogRepository, uow_factory: UnitOfWorkFactory
+) -> None:
+    ids = discography(gateway, 5)
+
+    async def attempt(task: ScrapeTask | None = None) -> ScrapeReport:
+        use_case = ScrapeArtistUseCase(
+            gateway,
+            uow_factory,
+            album_batch_size=2,
+            stop=StopController(RunLimits(max_requests=1), meter=Meter()),
+            parse_reference=parse_artist_ref,
+        )
+        return await use_case.execute(
+            request_for(), existing_task=task, fresh_since=task.started_at if task else None
+        )
+
+    reports = [await attempt()]
+    while reports[-1].status is TaskStatus.partial:
+        assert reports[-1].stop_reason is StopReason.budget
+        assert len(reports) < 5
+        reports.append(await attempt(repository.tasks[0]))
+
+    assert [r.attempt_counters.get("albums_skipped") for r in reports] == [None, 2, 4]
+    assert reports[-1].status is TaskStatus.succeeded
+    assert reports[-1].counters["albums"] == 5
+    assert "albums_skipped" not in reports[-1].counters
+    # Every album was fetched once.
+    assert sorted(value for batch in gateway.album_batches for value in batch) == ids
+
+
+async def test_a_new_scrape_fetches_everything_again(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory
+) -> None:
+    use_case = ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref)
+
+    await use_case.execute(request_for())
+    await use_case.execute(request_for())
+
+    assert gateway.album_batches == [[ALBUM_ID], [ALBUM_ID]]
+
+
+async def test_a_skipped_album_is_still_linked_to_the_artist_and_the_task(
+    gateway: FakeGateway, repository: FakeCatalogRepository, uow_factory: UnitOfWorkFactory
+) -> None:
+    use_case = ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref)
+    before = datetime.now(UTC)
+    first = await use_case.execute(request_for())
+    repository.links.clear()
+
+    second = await use_case.execute(request_for(), fresh_since=before)
+
+    assert second.attempt_counters == {"releases_found": 1, "albums_skipped": 1}
+    assert list(repository.links) == [(ARTIST_ID, ALBUM_ID)]
+    linked = {
+        task_id: {(link.entity_type, link.entity_id) for link in links}
+        for task_id, links in groupby(
+            sorted(repository.entity_links.values(), key=lambda link: str(link.task_id)),
+            key=lambda link: link.task_id,
+        )
+    }
+    assert linked[second.task_id] == linked[first.task_id]
+
+
+@pytest.mark.parametrize(
+    ("stored", "wanted", "fetched_again"),
+    [
+        ({"fetch_full_tracks": True}, {"fetch_full_tracks": False}, False),
+        ({"fetch_full_tracks": False}, {"fetch_full_tracks": True}, True),
+        ({"fetch_tracks": False}, {"fetch_full_tracks": False}, True),
+        ({"fetch_full_tracks": False}, {"fetch_tracks": False}, False),
+        ({"market": "US"}, {"market": "GB"}, True),
+    ],
+)
+async def test_only_an_album_stored_as_fully_is_skipped(
+    gateway: FakeGateway,
+    uow_factory: UnitOfWorkFactory,
+    stored: dict[str, object],
+    wanted: dict[str, object],
+    fetched_again: bool,
+) -> None:
+    use_case = ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref)
+    before = datetime.now(UTC)
+    await use_case.execute(request_for(ARTIST_ID, **stored))
+
+    await use_case.execute(request_for(ARTIST_ID, **wanted), fresh_since=before)
+
+    assert len(gateway.album_batches) == (2 if fetched_again else 1)

@@ -324,7 +324,9 @@ def test_task_resume_reuses_the_same_task_id(
     payload = json.loads(result.output)
     assert payload["task_id"] == task_id
     assert repository.tasks[0].status is TaskStatus.succeeded
-    assert repository.tasks[0].counters["albums"] == 2
+    # The album is stored already, so the second attempt does not fetch it again.
+    assert repository.tasks[0].counters["albums"] == 1
+    assert repository.tasks[0].attempt_counters["albums_skipped"] == 1
 
 
 def test_task_resume_running_requires_force(

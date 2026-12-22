@@ -14,12 +14,14 @@ from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     Album,
     AlbumGroup,
+    AlbumProfile,
     Artist,
     ArtistAlbumLink,
     ArtistCandidate,
     ArtistCredit,
     CatalogProfile,
     CatalogShape,
+    CompletedAlbum,
     DataSource,
     DeepScope,
     EntityLink,
@@ -84,6 +86,7 @@ class FakeCatalogRepository:
     items_fetched_at: dict[str, datetime] = field(default_factory=dict)
     artist_fetched_at: dict[str, datetime] = field(default_factory=dict)
     completions: dict[tuple[str, str], datetime] = field(default_factory=dict)
+    album_completions: dict[tuple[str, str], datetime] = field(default_factory=dict)
     limits: dict[str, RateLimit] = field(default_factory=dict)
     raw: list[RawPayload] = field(default_factory=list)
     tasks: list[ScrapeTask] = field(default_factory=list)
@@ -415,6 +418,37 @@ class FakeCatalogRepository:
         self, artist: SourceId, profile: CatalogProfile, completed_at: datetime
     ) -> None:
         self.completions[(artist.value, profile.key)] = completed_at
+
+    async def mark_albums_completed(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, completed_at: datetime
+    ) -> None:
+        for album in albums:
+            self.album_completions[(album.value, profile.key)] = completed_at
+
+    async def completed_albums(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, since: datetime
+    ) -> list[CompletedAlbum]:
+        return [
+            CompletedAlbum(source_id=album, label=self.albums[album.value].label)
+            for album in albums
+            if any(
+                (done := self.album_completions.get((album.value, key))) is not None
+                and done >= since
+                for key in profile.satisfied_by
+            )
+        ]
+
+    async def link_stored_albums(self, task_id: UUID, albums: Sequence[SourceId]) -> None:
+        wanted = {album.value for album in albums}
+        tracks = [t for t in self.tracks.values() if t.album_source_id.value in wanted]
+        artists = [c for value in wanted for c in self.albums[value].artists]
+        artists += [credit for track in tracks for credit in track.artists]
+        for entity_type, found in (
+            (EntityType.album, albums),
+            (EntityType.track, [track.source_id for track in tracks]),
+            (EntityType.artist, [credit.source_id for credit in artists]),
+        ):
+            await self.link_entities(task_id, entity_type, [EntityLink(source_id=s) for s in found])
 
     async def record_rate_limit(self, limit: RateLimit) -> None:
         self.limits[limit.endpoint_group] = limit

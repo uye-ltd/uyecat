@@ -6,6 +6,7 @@ from uuid import UUID
 
 from uyecat.domain.models import (
     Album,
+    AlbumProfile,
     Artist,
     ArtistAlbumLink,
     ArtistCredit,
@@ -103,3 +104,8 @@ class TaskScopedCatalogRepository:
         self, artist: SourceId, profile: CatalogProfile, completed_at: datetime
     ) -> None:
         await self._inner.mark_catalog_completed(artist, profile, completed_at)
+
+    async def mark_albums_completed(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, completed_at: datetime
+    ) -> None:
+        await self._inner.mark_albums_completed(albums, profile, completed_at)

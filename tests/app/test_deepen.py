@@ -365,6 +365,54 @@ async def test_an_artist_with_a_withdrawn_release_is_not_owed_again(
     assert second.candidates == 0
 
 
+async def test_a_release_two_artists_share_is_fetched_once(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    gateway.links.append(make_link(artist_source_id=sid(GUEST_ID)))
+
+    report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert report.attempt_counters == {"artists": 2, "succeeded": 2}
+    assert gateway.album_batches == [[ALBUM_ID]]
+    assert set(repository.links) == {(ARTIST_ID, ALBUM_ID), (GUEST_ID, ALBUM_ID)}
+
+
+async def test_a_budget_smaller_than_one_artist_still_gets_through_it(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    ids = [f"album-{index}" for index in range(45)]
+    gateway.links = [make_link(album_source_id=sid(value)) for value in ids]
+    gateway.albums = {value: make_album(source_id=sid(value)) for value in ids}
+
+    class Meter:
+        @property
+        def request_count(self) -> int:
+            return gateway.artist_calls - before
+
+    owed = 1
+    runs = 0
+    while owed:
+        before = gateway.artist_calls
+        stop = StopController(RunLimits(max_requests=1), meter=Meter())
+        await make_use_case(stop).execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+        dry = await make_use_case().execute(
+            DeepenRequest(sources=(TaskKind.saved_albums,), dry_run=True)
+        )
+        owed = dry.candidates
+        runs += 1
+        assert runs < 5
+
+    assert runs == 3
+    assert [len(batch) for batch in gateway.album_batches] == [20, 20, 5]
+
+
 async def test_a_dry_run_writes_nothing(
     repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
 ) -> None:

@@ -150,7 +150,9 @@ class ResumeTaskUseCase:
             progress=self._progress,
         )
         if isinstance(request, ScrapeRequest):
-            return await artist.execute(request, existing_task=spec.task)
+            return await artist.execute(
+                request, existing_task=spec.task, fresh_since=spec.task.started_at
+            )
         if isinstance(request, LabelRequest):
             if not self._allow_undocumented:
                 raise TaskResumeError(

@@ -65,6 +65,7 @@ tables and keeps its columns, because another project queries it.
 | `oauth_tokens` | Your Spotify authorization — see [Authorization](auth.md) |
 | `rate_limits` | The newest quota refusal per endpoint group, with when it resets |
 | `catalog_completions` | Which artists have had a full catalogue walk, per source and profile |
+| `album_completions` | When an album was last stored in full, per profile (market, tracks, full tracks) |
 | `task_entities` | Which task saw which entity, in what role — accumulated across runs |
 
 ## Tasks (schema `ops`)
@@ -215,9 +216,10 @@ was scraped in full. Scraping that artist later fills the row in and clears the 
 - Child collections are deleted and re-inserted for the parents being written, so a release that
   loses an image or a copyright line does not keep a stale row.
 - `task_entities` only ever grows, so a re-run adds provenance instead of replacing it.
-- Work is committed in batches — per release for `scrape artist`, per 200 items (or per playlist)
-  for a library sweep — so an interrupted run leaves finished work behind and a re-run picks up
-  without duplicating anything.
+- Work is committed in batches — per 20 albums for `scrape artist` and `scrape label`, per 200 items (or per playlist)
+  for a library sweep — so an interrupted run leaves finished work behind.
+- `album_completions` lets `task resume` and `library deepen` pass over albums stored already. The
+  edge to the artist and the provenance of everything on the album are still written.
 
 ## Discogs (schema `discogs`)
 

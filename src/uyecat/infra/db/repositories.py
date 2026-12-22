@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from uyecat.domain.models import (
     Album,
+    AlbumProfile,
     Artist,
     ArtistAlbumLink,
     ArtistCredit,
@@ -27,6 +28,7 @@ from uyecat.infra.db import mappers
 from uyecat.infra.db.chunks import chunked
 from uyecat.infra.db.models import (
     AlbumArtistRow,
+    AlbumCompletionRow,
     AlbumCopyrightRow,
     AlbumImageRow,
     AlbumMarketRow,
@@ -373,6 +375,22 @@ class SqlAlchemyCatalogRepository(SqlRepositoryBase):
                     "profile": profile.key,
                     "completed_at": completed_at,
                 }
+            ],
+        )
+
+    async def mark_albums_completed(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, completed_at: datetime
+    ) -> None:
+        keys = await self._identity.resolve(EntityType.album, albums)
+        await self._upsert(
+            AlbumCompletionRow,
+            [
+                {
+                    "album_id": keys[album.key],
+                    "profile": profile.key,
+                    "completed_at": completed_at,
+                }
+                for album in albums
             ],
         )
 

@@ -9,12 +9,14 @@ from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     TASK_KINDS,
     AlbumGroup,
+    AlbumProfile,
     AlbumType,
     Artist,
     ArtistAlbumLink,
     ArtistCandidate,
     CatalogProfile,
     CatalogShape,
+    CompletedAlbum,
     DataSource,
     DeepScope,
     EntityType,
@@ -27,8 +29,10 @@ from uyecat.domain.models import (
     TaskSource,
 )
 from uyecat.infra.db import mappers
+from uyecat.infra.db.chunks import chunked
 from uyecat.infra.db.models import (
     AlbumArtistRow,
+    AlbumCompletionRow,
     AlbumExternalIdRow,
     AlbumRow,
     ArtistAlbumRow,
@@ -166,6 +170,28 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
                 source=source,
             )
             for row in (await self._session.execute(stmt)).all()
+        ]
+
+    async def completed_albums(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, since: datetime
+    ) -> list[CompletedAlbum]:
+        keys = await self._identity.resolve(EntityType.album, albums, create=False)
+        labels: dict[int, str | None] = {}
+        for chunk in chunked(list(keys.values())):
+            stmt = (
+                select(AlbumRow.id, AlbumRow.label)
+                .join(AlbumCompletionRow, AlbumCompletionRow.album_id == AlbumRow.id)
+                .where(
+                    AlbumRow.id.in_(chunk),
+                    AlbumCompletionRow.profile.in_(profile.satisfied_by),
+                    AlbumCompletionRow.completed_at >= since,
+                )
+            )
+            labels.update((row.id, row.label) for row in (await self._session.execute(stmt)).all())
+        return [
+            CompletedAlbum(source_id=album, label=labels[keys[album.key]])
+            for album in albums
+            if keys.get(album.key) in labels
         ]
 
     def _owed_stmt(
