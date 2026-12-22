@@ -10,8 +10,10 @@ import httpx
 import structlog
 
 from uyecat.core.settings import ApiSettings
+from uyecat.infra.http.client import Sleep
 from uyecat.infra.spotify.errors import SpotifyAuthError
 from uyecat.infra.spotify.pkce import PkceChallenge
+from uyecat.infra.spotify.token_endpoint import request_token
 
 log = structlog.get_logger(__name__)
 
@@ -75,8 +77,10 @@ class UserTokenProvider:
         *,
         required_scopes: Sequence[str] = (),
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        sleep: Sleep = asyncio.sleep,
     ) -> None:
         self._http = http
+        self._sleep = sleep
         self._settings = settings
         self._store = store
         self._required = tuple(required_scopes)
@@ -153,18 +157,7 @@ class UserTokenProvider:
         return token
 
     async def _post(self, data: dict[str, str]) -> dict[str, Any]:
-        try:
-            response = await self._http.post(self._settings.token_url, data=data)
-        except httpx.HTTPError as exc:
-            raise SpotifyAuthError(f"token request failed: {exc}") from exc
-        if response.status_code != httpx.codes.OK:
-            raise SpotifyAuthError(
-                f"token request rejected with {response.status_code}: {response.text[:200]}"
-            )
-        payload: dict[str, Any] = response.json()
-        if not payload.get("access_token"):
-            raise SpotifyAuthError("token response contained no access_token")
-        return payload
+        return await request_token(self._http, self._settings, data, sleep=self._sleep)
 
     def _expiry(self, payload: dict[str, Any]) -> datetime:
         return self._now() + timedelta(seconds=float(payload.get("expires_in", 3600)))

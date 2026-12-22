@@ -117,3 +117,34 @@ async def test_missing_credentials_are_reported_before_any_request(
 
     with pytest.raises(SpotifyAuthError, match="UYECAT_CLIENT_ID"):
         await provider.token()
+
+
+@pytest.mark.parametrize(
+    "hiccup", [httpx.ConnectError("blip"), httpx.Response(503), httpx.Response(429)]
+)
+@respx.mock
+async def test_a_passing_failure_is_retried(
+    provider: ClientCredentialsTokenProvider, hiccup: httpx.Response | httpx.ConnectError
+) -> None:
+    respx.post(TOKEN_URL).mock(side_effect=[hiccup, _token_response("renewed")])
+
+    assert await provider.token() == "renewed"
+
+
+@respx.mock
+async def test_a_lasting_failure_is_reported(provider: ClientCredentialsTokenProvider) -> None:
+    route = respx.post(TOKEN_URL).mock(return_value=httpx.Response(503))
+
+    with pytest.raises(SpotifyAuthError, match="503"):
+        await provider.token()
+    assert route.call_count == 4  # max_retries=3 plus the initial attempt
+
+
+@respx.mock
+async def test_a_page_instead_of_json_is_reported(
+    provider: ClientCredentialsTokenProvider,
+) -> None:
+    respx.post(TOKEN_URL).mock(return_value=httpx.Response(200, text="<html/>"))
+
+    with pytest.raises(SpotifyAuthError, match="not JSON"):
+        await provider.token()
