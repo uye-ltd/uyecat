@@ -20,8 +20,8 @@ _EXPIRY_MARGIN_SECONDS = 30.0
 class ClientCredentialsTokenProvider:
     """Issues and caches app-only access tokens via the Client Credentials flow.
 
-    The catalog endpoints this scraper uses expose public data only, so no user
-    authorization (and therefore no scopes or refresh tokens) is involved.
+    Enough for the catalog endpoints, which expose public data: no user authorization, scopes
+    or refresh tokens. The `/me` endpoints need `UserTokenProvider`.
     """
 
     def __init__(

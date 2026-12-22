@@ -204,8 +204,8 @@ the second table but not the first.
 ## Collaborators
 
 Artists encountered only as credits are written as placeholders: ID, name, URI, `is_stub = true`.
-They are inserted with `ON CONFLICT DO NOTHING`, so a placeholder can never overwrite an artist that
-was scraped in full. Scraping that artist later fills the row in and clears the flag.
+They are written with `ON CONFLICT DO UPDATE ... WHERE is_stub`, so a placeholder can refresh another
+placeholder but never overwrite an artist that was scraped in full. Scraping that artist later fills the row in and clears the flag.
 
 ## Idempotency
 

@@ -74,6 +74,7 @@ src/uyecat/
     app.py                       Root Typer app; global options; registers command groups
     runner.py                    run_with_context()/_discogs()/_bandcamp()/_catalog(): asyncio bridge + exit 1
     progress.py                  Rich adapter for the ProgressReporter port
+    presentation/                Report renderers; `stops.py` says how to continue a stopped run
     callbacks/, commands/        Eager option callbacks; scrape, search, show, db, discogs, bandcamp, catalog, …
   app/
     albums.py                    AlbumFetcher — album ids to stored albums and tracks
@@ -86,6 +87,7 @@ src/uyecat/
     decide.py                    ReviewMatchesUseCase / DecideMatchUseCase — match decisions
     scan_library.py              ScanLibraryUseCase — one source per task, snapshot-gated
     deepen.py                    DeepenUseCase — full catalogue per owed artist, in slices
+    library_status.py            What is stored, and what a deepen with the same options owes
     backfill.py                  BackfillUseCase — bounded replay of raw_payloads
     resume.py, tasks.py          Stored-task validation and shared task lifecycle
     stop.py                      StopController/RunLimits — cooperative stopping and budgets
@@ -107,13 +109,13 @@ src/uyecat/
     errors.py                    ScraperError hierarchy
   infra/
     spotify/                     auth (app-only), user_auth + pkce + callback (PKCE),
-                                 client, pagination, schemas, mappers,
+                                 token_endpoint, client, pagination, parsing, schemas, mappers,
                                  gateway (catalog), library_gateway (/me/*), refs
     http/                        shared by every source: RetryingHttpClient, AsyncTokenBucket
     discogs/                     client (token, 429/5xx), schemas, mappers, gateway, errors
     bandcamp/                    placeholder fetcher/parser (refuse); factory.open_bandcamp plugs in
     db/                          engine, models, identity, mappers, per-capability repositories,
-                                 repository_set, uow, token_store
+                                 repository_set, uow_base, uow, token_store
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
     db/bandcamp/                 models (schema `bandcamp`), mappers, repository, uow
     db/catalog/                  models (schema `catalog`), sources (reader), repository (build),
@@ -346,7 +348,7 @@ text, JSON, errors and logs. See `docs/catalog.md`.
 Native PG enums. Parents are upserted with
 `ON CONFLICT DO UPDATE`; child collections (images, copyrights, credits, markets, genres) are
 deleted and re-inserted for the parents being written. Collaborator placeholders use
-`ON CONFLICT DO NOTHING` so they never overwrite a fully scraped artist. `raw_payloads` keeps the
+`ON CONFLICT DO UPDATE ... WHERE is_stub`, so they never overwrite a fully scraped artist. `raw_payloads` keeps the
 verbatim JSON, and `uyecat backfill` replays it through the current mappers with no API
 calls — that is what the table is for, so prefer improving a mapper plus a backfill over re-scraping.
 Raw rows carry their source and a stable `row_id`; backfill pages by `(fetched_at, row_id)` and

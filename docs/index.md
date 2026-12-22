@@ -15,9 +15,12 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 ## Start here
 
 - [Getting Started](getting_started.md) — credentials, first scrape, inspecting the result.
+- [Authorization](auth.md) — signing in, for the `library` commands.
 - [Data Model](data_model.md) — what lands in PostgreSQL and how re-runs stay idempotent.
 - [Catalog](catalog.md) — linking artists, labels and releases across sources.
 - [Spotify API Notes](spotify_api.md) — deprecations, rate limits, market behaviour.
+- [Discogs API Notes](discogs_api.md) — limits, terms, how a walk resumes.
+- [Bandcamp](bandcamp.md) — why it is only a scaffold.
 - [Configuration](configuration.md) — every environment variable.
 - [API Reference](reference/index.md) — generated from the source.
 
@@ -36,6 +39,9 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 | `library status` | What is stored and what `library deepen` with the same options still owes; no API calls |
 | `auth login` / `status` / `logout` | Authorize this machine (PKCE) |
 | `search artist <query>` | Look up artists in the Spotify catalog; writes nothing |
+| `discogs artist <id>` / `discogs label <id>` | Releases of an artist or a label from Discogs |
+| `discogs search artist\|label <query>` | Live Discogs search, IDs only; writes nothing |
+| `bandcamp account <url>` / `bandcamp release <url>` | Scaffold only: exits 1 and sends no request ([why](bandcamp.md)) |
 | `show artist <id\|name>` | Print a stored artist, its releases and the tasks that found it |
 | `task list` | Task history of every source, paginated; filter with `--source`, `--kind`, `--status`, … |
 | `task show <uuid>` | One task: its parameters, counters and the entities it found |
@@ -71,10 +77,13 @@ Global options: `--output-format text|json`, `--verbose`, `--version`, `--author
 ```
 src/uyecat/
   cli/             Typer commands, Rich rendering, async bridge
-  app/     Use cases: scrape_artist, queries
+  app/             Use cases: scraping, library sweeps, catalog build, queries
   domain/          Entities, ports (Protocols), errors — no I/O, no frameworks
   infra/
-    spotify/       Auth, HTTP client, rate limiting, pagination, schemas, gateway
+    http/          Pacing and retries shared by the API clients
+    spotify/       Auth, client, pagination, schemas, gateways
+    discogs/       Client, schemas, gateway
+    bandcamp/      Scaffold that refuses to run
     db/            SQLAlchemy models, repositories, unit of work
   core/            Settings and the composition root
   utils/           Console, logging, output formatting

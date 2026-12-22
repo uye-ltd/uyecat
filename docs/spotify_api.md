@@ -14,6 +14,9 @@ scraper looks the way it does.
 | `GET /albums/{id}/tracks` | live | 50 |
 | `GET /tracks/{id}` | live | — |
 | `GET /search` | live | spec caps at **10** |
+| `GET /me`, `/playlists/{id}` | live, user token | — |
+| `GET /me/following`, `/me/tracks`, `/me/albums`, `/me/playlists` | live, user token | 50 |
+| `GET /playlists/{id}/items` | live, user token | 50 |
 
 `UYECAT_ALBUM_PAGE_SIZE` defaults to 50 because the API has historically accepted it. If a
 request is refused with HTTP 400 the client logs a warning and retries that page at 10, then keeps
@@ -59,9 +62,11 @@ setting is cleared, in which case `available_markets` comes back (while `is_play
 
 ## Authorization
 
-Only public catalog data is read, so the app-only **Client Credentials** flow is used — no user
-authorization, no scopes, no refresh tokens. The access token is held in memory and renewed 30
-seconds before it expires; an HTTP 401 forces one refresh and a single retry.
+`scrape`, `search` and `show` read public catalog data with the app-only **Client Credentials**
+flow: no user authorization, no scopes, no refresh tokens, and the access token is held in memory.
+`library` reads your own account and runs as the user (Authorization Code with PKCE); see
+[Authorization](auth.md). Either token is renewed before it expires; an HTTP 401 forces one refresh
+and a single retry, and a token request that fails in passing is retried like any other.
 
 The client secret is read from `UYECAT_CLIENT_SECRET` into a Pydantic `SecretStr`, so it
 never appears in logs or reprs.
@@ -96,12 +101,13 @@ Obeying that literally would leave the CLI asleep for a day, indistinguishable f
 So anything above `UYECAT_MAX_RETRY_AFTER` (default 300s) stops the run instead:
 
 ```
-rate limited for 23.6h; the app's quota looks exhausted. Re-run later — committed work
-is kept. Raise UYECAT_MAX_RETRY_AFTER above 85014 to wait it out instead
+rate limited until 01:40 UTC (in 23.6h); the app's quota looks exhausted. Re-run then —
+committed work is kept. Raise UYECAT_MAX_RETRY_AFTER above 85014 to wait it out instead
 ```
 
-Because writes are committed in batches, everything already fetched stays in the database and a
-later re-run continues from there. Raise the setting if you would rather have it wait.
+Because writes are committed in batches, everything already fetched stays in the database. How to
+continue depends on the command; see the getting-started guide. Raise the setting if you would
+rather have it wait.
 
 ### The window is 24 hours, rolling, and per endpoint group
 
