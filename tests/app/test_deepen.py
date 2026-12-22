@@ -33,7 +33,7 @@ from uyecat.app.deepen import (
 )
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
 from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, RunLimits, StopController, StopReason
-from uyecat.domain.errors import ArtistNotFoundError, CatalogUnavailableError
+from uyecat.domain.errors import ArtistNotFoundError, CatalogUnavailableError, NotAuthorizedError
 from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     AlbumGroup,
@@ -349,6 +349,23 @@ async def test_failures_in_a_row_end_the_run(
     assert report.error is not None
     assert "network is down" in report.error
     assert gateway.artist_calls == MAX_CONSECUTIVE_FAILURES
+
+
+async def test_refused_credentials_end_the_run_at_once(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    """That is not about the artist: the next one would be refused too."""
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    gateway.artist_failure = NotAuthorizedError("not logged in")
+
+    report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert (report.status, report.error) == (TaskStatus.failed, "not logged in")
+    assert report.attempt_counters == {}
+    assert gateway.artist_calls == 1
 
 
 async def test_an_artist_with_a_withdrawn_release_is_not_owed_again(

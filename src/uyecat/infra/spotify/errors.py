@@ -1,13 +1,13 @@
 from datetime import UTC, datetime
 
-from uyecat.domain.errors import QuotaExhaustedError, ScraperError
+from uyecat.domain.errors import NotAuthorizedError, QuotaExhaustedError, ScraperError
 
 
 class SpotifyError(ScraperError):
     """Base class for Spotify Web API failures."""
 
 
-class SpotifyAuthError(SpotifyError):
+class SpotifyAuthError(SpotifyError, NotAuthorizedError):
     """Token acquisition failed or credentials are missing."""
 
 

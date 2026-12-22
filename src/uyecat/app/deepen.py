@@ -29,7 +29,12 @@ from uyecat.app.queries import (
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
 from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
 from uyecat.app.tasks import commit_progress, finish, guard_task, reopen
-from uyecat.domain.errors import ArtistNotFoundError, QuotaExhaustedError, ScraperError
+from uyecat.domain.errors import (
+    ArtistNotFoundError,
+    NotAuthorizedError,
+    QuotaExhaustedError,
+    ScraperError,
+)
 from uyecat.domain.models import (
     AlbumGroup,
     CatalogProfile,
@@ -244,6 +249,8 @@ class DeepenUseCase:
                     self._stop.request(StopReason.quota)
                     log.warning("deepen stopped on quota", artist=source_id.value)
                     return TaskStatus.partial, str(exc)
+                except NotAuthorizedError as exc:
+                    return TaskStatus.failed, str(exc)
                 failures = failures + 1 if outcome is TaskStatus.failed else 0
                 if failures == MAX_CONSECUTIVE_FAILURES:
                     return TaskStatus.failed, f"{failures} artists in a row failed: {error}"
@@ -261,17 +268,17 @@ class DeepenUseCase:
         counters: Counter[str],
         children: list[UUID],
     ) -> tuple[TaskStatus, str | None]:
-        """Deepen one artist and count it. Only a spent quota is raised: it ends the run."""
+        """Deepen one artist and count it. Raised is only what would stop the next artist too."""
         error: str | None
         try:
             report = await self._scrape_one(task, request, source_id, fresh_since)
-        except QuotaExhaustedError:
+        except (QuotaExhaustedError, NotAuthorizedError):
             raise
         except ArtistNotFoundError:
             await self._record_missing(task, request, source_id, counters)
             return TaskStatus.succeeded, None
         except ScraperError as exc:
-            log.exception("could not deepen artist", artist=source_id.value)
+            log.warning("could not deepen artist", artist=source_id.value, error=str(exc))
             outcome, error = TaskStatus.failed, str(exc)
         else:
             children.append(report.task_id)
