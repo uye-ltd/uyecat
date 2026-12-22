@@ -125,11 +125,11 @@ class ShowTaskUseCase:
             )
 
 
-# What one album costs once its ids are known: a twentieth of a batched `/albums` read,
-# plus one track page when full tracks are asked for. Measured, not guessed — see
-# `docs/spotify_api.md`.
+# What one album costs once its ids are known: a twentieth of a batched `/albums` read, plus
+# a quarter of a `/tracks` read of 50 ids when full tracks are asked for, at about 12 tracks
+# an album. See `docs/spotify_api.md`.
 REQUESTS_PER_ALBUM = 0.05
-REQUESTS_PER_ALBUM_WITH_TRACKS = 1.05
+REQUESTS_PER_ALBUM_WITH_TRACKS = 0.30
 
 
 @dataclass(frozen=True, slots=True)

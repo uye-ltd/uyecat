@@ -483,7 +483,7 @@ async def test_nothing_walked_yet_means_no_estimate(
     assert report.estimate.requests is None
 
 
-async def test_full_tracks_cost_twenty_times_more(
+async def test_full_tracks_cost_more(
     repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
 ) -> None:
     await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)

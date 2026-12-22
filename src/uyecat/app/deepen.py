@@ -97,8 +97,8 @@ class DeepenRequest:
     include_groups: tuple[AlbumGroup, ...] = (AlbumGroup.album, AlbumGroup.single)
     fetch_tracks: bool = True
     # Off where `ScrapeRequest` has it on. The per-track read buys ISRC and popularity and
-    # costs twenty times the rest of an album put together; at this scale that is the
-    # difference between a run of thousands of requests and one of millions.
+    # costs five times the rest of an album put together, which at this scale is weeks of
+    # quota.
     fetch_full_tracks: bool = False
     store_raw_payloads: bool = True
     dry_run: bool = False

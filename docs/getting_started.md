@@ -169,8 +169,8 @@ uv run uyecat library deepen --from saved-albums           # tomorrow: the next 
 - `--include-groups album,single` — worth passing. An average artist's 287 releases are 75%
   `appears_on`: other people's compilations they feature on, not their catalogue.
 - `--full-tracks` — off by default here, unlike `scrape artist`. It buys ISRC (the key for
-  matching against MusicBrainz) at roughly twenty times the cost of everything else in an
-  album, which at this scale is the difference between thousands of requests and millions.
+  matching against MusicBrainz) at roughly five times the cost of everything else in an
+  album, which at this scale is weeks of quota.
 
 `library status` and `--dry-run` size the job from walks already done rather than a guess,
 so they print a dash until at least one artist has been walked.

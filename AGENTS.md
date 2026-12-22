@@ -254,7 +254,7 @@ the measured figure is ~588, so `library status` showed a weeks-long run as triv
 nothing has been walked the estimate is `None` and the CLI prints a dash.
 
 `DeepenRequest.fetch_full_tracks` defaults to **False** where `ScrapeRequest` defaults to
-True: the per-track read buys only ISRC and popularity and costs twenty times the rest of an
+True: the per-track read buys only ISRC and popularity and costs five times the rest of an
 album. See `docs/spotify_api.md` for the measurements behind both.
 
 `AlbumFetcher` (`app/albums.py`) is the shared half: an artist walk and a label

@@ -229,12 +229,13 @@ already contains them, and that is what `backfill` reads them back out of.
 
 `/tracks?ids=` adds exactly three fields over the simplified track — `album`,
 `external_ids`, `popularity` — of which only **ISRC** matters, as the key for matching
-against MusicBrainz later. It also doubles the cost of every album:
+against MusicBrainz later. The endpoint takes 50 ids, so the tracks of a whole batch of albums
+are asked for together. At about 12 tracks an album it is still most of the cost:
 
 | | requests per album |
 |---|---|
 | batched `/albums?ids=` (20 at a time) | 0.05 |
-| per-track read | 1.00 |
+| batched `/tracks?ids=` (50 at a time) | 0.25 |
 
 `library deepen` therefore leaves it **off** by default and `scrape artist` leaves it on:
 one is a targeted request, the other is tens of thousands of artists. `--full-tracks`
