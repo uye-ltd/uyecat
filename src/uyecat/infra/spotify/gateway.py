@@ -32,6 +32,7 @@ from uyecat.infra.spotify.labels import (
     label_query,
 )
 from uyecat.infra.spotify.pagination import SAFE_PAGE_LIMIT, iter_items
+from uyecat.infra.spotify.parsing import parse
 from uyecat.infra.spotify.schemas import (
     AlbumSchema,
     AlbumSearchSchema,
@@ -94,7 +95,7 @@ class SpotifyCatalogGateway:
             params["limit"] = SAFE_PAGE_LIMIT
             payload = await self._client.get("/search", params)
 
-        page = ArtistSearchSchema.model_validate(payload).artists
+        page = parse(ArtistSearchSchema, payload, "/search").artists
         found = (mappers.to_artist(item) for item in (page.items if page else ()))
         return [artist for artist in found if artist is not None]
 
@@ -143,7 +144,7 @@ class SpotifyCatalogGateway:
             "market": self._market,
         }
         payload = await self._client.get("/search", params)
-        page = AlbumSearchSchema.model_validate(payload).albums
+        page = parse(AlbumSearchSchema, payload, "/search").albums
         return tuple(mappers.source_id_of(item) for item in (page.items if page else ()) if item.id)
 
     def _require_undocumented(self) -> None:
@@ -158,7 +159,7 @@ class SpotifyCatalogGateway:
             payload = await self._client.get(endpoint, {"market": self._market})
         except SpotifyNotFoundError as exc:
             raise ArtistNotFoundError(f"no artist with id {artist_id}") from exc
-        artist = mappers.to_artist(ArtistSchema.model_validate(payload))
+        artist = mappers.to_artist(parse(ArtistSchema, payload, endpoint))
         if artist is None:
             raise ArtistNotFoundError(f"artist {artist_id} came back without an id")
         return self._wrap(artist, EntityType.artist, artist.source_id, endpoint, payload)
@@ -180,7 +181,7 @@ class SpotifyCatalogGateway:
             page_size=self._album_page_size,
             params=params,
         ):
-            schema = SimplifiedAlbumSchema.model_validate(item)
+            schema = parse(SimplifiedAlbumSchema, item, endpoint)
             album = mappers.to_album(schema)
             if album is None or album.source_id.value in seen:
                 continue
@@ -209,7 +210,7 @@ class SpotifyCatalogGateway:
             page_size=self._track_page_size,
             params={"market": self._market},
         ):
-            schema = SimplifiedTrackSchema.model_validate(item)
+            schema = parse(SimplifiedTrackSchema, item, endpoint)
             track = mappers.to_track(schema, album_source_id)
             if track is not None:
                 yield self._wrap(track, EntityType.track, track.source_id, endpoint, item)
@@ -230,7 +231,7 @@ class SpotifyCatalogGateway:
         except SpotifyNotFoundError:
             log.warning("album not found", album_id=album_id)
             return None
-        album = mappers.to_album(AlbumSchema.model_validate(payload))
+        album = mappers.to_album(parse(AlbumSchema, payload, endpoint))
         if album is None:
             log.warning("album payload carried no id", album_id=album_id)
             return None
@@ -243,7 +244,7 @@ class SpotifyCatalogGateway:
         except SpotifyNotFoundError:
             log.warning("track not found", track_id=track_id)
             return None
-        return self._track_from_schema(TrackSchema.model_validate(payload), payload)
+        return self._track_from_schema(parse(TrackSchema, payload, endpoint), payload)
 
     async def _get_albums_batched(self, album_ids: Sequence[str]) -> list[Fetched[Album]]:
         results: list[Fetched[Album]] = []
@@ -253,7 +254,7 @@ class SpotifyCatalogGateway:
                 {"ids": ",".join(chunk), "market": self._market},
             )
             for schema, raw in zip(
-                SeveralAlbumsSchema.model_validate(payload).albums,
+                parse(SeveralAlbumsSchema, payload, "/albums").albums,
                 payload.get("albums") or [],
                 strict=False,
             ):
@@ -281,7 +282,7 @@ class SpotifyCatalogGateway:
                 {"ids": ",".join(chunk), "market": self._market},
             )
             for schema, raw in zip(
-                SeveralTracksSchema.model_validate(payload).tracks,
+                parse(SeveralTracksSchema, payload, "/tracks").tracks,
                 payload.get("tracks") or [],
                 strict=False,
             ):

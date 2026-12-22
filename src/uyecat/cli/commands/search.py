@@ -1,5 +1,6 @@
 from typing import Annotated
 
+from rich.markup import escape
 from rich.table import Table
 from typer import Argument, Context, Option, Typer
 
@@ -60,10 +61,10 @@ def _render(artists: list[Artist]) -> None:
     for artist in artists:
         table.add_row(
             artist.source_id.value,
-            artist.name,
+            escape(artist.name),
             _blank(artist.popularity),
             _blank(artist.followers_total),
-            ", ".join(artist.genres),
+            escape(", ".join(artist.genres)),
         )
     console.print(table)
 

@@ -1,5 +1,6 @@
 """Presentation of catalog reports."""
 
+from rich.markup import escape
 from rich.table import Table
 
 from uyecat.app.albums import DEFAULT_ALBUM_BATCH as ALBUM_BATCH
@@ -15,7 +16,7 @@ console = get_console()
 
 
 def render_label(report: LabelReport) -> None:
-    title = f"{report.label} — " + ("dry run" if report.dry_run else report.status.value)
+    title = f"{escape(report.label)} — " + ("dry run" if report.dry_run else report.status.value)
     table = Table(title=title, show_header=False)
     table.add_row("task id", str(report.task_id))
     table.add_row("candidates", str(report.candidates))
@@ -32,7 +33,7 @@ def render_label(report: LabelReport) -> None:
         )
     add_stop_row(table, report.stop_reason, resume(report.task_id))
     if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
+        table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)
 
 
@@ -42,7 +43,7 @@ def estimate(candidates: int) -> int:
 
 
 def render_report(report: ScrapeReport) -> None:
-    title = f"{report.artist.name} ({report.artist.source_id.value})"
+    title = f"{escape(report.artist.name)} ({report.artist.source_id.value})"
     table = Table(title=title, show_header=False)
     table.add_row(
         "status", report.status.value + (" [dim](dry run)[/dim]" if report.dry_run else "")
@@ -54,5 +55,5 @@ def render_report(report: ScrapeReport) -> None:
         table.add_row(f"attempt {key}", str(value))
     add_stop_row(table, report.stop_reason, resume(report.task_id))
     if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
+        table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)

@@ -17,6 +17,10 @@ class CatalogUnavailableError(ScraperError):
     """The catalog source could not be reached or refused the request."""
 
 
+class DatabaseUnavailableError(ScraperError):
+    """The database refused the connection, or dropped it."""
+
+
 class QuotaExhaustedError(ScraperError):
     """The source is throttling for longer than this run is willing to wait.
 

@@ -1,5 +1,6 @@
 """Presentation of Bandcamp runs: counters and ids only."""
 
+from rich.markup import escape
 from rich.table import Table
 
 from uyecat.app.scrape_bandcamp import BandcampReport
@@ -16,7 +17,7 @@ _STOP_HINTS = {
 
 
 def render_report(report: BandcampReport) -> None:
-    subject = report.url
+    subject = escape(report.url)
     if report.release_id is not None and report.item_type is not None:
         subject = f"{report.item_type.value} {report.release_id}"
     elif report.account_id is not None:
@@ -35,5 +36,5 @@ def render_report(report: BandcampReport) -> None:
             f"[warning]{report.stop_reason.value} - {_STOP_HINTS[report.stop_reason]}[/warning]",
         )
     if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
+        table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)

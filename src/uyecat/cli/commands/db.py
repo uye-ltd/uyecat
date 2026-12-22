@@ -1,3 +1,5 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 
@@ -10,6 +12,7 @@ from rich.markup import escape
 from typer import Argument, Option, Typer
 
 from uyecat.cli.runner import run_with_context
+from uyecat.domain.errors import ScraperError
 from uyecat.utils.console import get_console
 from uyecat.utils.misc import find_project_root
 
@@ -29,12 +32,23 @@ def alembic_config() -> Config:
     return config
 
 
+@contextmanager
+def _reported() -> Iterator[None]:
+    """Show what Alembic or the connection says is wrong as one message and exit 1."""
+    try:
+        yield
+    except (CommandError, ScraperError) as exc:
+        console.print(f"[danger]{escape(str(exc))}[/danger]")
+        raise typer.Exit(1) from exc
+
+
 @app.command("upgrade")
 def upgrade(
     revision: Annotated[str, Option("--revision", "-r", help="Target revision.")] = "head",
 ) -> None:
     """Apply migrations up to *revision*."""
-    command.upgrade(alembic_config(), revision)
+    with _reported():
+        command.upgrade(alembic_config(), revision)
 
 
 @app.command("downgrade")
@@ -47,17 +61,15 @@ def downgrade(
 
     Stops, changing nothing, where the older schema has no room for what is stored.
     """
-    try:
+    with _reported():
         command.downgrade(alembic_config(), revision)
-    except CommandError as exc:
-        console.print(f"[danger]{escape(str(exc))}[/danger]")
-        raise typer.Exit(1) from exc
 
 
 @app.command("current")
 def current() -> None:
     """Print the revision the database is currently at."""
-    command.current(alembic_config(), verbose=True)
+    with _reported():
+        command.current(alembic_config(), verbose=True)
 
 
 RESET_WARNING = (
@@ -93,14 +105,16 @@ def reset(
     config.attributes[ERASE_TASKS] = True
     run_with_context(lambda ctx: ctx.reset_stash.stash())
     try:
-        command.downgrade(config, "base")
+        with _reported():
+            command.downgrade(config, "base")
     except BaseException:
         # One transaction for all migrations: everything is still there, so drop the copy.
         console.print("[danger]The reset failed before dropping anything.[/danger]")
         run_with_context(lambda ctx: ctx.reset_stash.restore())
         raise
     try:
-        command.upgrade(config, "head")
+        with _reported():
+            command.upgrade(config, "head")
         kept = run_with_context(lambda ctx: ctx.reset_stash.restore())
     except BaseException:
         console.print(RESET_FAILED)

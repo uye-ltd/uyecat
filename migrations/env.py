@@ -15,6 +15,7 @@ from uyecat.infra.db.catalog import (
 from uyecat.infra.db.discogs import (
     models as discogs_models,  # noqa: F401  (registers tables)
 )
+from uyecat.infra.db.engine import report_unavailable
 from uyecat.infra.db.models import Base
 
 config = context.config
@@ -78,6 +79,7 @@ async def run_async_migrations() -> None:
         # our own schema, which Alembic would then take for the default one and skip.
         connect_args={"server_settings": {"search_path": "public"}},
     )
+    report_unavailable(connectable.sync_engine)
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await connectable.dispose()

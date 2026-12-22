@@ -22,7 +22,9 @@ from uyecat.domain.models import (
 from uyecat.infra.spotify import mappers
 from uyecat.infra.spotify.client import SpotifyHttpClient
 from uyecat.infra.spotify.pagination import iter_cursor_items, iter_items
+from uyecat.infra.spotify.parsing import parse
 from uyecat.infra.spotify.schemas import (
+    ArtistSchema,
     CurrentUserSchema,
     PlaylistItemSchema,
     PlaylistSchema,
@@ -57,7 +59,7 @@ class SpotifyLibraryGateway:
 
     async def current_user_id(self) -> str:
         payload = await self._client.get("/me")
-        return CurrentUserSchema.model_validate(payload).id
+        return parse(CurrentUserSchema, payload, "/me").id
 
     async def iter_followed_artists(self) -> AsyncIterator[Fetched[Artist]]:
         """Followed artists arrive as full objects, cursor-paged rather than by offset."""
@@ -69,7 +71,7 @@ class SpotifyLibraryGateway:
             container="artists",
             params={"type": "artist"},
         ):
-            artist = mappers.to_artist(mappers.artist_schema(item))
+            artist = mappers.to_artist(parse(ArtistSchema, item, endpoint))
             if artist is None:
                 continue
             yield Fetched(
@@ -85,7 +87,7 @@ class SpotifyLibraryGateway:
             page_size=self._page_size,
             params={"market": self._market},
         ):
-            saved = SavedTrackSchema.model_validate(item)
+            saved = parse(SavedTrackSchema, item, endpoint)
             if saved.track is None or saved.track.album is None or not saved.track.album.id:
                 continue
             track = mappers.to_track(saved.track, SourceId(value=saved.track.album.id))
@@ -105,7 +107,7 @@ class SpotifyLibraryGateway:
             page_size=self._page_size,
             params={"market": self._market},
         ):
-            saved = SavedAlbumSchema.model_validate(item)
+            saved = parse(SavedAlbumSchema, item, endpoint)
             album = mappers.to_album(saved.album) if saved.album else None
             if album is None:
                 continue
@@ -118,7 +120,7 @@ class SpotifyLibraryGateway:
     async def iter_my_playlists(self) -> AsyncIterator[Fetched[Playlist]]:
         endpoint = "/me/playlists"
         async for item in iter_items(self._client, endpoint, page_size=self._page_size):
-            playlist = mappers.to_playlist(PlaylistSchema.model_validate(item))
+            playlist = mappers.to_playlist(parse(PlaylistSchema, item, endpoint))
             if playlist is None:
                 continue
             yield Fetched(
@@ -129,7 +131,7 @@ class SpotifyLibraryGateway:
     async def get_playlist(self, playlist_id: str) -> Fetched[Playlist]:
         endpoint = f"/playlists/{playlist_id}"
         payload = await self._client.get(endpoint, {"market": self._market})
-        playlist = mappers.to_playlist(PlaylistSchema.model_validate(payload))
+        playlist = mappers.to_playlist(parse(PlaylistSchema, payload, endpoint))
         if playlist is None:
             raise ScraperError(f"playlist {playlist_id} came back without an id")
         return Fetched(
@@ -147,7 +149,7 @@ class SpotifyLibraryGateway:
             page_size=self._page_size,
             params={"market": self._market},
         ):
-            entry = PlaylistItemSchema.model_validate(item)
+            entry = parse(PlaylistItemSchema, item, endpoint)
             position += 1
             # A removed track keeps its slot in the listing but carries no album id.
             if entry.track is None or entry.track.album is None or not entry.track.album.id:

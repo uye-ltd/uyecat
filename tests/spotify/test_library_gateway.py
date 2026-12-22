@@ -9,6 +9,7 @@ import respx
 
 from tests.spotify.conftest import BASE_URL
 from uyecat.infra.spotify.client import SpotifyHttpClient
+from uyecat.infra.spotify.errors import SpotifyApiError
 from uyecat.infra.spotify.library_gateway import SpotifyLibraryGateway
 
 Fixture = Callable[[str], dict[str, Any]]
@@ -285,3 +286,13 @@ async def test_a_playlist_with_no_cover_is_fine(library: SpotifyLibraryGateway) 
     found = [item async for item in library.iter_my_playlists()]
 
     assert found[0].value.images == ()
+
+
+@respx.mock
+async def test_an_unexpected_library_item_is_an_api_error(library: SpotifyLibraryGateway) -> None:
+    respx.get(f"{BASE_URL}/me/tracks").mock(
+        return_value=httpx.Response(200, json={"items": [{"track": "text"}], "next": None})
+    )
+
+    with pytest.raises(SpotifyApiError, match="unexpected response shape"):
+        [item async for item in library.iter_saved_tracks()]

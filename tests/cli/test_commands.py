@@ -8,6 +8,7 @@ from tests.app.fakes import FakeCatalogRepository, FakeGateway
 from tests.db.factories import ALBUM_ID, ARTIST_ID, make_album, make_artist, make_link, sid
 from uyecat.cli.app import app
 from uyecat.core.container import AppContext
+from uyecat.domain.errors import CatalogUnavailableError
 from uyecat.domain.models import AlbumGroup, TaskStatus
 
 pytestmark = pytest.mark.usefixtures("context")
@@ -387,3 +388,17 @@ def test_backfill_renders_a_table(runner: CliRunner) -> None:
 
     assert result.exit_code == 0
     assert "payloads read" in result.output
+
+
+def test_brackets_in_names_and_errors_are_printed_as_they_are(
+    runner: CliRunner, gateway: FakeGateway
+) -> None:
+    gateway.artist = make_artist(name="[/x] Brackets")
+    gateway.album_failure = CatalogUnavailableError("unexpected [/x]")
+
+    result = runner.invoke(app, ["scrape", "artist", ARTIST_ID])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "[/x] Brackets" in result.output
+    assert "unexpected [/x]" in result.output

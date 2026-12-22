@@ -39,10 +39,10 @@ def blank(value: object) -> str:
 
 def render_artist(view: ArtistView) -> None:
     artist = view.artist
-    header = Table(title=f"{artist.name} ({artist.source_id.value})", show_header=False)
+    header = Table(title=f"{escape(artist.name)} ({artist.source_id.value})", show_header=False)
     header.add_row("popularity", blank(artist.popularity))
     header.add_row("followers", blank(artist.followers_total))
-    header.add_row("genres", ", ".join(artist.genres) or DASH)
+    header.add_row("genres", escape(", ".join(artist.genres)) or DASH)
     header.add_row("releases", str(len(view.releases)))
     header.add_row("tasks", render_task_count(view))
     console.print(header)
@@ -57,7 +57,7 @@ def render_artist(view: ArtistView) -> None:
             release.release_date.isoformat() if release.release_date else DASH,
             release.album_group.value,
             release.album_type.value,
-            release.name,
+            escape(release.name),
             f"{release.tracks_stored}/{release.total_tracks}",
         )
     console.print(table)
@@ -101,7 +101,7 @@ def task_row(task: ScrapeTask, indent: str = "") -> tuple[str, str, str, str, st
     return (
         task.started_at.isoformat(timespec="seconds"),
         f"{indent}{task.kind.value}",
-        blank(task.target),
+        escape(blank(task.target)),
         task.status.value,
         counters,
     )
@@ -119,7 +119,7 @@ def render_task(summary: TaskSummary) -> None:
         task.finished_at.isoformat(timespec="seconds") if task.finished_at else DASH,
     )
     for key, value in sorted(task.params.items()):
-        header.add_row(f"param.{key}", blank(value))
+        header.add_row(f"param.{key}", escape(blank(value)))
     for key, value in sorted(task.counters.items()):
         header.add_row(f"counter.{key}", str(value))
     for key, value in sorted(task.attempt_counters.items()):

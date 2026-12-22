@@ -9,6 +9,7 @@ from tests.spotify.conftest import BASE_URL
 from uyecat.domain.errors import ArtistNotFoundError
 from uyecat.domain.models import AlbumGroup, EntityType
 from uyecat.infra.spotify.client import SpotifyHttpClient
+from uyecat.infra.spotify.errors import SpotifyApiError
 from uyecat.infra.spotify.gateway import SpotifyCatalogGateway
 
 Fixture = Callable[[str], dict[str, Any]]
@@ -302,3 +303,14 @@ async def test_an_unknown_artist_is_a_domain_error(gateway: SpotifyCatalogGatewa
 
     with pytest.raises(ArtistNotFoundError, match="gone"):
         await gateway.get_artist("gone")
+
+
+@respx.mock
+async def test_an_unexpected_answer_is_an_api_error(gateway: SpotifyCatalogGateway) -> None:
+    """Not a pydantic error: callers step over a bad artist only if the domain knows the failure."""
+    respx.get(f"{BASE_URL}/artists/odd").mock(
+        return_value=httpx.Response(200, json={"id": "odd", "name": ["not", "text"]})
+    )
+
+    with pytest.raises(SpotifyApiError, match="unexpected response shape: name"):
+        await gateway.get_artist("odd")

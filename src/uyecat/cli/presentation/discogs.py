@@ -1,5 +1,6 @@
 """Presentation of Discogs runs: counters and ids only, never stored Discogs content."""
 
+from rich.markup import escape
 from rich.table import Table
 
 from uyecat.app.scrape_discogs import DiscogsReport
@@ -32,7 +33,7 @@ def render_report(report: DiscogsReport) -> None:
             f"[warning]{report.stop_reason.value} - {_STOP_HINTS[report.stop_reason]}[/warning]",
         )
     if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
+        table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)
 
 
@@ -47,5 +48,5 @@ def render_hits(hits: list[DiscogsSearchHit]) -> None:
     table.add_column("year")
     table.add_column("country")
     for hit in hits:
-        table.add_row(str(hit.id), hit.title, hit.year, hit.country)
+        table.add_row(str(hit.id), escape(hit.title), hit.year, escape(hit.country))
     console.print(table)

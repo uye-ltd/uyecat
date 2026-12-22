@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+from rich.markup import escape
 from rich.table import Table
 
 from uyecat.app.deepen import (
@@ -31,7 +32,7 @@ def render(report: ScanReport) -> None:
         table.add_row(f"attempt {key}", str(value))
     add_stop_row(table, report.stop_reason, RERUN if report.source.incremental else FROM_THE_START)
     if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
+        table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)
 
 
@@ -47,7 +48,7 @@ def render_deepen(report: DeepenReport) -> None:
         table.add_row(f"attempt {key}", str(value))
     add_stop_row(table, report.stop_reason, RERUN)
     if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
+        table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)
 
 
