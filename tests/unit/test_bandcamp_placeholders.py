@@ -16,6 +16,8 @@ from uyecat.infra.bandcamp.errors import (
     BandcampNotImplementedError,
 )
 from uyecat.infra.bandcamp.factory import open_bandcamp
+from uyecat.infra.bandcamp.fetcher import HttpBandcampFetcher
+from uyecat.infra.bandcamp.parser import HtmlBandcampParser
 from uyecat.infra.bandcamp.placeholders import PlaceholderFetcher, PlaceholderParser
 
 LOCATOR = BandcampLocator(BandcampDocumentKind.account, "https://band.example.com")
@@ -37,7 +39,7 @@ def test_the_error_is_a_scraper_error_that_explains_itself() -> None:
     assert isinstance(error, BandcampError)
     assert isinstance(error, ScraperError)
     assert str(error) == NOT_IMPLEMENTED_MESSAGE
-    assert "permission" in str(error)
+    assert "not available" in str(error)
     assert "BandcampFetcher" in str(error)
     assert "BandcampParser" in str(error)
 
@@ -66,7 +68,7 @@ def test_the_parser_refuses_everything() -> None:
         parser.parse_release(DOCUMENT)
 
 
-async def test_the_factory_hands_out_the_placeholders() -> None:
+async def test_the_factory_hands_out_the_real_implementations() -> None:
     async with open_bandcamp(make_bandcamp_settings()) as (fetcher, parser):
-        assert isinstance(fetcher, PlaceholderFetcher)
-        assert isinstance(parser, PlaceholderParser)
+        assert isinstance(fetcher, HttpBandcampFetcher)
+        assert isinstance(parser, HtmlBandcampParser)

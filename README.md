@@ -72,7 +72,8 @@ uv run uyecat scrape artist "Radiohead"
 | `discogs artist <id>` | An artist's releases from Discogs (Main role; masters expand to all editions) into the `discogs` schema |
 | `discogs label <id>` | A label's releases from Discogs |
 | `discogs search artist\|label <query>` | Live Discogs search, IDs only; needs `UYECAT_DISCOGS_TOKEN`, writes nothing |
-| `bandcamp account <url>` / `bandcamp release <url>` | Scaffold only: exits 1 until a permitted implementation is plugged in (see `docs/bandcamp.md`); sends no request |
+| `bandcamp account <url>` / `bandcamp release <url>` | A band or label's listing and releases, or one album or track URL |
+| `bandcamp artist <name>` / `bandcamp label <name>` | Search Bandcamp by name and collect the account plus an artist's releases across other accounts |
 | `library followed` | Artists you follow |
 | `library saved-tracks` | Your Liked Songs, with their albums and artists |
 | `library saved-albums` | Your saved albums |
@@ -115,9 +116,12 @@ Discogs runs follow the same rules: re-running continues, a finished run costs n
 Ctrl-C stops cleanly. `discogs artist` collects only the `Main` role unless `--all-roles` is
 given. Output is counters and ids: Discogs data is stored, not displayed (see `docs/discogs_api.md`).
 
-Bandcamp is a scaffold: the `bandcamp` schema, use cases and commands exist, but its terms forbid
-automated collection, so no fetcher or parser is installed and nothing is requested or stored until
-Bandcamp permits it (see `docs/bandcamp.md`).
+Bandcamp runs follow the same rules: `bandcamp account <url>` reads the account, its `/music`
+listing and each listed release into the `bandcamp` schema, and `bandcamp release <url>` reads
+one album or track. `bandcamp artist <name>` searches accounts, walks the artist's own account
+and also fetches matching albums and standalone tracks from other accounts; `bandcamp label
+<name>` resolves a label account by name and walks its whole listing. The fetcher and parser
+live in `infra/bandcamp/`; see `docs/bandcamp.md`.
 
 To bring the sources together, work in this order: collect, `catalog build`, `catalog review`,
 `catalog link` or `reject`, then `catalog build` again. The result is the `catalog` schema with the

@@ -25,11 +25,13 @@ from uuid import UUID
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampDocument,
+    BandcampEntityType,
     BandcampItemType,
     BandcampListingPage,
     BandcampLocator,
     BandcampRawPayload,
     BandcampRelease,
+    BandcampSearchHit,
     ListedRelease,
     SyncState,
 )
@@ -48,8 +50,8 @@ class BandcampFetcher(Protocol):
         """Say before any work whether fetching is possible at all.
 
         Called once per run, first. Raise a ``ScraperError`` when there is nothing to run with
-        (no implementation, no permission, a missing key): the command then fails and leaves
-        no trace in the task history. Must not send a request; usually does nothing.
+        (an unimplemented source, a missing key): the command then fails and leaves no trace
+        in the task history. Must not send a request; usually does nothing.
         """
         ...
 
@@ -67,6 +69,17 @@ class BandcampFetcher(Protocol):
             QuotaExhaustedError: the source asks to be left alone for longer than this run
                 will wait; the run ends as ``partial`` and a re-run continues it.
             BandcampError: any other failure of the transport.
+        """
+        ...
+
+    async def search(
+        self, query: str, *, kind: BandcampEntityType | None = None
+    ) -> BandcampDocument:
+        """Search Bandcamp for an account, an album, a track, or every kind.
+
+        The document body is JSON in whatever shape the source's search returns; the parser
+        gives it meaning with ``parse_search``. ``kind`` narrows the search when the caller
+        knows what it is looking for and is only a hint to the source.
         """
         ...
 
@@ -108,6 +121,18 @@ class BandcampParser(Protocol):
         ``item_type`` and ``id`` must be the release's own: a document that answers for
         another key than the one asked is also treated as gone, never stored under the
         wrong id.
+
+        Raises:
+            BandcampParseError: the document is not readable at all.
+        """
+        ...
+
+    def parse_search(self, document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
+        """Read a search result document.
+
+        Hits may be accounts (with ``is_label`` and ``location``), albums, or tracks. A
+        track hit whose ``album_id`` is set belongs to an album rather than being a standalone
+        release; callers use that to avoid turning every album track into another release.
 
         Raises:
             BandcampParseError: the document is not readable at all.

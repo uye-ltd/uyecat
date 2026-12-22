@@ -198,8 +198,8 @@ async def bandcamp_context(
     """Build the Bandcamp fetcher, parser and database session factory.
 
     The fetcher and parser come from ``infra.bandcamp.factory.open_bandcamp``, the single
-    place a permitted implementation is plugged in; until then they are placeholders that
-    refuse every call.
+    place implementations are plugged in. The HTTP client they hold is closed when the
+    context exits.
     """
     engine = create_engine(settings.db)
     try:

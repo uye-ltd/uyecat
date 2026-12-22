@@ -4,6 +4,7 @@ The fetcher hands out a document whose body names what was asked for; the parser
 name back and answers from canned data. Nothing here knows any real page format.
 """
 
+import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -11,10 +12,12 @@ from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampDocument,
     BandcampDocumentKind,
+    BandcampEntityType,
     BandcampItemType,
     BandcampListingPage,
     BandcampLocator,
     BandcampRelease,
+    BandcampSearchHit,
     BandcampTrack,
     ListedRelease,
 )
@@ -76,6 +79,7 @@ class FakeBandcamp:
     missing: set[tuple[BandcampItemType, int]] = field(default_factory=set)
     failures: dict[str, Exception] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
+    search_hits: dict[str, list[BandcampSearchHit]] = field(default_factory=dict)
     not_ready: Exception | None = None
 
     @property
@@ -110,6 +114,21 @@ class FakeBandcamp:
             url=locator.url, body=key, content_type="text/plain", fetched_at=datetime.now(UTC)
         )
 
+    async def search(
+        self, query: str, *, kind: BandcampEntityType | None = None
+    ) -> BandcampDocument:
+        key = f"search:{query}"
+        detailed = f"{key}:{kind.value}" if kind is not None else key
+        self.calls.append(detailed)
+        if key in self.failures:
+            raise self.failures[key]
+        if detailed in self.failures:
+            raise self.failures[detailed]
+        body = json.dumps({"query": query, "kind": kind.value if kind is not None else None})
+        return BandcampDocument(
+            url=key, body=body, content_type="application/json", fetched_at=datetime.now(UTC)
+        )
+
     @staticmethod
     def _release_of(url: str, *, as_key: bool = False) -> str | tuple[BandcampItemType, int]:
         kind, number = url.rsplit("/", 2)[-2:]
@@ -129,3 +148,11 @@ class FakeBandcamp:
     def parse_release(self, document: BandcampDocument) -> BandcampRelease | None:
         kind, number = document.body.split(":")[1:]
         return self.releases.get((BandcampItemType(kind), int(number)))
+
+    def parse_search(self, document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
+        payload = json.loads(document.body)
+        query = payload["query"]
+        kind = payload.get("kind")
+        return tuple(
+            hit for hit in self.search_hits.get(query, []) if kind is None or hit.kind.value == kind
+        )

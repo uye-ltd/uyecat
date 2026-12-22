@@ -128,6 +128,29 @@ class BandcampListingPage:
 
 
 @dataclass(frozen=True, slots=True)
+class BandcampSearchHit:
+    """One result of a Bandcamp search: an account, an album or a standalone track.
+
+    Search results are references, not full entities: they carry enough to decide whether to
+    fetch the account or release at ``url``. ``account_id``/``account_name`` are the seller
+    and displayed artist for release hits, and ``album_id`` is set for tracks that belong to
+    an album (so a name search can leave those to the album hit instead of storing every track
+    as another release).
+    """
+
+    kind: BandcampEntityType
+    id: int
+    name: str = ""
+    url: str = ""
+    account_id: int | None = None
+    account_name: str = ""
+    album_id: int | None = None
+    album_name: str = ""
+    is_label: bool = False
+    location: str = ""
+
+
+@dataclass(frozen=True, slots=True)
 class BandcampLocator:
     """What to fetch, deliberately not tied to any transport.
 

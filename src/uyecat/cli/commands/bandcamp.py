@@ -5,6 +5,8 @@ from typer import Argument, Context, Option, Typer
 
 from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
+    BandcampArtistRequest,
+    BandcampLabelRequest,
     BandcampReleaseRequest,
     BandcampReport,
     ScrapeBandcampUseCase,
@@ -19,8 +21,8 @@ from uyecat.utils.output import OutputFormat, render_output
 app = Typer(
     help=(
         "Collect Bandcamp accounts and releases into the `bandcamp` schema. "
-        "Scaffold only: collection awaits Bandcamp's permission, so these commands fail "
-        "until an implementation is plugged in (docs/bandcamp.md)."
+        "An account run reads the account, its listing page by page, then the releases; "
+        "a release run reads one album or track URL."
     )
 )
 
@@ -59,6 +61,59 @@ def collect_account(
             store_raw_payloads=context.settings.bandcamp.store_raw_payloads,
         )
         return await _use_case(context).execute_account(request)
+
+    report = run_with_bandcamp(
+        handler, limits=RunLimits(max_units=max_releases, max_requests=max_requests)
+    )
+    _finish(report, fmt)
+
+
+@app.command("artist")
+def collect_artist(
+    ctx: Context,
+    name: Annotated[str, Argument(help="Artist name to search for on Bandcamp.")],
+    force: ForceOption = False,
+    max_requests: MaxRequestsOption = None,
+    max_releases: MaxReleasesOption = None,
+) -> None:
+    """Collect every release found for an artist name, across its account and other pages.
+
+    Re-running continues an interrupted run; a finished one only repeats the name search.
+    """
+    fmt = resolve_format(ctx)
+
+    async def handler(context: BandcampContext) -> BandcampReport:
+        request = BandcampArtistRequest(
+            name=name,
+            force=force,
+            store_raw_payloads=context.settings.bandcamp.store_raw_payloads,
+        )
+        return await _use_case(context).execute_artist(request)
+
+    report = run_with_bandcamp(
+        handler, limits=RunLimits(max_units=max_releases, max_requests=max_requests)
+    )
+    _finish(report, fmt)
+
+
+@app.command("label")
+def collect_label(
+    ctx: Context,
+    name: Annotated[str, Argument(help="Label name to search for on Bandcamp.")],
+    force: ForceOption = False,
+    max_requests: MaxRequestsOption = None,
+    max_releases: MaxReleasesOption = None,
+) -> None:
+    """Collect all releases of a label account found by name."""
+    fmt = resolve_format(ctx)
+
+    async def handler(context: BandcampContext) -> BandcampReport:
+        request = BandcampLabelRequest(
+            name=name,
+            force=force,
+            store_raw_payloads=context.settings.bandcamp.store_raw_payloads,
+        )
+        return await _use_case(context).execute_label(request)
 
     report = run_with_bandcamp(
         handler, limits=RunLimits(max_units=max_releases, max_requests=max_requests)

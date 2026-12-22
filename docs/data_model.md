@@ -10,7 +10,7 @@ history of runs:
 | `ops` | `tasks`: every run of every source, and every catalog build | all of them |
 | `spotify` | Everything from Spotify, its provenance and your login | `scrape`, `library`, `auth` |
 | `discogs` | Discogs artists, labels, masters and releases | `discogs` |
-| `bandcamp` | Bandcamp accounts and releases (scaffold, empty for now) | `bandcamp` |
+| `bandcamp` | Bandcamp accounts and releases | `bandcamp` |
 | `catalog` | The same artists, labels and releases linked across sources | `catalog build` |
 | `public` | Enum types, `alembic_version` and the `blue_tracks` view | migrations |
 
@@ -80,7 +80,7 @@ market, include groups, the flags in effect. `status`, `counters` and `error` sa
 |---|---|---|
 | `spotify` | `artist_catalog`, `followed_artists`, `saved_tracks`, `saved_albums`, `my_playlists`, `playlist`, `deepen`, `label` | depends on the kind |
 | `discogs` | `artist_catalog`, `label` | the Discogs id |
-| `bandcamp` | `account`, `release` | the URL |
+| `bandcamp` | `account`, `release`, `artist`, `label` | a URL or a searched name |
 | `catalog` | `catalog_build` | none |
 
 A CHECK allows exactly these pairs. A new kind needs a migration of that CHECK and an entry in
@@ -92,7 +92,7 @@ A CHECK allows exactly these pairs. A new kind needs a migration of that CHECK a
   `succeeded` task with zero of them.
 - Ctrl-C, a budget or a spent allowance gives `partial`, an error gives `failed` with its text. An
   unexpected error outside Spotify is recorded by its type only, since its text may quote stored data.
-- A run that cannot begin (a malformed URL, the Bandcamp placeholders) leaves no task.
+- A run that cannot begin (a malformed URL, a fetcher that is not ready) leaves no task.
 - A catalog build writes its task outside its own transaction, so a build that was rolled back is
   still in the history.
 
@@ -252,7 +252,6 @@ release children `release_artists`, `release_labels` (with `catno`), `release_fo
 
 ## Bandcamp (schema `bandcamp`)
 
-Scaffold: the tables exist and are filled only by a permitted implementation (`docs/bandcamp.md`).
 Keys are Bandcamp's own numeric ids, and **albums and tracks are separate id spaces**:
 
 - `accounts` (`is_label`, `host`, `name`, `location`), a band or label.

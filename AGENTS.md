@@ -5,8 +5,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Project Overview
 
 A Typer CLI that collects music catalogs into a local PostgreSQL database: Spotify (artists,
-releases, tracks, credits, your library) and Discogs (artists and labels), with a scaffold for
-Bandcamp. `catalog build` links the same artists, labels and releases across the sources.
+releases, tracks, credits, your library), Discogs (artists and labels) and Bandcamp (accounts
+and releases). `catalog build` links the same artists, labels and releases across the sources.
 
 Distribution name: `uyecat` | Python package: `uyecat` | Entry point: `uyecat`
 
@@ -113,7 +113,7 @@ src/uyecat/
                                  gateway (catalog), library_gateway (/me/*), refs
     http/                        shared by every source: RetryingHttpClient, AsyncTokenBucket
     discogs/                     client (token, 429/5xx), schemas, mappers, gateway, errors
-    bandcamp/                    placeholder fetcher/parser (refuse); factory.open_bandcamp plugs in
+    bandcamp/                    client, fetcher, parser, factory.open_bandcamp, placeholders
     db/                          engine, models, identity, mappers, per-capability repositories,
                                  repository_set, uow_base, uow, token_store
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
@@ -308,19 +308,6 @@ as releases (master and release ids are separate spaces). A 404 on a release or 
 `gone_at` and it is not asked again until `--force`. Only role `Main` is collected unless
 `--all-roles`. Each run is a task in `ops.tasks`; `discogs.sync_state` is only the bookmark.
 Discogs data is stored, never displayed; see `docs/discogs_api.md`.
-
-### Bandcamp scaffold
-
-Bandcamp's terms forbid automated collection, so only the frame exists: schema `bandcamp`, models,
-`app/scrape_bandcamp.py` and the `bandcamp account|release <url>` commands, driven through the
-`BandcampFetcher` and `BandcampParser` ports (`domain/bandcamp_ports.py`, no HTML assumptions).
-`infra/bandcamp/factory.open_bandcamp` is the one place that picks implementations and returns
-placeholders that raise `BandcampNotImplementedError` (from `check_ready`, before a task is
-created), so commands exit 1 before any request or write. **Never add a request to Bandcamp, API URLs, selectors or protection workarounds without
-written permission.** Releases are keyed `(item_type, id)` (album and track ids are separate
-spaces); seller account and artist text are separate columns. Use cases follow the Discogs
-patterns (stubs, `sync_state`, `gone_at`, resumable queues); `BandcampBlockedError` ends the run as
-`failed` and is never retried. See `docs/bandcamp.md`.
 
 ### Catalog
 

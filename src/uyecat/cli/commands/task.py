@@ -26,6 +26,8 @@ from uyecat.app.resume import (
 )
 from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
+    BandcampArtistRequest,
+    BandcampLabelRequest,
     BandcampReport,
     ScrapeBandcampUseCase,
 )
@@ -186,6 +188,10 @@ def _resume_bandcamp(spec: BandcampResumeSpec) -> BandcampReport:
         )
         if isinstance(spec.request, BandcampAccountRequest):
             return await use_case.execute_account(spec.request, existing_task=spec.task)
+        if isinstance(spec.request, BandcampArtistRequest):
+            return await use_case.execute_artist(spec.request, existing_task=spec.task)
+        if isinstance(spec.request, BandcampLabelRequest):
+            return await use_case.execute_label(spec.request, existing_task=spec.task)
         return await use_case.execute_release(spec.request, existing_task=spec.task)
 
     return run_with_bandcamp(handler)

@@ -7,8 +7,19 @@ import pytest
 from tests.app.fakes import FakeCatalogRepository, FakeUnitOfWork
 from tests.db.factories import make_task
 from uyecat.app.dto import ScrapeRequest
-from uyecat.app.resume import ResumeSpec, TaskResumeError, prepare_resume
-from uyecat.domain.models import TaskKind, TaskStatus
+from uyecat.app.resume import (
+    BandcampResumeSpec,
+    ResumeSpec,
+    TaskResumeError,
+    prepare_resume,
+)
+from uyecat.app.scrape_bandcamp import (
+    BandcampAccountRequest,
+    BandcampArtistRequest,
+    BandcampLabelRequest,
+    BandcampReleaseRequest,
+)
+from uyecat.domain.models import TaskKind, TaskSource, TaskStatus
 
 
 @pytest.mark.parametrize(
@@ -52,3 +63,45 @@ async def test_invalid_saved_parameters_fail_before_reopening() -> None:
             ScrapeRequest(reference=""),
         )
     assert store.tasks[0].status is TaskStatus.partial
+
+
+@pytest.mark.parametrize(
+    ("kind", "target", "request_type"),
+    [
+        (TaskKind.account, "https://label.example.com", BandcampAccountRequest),
+        (TaskKind.release, "https://label.example.com/album/x", BandcampReleaseRequest),
+        (TaskKind.artist, "Benedict Drew", BandcampArtistRequest),
+        (TaskKind.label, "AMPLIFY 2020", BandcampLabelRequest),
+    ],
+)
+async def test_bandcamp_tasks_decode_to_their_request(
+    kind: TaskKind, target: str, request_type: type[object]
+) -> None:
+    store = FakeCatalogRepository()
+    task = make_task(
+        source=TaskSource.bandcamp,
+        kind=kind,
+        target=target,
+        status=TaskStatus.partial,
+        params={"force": True, "store_raw_payloads": False},
+    )
+    await store.save_task(task)
+
+    spec = await prepare_resume(
+        lambda task_id=None: FakeUnitOfWork(store, task_id=task_id),
+        task.id,
+        False,
+        ScrapeRequest(reference=""),
+    )
+
+    assert isinstance(spec, BandcampResumeSpec)
+    assert isinstance(spec.request, request_type)
+    assert spec.request.store_raw_payloads is False
+    if isinstance(
+        spec.request, (BandcampAccountRequest, BandcampArtistRequest, BandcampLabelRequest)
+    ):
+        assert spec.request.force is True
+    if isinstance(spec.request, (BandcampArtistRequest, BandcampLabelRequest)):
+        assert spec.request.name == target
+    else:
+        assert spec.request.url == target

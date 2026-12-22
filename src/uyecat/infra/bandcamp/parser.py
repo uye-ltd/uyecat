@@ -1,0 +1,845 @@
+"""Bandcamp HTML documents -> domain entities.
+
+Bandcamp renders the same JSON that drives the page into a few data attributes
+(``data-tralbum``, ``data-band``, ``data-client-items``, ``data-embed``) and embeds a
+JSON-LD block for search engines.  The parser reads those plus the small amounts of text
+that only appear in markup (tags, location, the title of a listed release).  It never
+assumes that every field is present: live pages omit optional fields and sometimes change
+which representation carries one, so every lookup falls back to the next available source.
+"""
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import date
+from email.utils import parsedate_to_datetime
+from html.parser import HTMLParser
+from typing import Any
+from urllib.parse import urljoin, urlsplit
+
+from uyecat.domain.bandcamp import (
+    BandcampAccount,
+    BandcampDocument,
+    BandcampEntityType,
+    BandcampItemType,
+    BandcampListingPage,
+    BandcampRelease,
+    BandcampSearchHit,
+    BandcampTrack,
+    ListedRelease,
+)
+from uyecat.domain.errors import BandcampParseError
+
+_VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
+_ITEM_ID = re.compile(r"^(album|track)-(\d+)$")
+_DURATION_COLON = re.compile(r"^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$")
+
+
+@dataclass(slots=True)
+class _ListingItem:
+    raw_id: str
+    tag: str
+    band_id: int | None = None
+    url: str = ""
+    title: str = ""
+    artist: str = ""
+
+
+@dataclass(slots=True)
+class _PageData:
+    tralbums: list[str] = field(default_factory=list)
+    bands: list[str] = field(default_factory=list)
+    client_items: list[str] = field(default_factory=list)
+    embeds: list[str] = field(default_factory=list)
+    json_ld: list[str] = field(default_factory=list)
+    meta: dict[str, str] = field(default_factory=dict)
+    tags: list[str] = field(default_factory=list)
+    locations: list[str] = field(default_factory=list)
+    page_title: str = ""
+    items: list[_ListingItem] = field(default_factory=list)
+    band_id_attr: int | None = None
+
+
+class _BandcampHtmlScanner(HTMLParser):
+    """Collect the handful of attributes, scripts and text spans Bandcamp uses."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.data = _PageData()
+        self._script_parts: list[str] | None = None
+        self._title_parts: list[str] | None = None
+        self._tag_parts: list[str] | None = None
+        self._tag_depth = 0
+        self._location_parts: list[str] | None = None
+        self._location_depth = 0
+        self._current_item: _ListingItem | None = None
+        self._item_title_parts: list[str] | None = None
+        self._item_title_depth = 0
+        self._item_artist_parts: list[str] | None = None
+        self._item_artist_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        values = {name.lower(): value for name, value in attrs}
+        classes = frozenset((values.get("class") or "").split())
+
+        self._collect_attributes(values)
+        self._start_item(tag, values)
+        self._advance_captures(tag, classes)
+        if tag == "title" and self._title_parts is None:
+            self._title_parts = []
+        if tag == "script" and (values.get("type") or "").lower() == "application/ld+json":
+            self._script_parts = []
+
+    def _advance_captures(self, tag: str, classes: frozenset[str]) -> None:
+        self._advance_tag_capture(tag, classes)
+        self._advance_location_capture(tag, classes)
+        self._advance_item_captures(tag, classes)
+
+    def _advance_tag_capture(self, tag: str, classes: frozenset[str]) -> None:
+        if self._tag_parts is not None and tag not in _VOID_TAGS:
+            self._tag_depth += 1
+        if tag == "a" and "tag" in classes and self._tag_parts is None:
+            self._tag_parts = []
+            self._tag_depth = 1
+
+    def _advance_location_capture(self, tag: str, classes: frozenset[str]) -> None:
+        if self._location_parts is not None and tag not in _VOID_TAGS:
+            self._location_depth += 1
+        if "location" in classes and self._location_parts is None:
+            self._location_parts = []
+            self._location_depth = 1
+
+    def _advance_item_captures(self, tag: str, classes: frozenset[str]) -> None:
+        if self._item_artist_parts is not None and tag not in _VOID_TAGS:
+            self._item_artist_depth += 1
+        if (
+            self._current_item is not None
+            and "artist-override" in classes
+            and self._item_artist_parts is None
+        ):
+            self._item_artist_parts = []
+            self._item_artist_depth = 1
+        if self._item_title_parts is not None and tag not in _VOID_TAGS:
+            self._item_title_depth += 1
+        if (
+            self._current_item is not None
+            and tag == "p"
+            and "title" in classes
+            and self._item_title_parts is None
+        ):
+            self._item_title_parts = []
+            self._item_title_depth = 1
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # A self-closing tag has no body, so none of the capture buffers should stay open.
+        self.handle_starttag(tag, attrs)
+        self._close_captures(tag.lower())
+
+    def handle_endtag(self, tag: str) -> None:
+        self._close_captures(tag.lower())
+
+    def handle_data(self, data: str) -> None:
+        if self._script_parts is not None:
+            self._script_parts.append(data)
+        if self._title_parts is not None:
+            self._title_parts.append(data)
+        if self._tag_parts is not None:
+            self._tag_parts.append(data)
+        if self._location_parts is not None:
+            self._location_parts.append(data)
+        if self._item_artist_parts is not None:
+            self._item_artist_parts.append(data)
+        elif self._item_title_parts is not None:
+            self._item_title_parts.append(data)
+
+    def _collect_attributes(self, values: dict[str, str | None]) -> None:
+        data = self.data
+        for name, target in (
+            ("data-tralbum", data.tralbums),
+            ("data-band", data.bands),
+            ("data-client-items", data.client_items),
+            ("data-embed", data.embeds),
+        ):
+            value = values.get(name)
+            if value and value.strip():
+                target.append(value)
+        if data.band_id_attr is None:
+            data.band_id_attr = _as_int(values.get("data-band-id"))
+        property_name = (values.get("property") or values.get("name") or "").lower()
+        content = values.get("content")
+        if property_name and content is not None:
+            data.meta.setdefault(property_name, content)
+        if "data-band-id" in values and data.band_id_attr is None:
+            data.band_id_attr = _as_int(values.get("data-band-id"))
+
+    def _start_item(self, tag: str, values: dict[str, str | None]) -> None:
+        raw_id = values.get("data-item-id")
+        if raw_id and raw_id.strip():
+            item = _ListingItem(
+                raw_id=raw_id.strip(),
+                tag=tag,
+                band_id=_as_int(values.get("data-band-id")),
+            )
+            self.data.items.append(item)
+            self._current_item = item
+        elif (
+            self._current_item is not None
+            and tag == "a"
+            and not self._current_item.url
+            and values.get("href")
+        ):
+            self._current_item.url = (values.get("href") or "").strip()
+
+    def _close_captures(self, tag: str) -> None:
+        if tag not in _VOID_TAGS:
+            self._close_tag_capture()
+            self._close_location_capture()
+            self._close_item_artist_capture()
+            self._close_item_title_capture()
+        if tag == "title" and self._title_parts is not None:
+            self.data.page_title = _clean("".join(self._title_parts))
+            self._title_parts = None
+        if tag == "script" and self._script_parts is not None:
+            text = "".join(self._script_parts).strip()
+            if text:
+                self.data.json_ld.append(text)
+            self._script_parts = None
+        if (
+            self._current_item is not None
+            and tag == self._current_item.tag
+            and tag not in _VOID_TAGS
+        ):
+            self._current_item = None
+
+    def _close_tag_capture(self) -> None:
+        if self._tag_parts is None:
+            return
+        self._tag_depth -= 1
+        if self._tag_depth <= 0:
+            text = _clean("".join(self._tag_parts))
+            if text:
+                self.data.tags.append(text)
+            self._tag_parts = None
+
+    def _close_location_capture(self) -> None:
+        if self._location_parts is None:
+            return
+        self._location_depth -= 1
+        if self._location_depth <= 0:
+            text = _clean("".join(self._location_parts))
+            if text:
+                self.data.locations.append(text)
+            self._location_parts = None
+
+    def _close_item_artist_capture(self) -> None:
+        if self._item_artist_parts is None:
+            return
+        self._item_artist_depth -= 1
+        if self._item_artist_depth <= 0:
+            text = _clean("".join(self._item_artist_parts))
+            if self._current_item is not None:
+                self._current_item.artist = text
+            self._item_artist_parts = None
+
+    def _close_item_title_capture(self) -> None:
+        if self._item_title_parts is None:
+            return
+        self._item_title_depth -= 1
+        if self._item_title_depth <= 0:
+            text = _clean("".join(self._item_title_parts))
+            if self._current_item is not None:
+                self._current_item.title = text
+            self._item_title_parts = None
+
+
+def _scan(document: BandcampDocument) -> _PageData:
+    scanner = _BandcampHtmlScanner()
+    try:
+        scanner.feed(document.body)
+        scanner.close()
+    except Exception as exc:  # HTMLParser is lenient; a failure means the document is broken.
+        raise BandcampParseError(f"unreadable Bandcamp document: {type(exc).__name__}") from exc
+    return scanner.data
+
+
+def _clean(value: object) -> str:
+    if value is None:
+        return ""
+    return " ".join(str(value).split())
+
+
+def _as_int(value: object) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    if isinstance(value, str):
+        text = value.strip()
+        if re.fullmatch(r"-?\d+", text):
+            return int(text)
+    return None
+
+
+def _json_value(raw: str, name: str) -> object:
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise BandcampParseError(f"malformed {name} JSON: {exc.msg}") from exc
+
+
+def _json_object(raw: str, name: str) -> dict[str, Any]:
+    value = _json_value(raw, name)
+    if not isinstance(value, dict):
+        raise BandcampParseError(f"{name} is not a JSON object")
+    return value
+
+
+def _first_object(raw_values: list[str], name: str) -> dict[str, Any] | None:
+    for raw in raw_values:
+        value = _json_object(raw, name)
+        if value:
+            return value
+    return None
+
+
+def _json_objects(raw_values: list[str], name: str) -> list[dict[str, Any]]:
+    objects: list[dict[str, Any]] = []
+    for raw in raw_values:
+        value = _json_value(raw, name)
+        if isinstance(value, dict):
+            objects.append(value)
+        elif isinstance(value, list):
+            objects.extend(item for item in value if isinstance(item, dict))
+    return objects
+
+
+def _parse_date(value: object) -> date | None:
+    text = _clean(value)
+    if not text:
+        return None
+    try:
+        parsed = parsedate_to_datetime(text)
+        if parsed is not None:
+            return parsed.date()
+    except (TypeError, ValueError, OverflowError):
+        pass
+    try:
+        return date.fromisoformat(text[:10])
+    except ValueError:
+        return None
+
+
+def _parse_duration(value: object) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        number = float(value)
+    else:
+        text = _clean(value)
+        if not text:
+            return None
+        colon = _DURATION_COLON.match(text)
+        if colon is not None:
+            hours, minutes, seconds = colon.groups()
+            total = int(hours or 0) * 3600 + int(minutes) * 60 + float(seconds)
+            return int(total)
+        try:
+            number = float(text)
+        except ValueError:
+            return None
+    if number < 0:
+        return None
+    return int(number)
+
+
+def _url_host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").lower()
+    except ValueError:
+        return ""
+
+
+def _account_fallback(scan: _PageData) -> dict[str, Any] | None:
+    """Older pages have no ``data-band``: recover name and location from markup/meta."""
+    name = _clean(scan.meta.get("og:title") or "")
+    if not name:
+        description = _clean(scan.meta.get("description") or "")
+        if description:
+            name = description.split(".")[0].strip()
+    if not name and not scan.locations and scan.band_id_attr is None:
+        return None
+    if not name and scan.page_title:
+        name = scan.page_title.split("|")[-1].strip()
+    if not name:
+        return None
+    return {
+        "id": scan.band_id_attr,
+        "name": name,
+        "is_label": False,
+        "location": scan.locations[0] if scan.locations else "",
+    }
+
+
+def _release_page(scan: _PageData, url: str) -> bool:
+    path_parts = [part for part in urlsplit(url).path.split("/") if part]
+    if path_parts and path_parts[0] in ("album", "track"):
+        return True
+    for raw in scan.tralbums:
+        try:
+            value = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(value, dict) and (
+            isinstance(value.get("current"), dict) or value.get("trackinfo")
+        ):
+            return True
+    return False
+
+
+def parse_account(document: BandcampDocument) -> BandcampAccount | None:
+    """Read a band or label account from its page."""
+    scan = _scan(document)
+    if _release_page(scan, document.url):
+        return None
+    band = _first_object(scan.bands, "data-band")
+    if band is None:
+        band = _account_fallback(scan)
+    if band is None:
+        return None
+    account_id = _as_int(band.get("id"))
+    if account_id is None:
+        account_id = scan.band_id_attr
+    if account_id is None:
+        # A page that looks like an account but carries no id is not usable as one.
+        return None
+    host = _url_host(document.url)
+    if not host:
+        host = _url_host(str(band.get("url") or band.get("https_url") or ""))
+    if not host:
+        subdomain = _clean(band.get("subdomain"))
+        host = f"{subdomain}.bandcamp.com" if subdomain else ""
+    name = _clean(band.get("name")) or _clean(scan.meta.get("og:title"))
+    if not name and scan.page_title:
+        name = _clean(scan.page_title.split("|")[-1])
+    location = _clean(band.get("location")) or (scan.locations[0] if scan.locations else "")
+    return BandcampAccount(
+        id=account_id,
+        is_label=bool(band.get("is_label")),
+        host=host,
+        name=name,
+        location=location,
+        fetched_at=document.fetched_at,
+    )
+
+
+def _listed_from_parts(
+    raw_id: str | None,
+    item_type: object,
+    release_id: object,
+    *,
+    url: str,
+    title: str,
+    artist: str,
+    band_id: int | None,
+    base_url: str,
+) -> ListedRelease | None:
+    parsed_id = _as_int(release_id)
+    parsed_type: BandcampItemType | None = None
+    if isinstance(item_type, str):
+        try:
+            parsed_type = BandcampItemType(item_type.strip().lower())
+        except ValueError:
+            parsed_type = None
+    if raw_id:
+        match = _ITEM_ID.match(raw_id.strip())
+        if match is not None:
+            raw_type, raw_number = match.groups()
+            if parsed_type is None:
+                try:
+                    parsed_type = BandcampItemType(raw_type)
+                except ValueError:
+                    parsed_type = None
+            if parsed_id is None:
+                parsed_id = int(raw_number)
+    if parsed_type is None or parsed_id is None:
+        return None
+    resolved = urljoin(base_url, url.strip()) if url.strip() else ""
+    return ListedRelease(
+        item_type=parsed_type,
+        id=parsed_id,
+        url=resolved,
+        title=title,
+        artist=artist,
+        account_id=band_id,
+    )
+
+
+def parse_listing(document: BandcampDocument) -> BandcampListingPage:
+    """Read an account's listing page."""
+    scan = _scan(document)
+    releases: dict[tuple[BandcampItemType, int], ListedRelease] = {}
+
+    for raw in scan.client_items:
+        value = _json_value(raw, "data-client-items")
+        if not isinstance(value, list):
+            raise BandcampParseError("data-client-items is not a JSON list")
+        for entry in value:
+            if not isinstance(entry, dict):
+                continue
+            listed = _listed_from_parts(
+                None,
+                entry.get("type"),
+                entry.get("id"),
+                url=_clean(entry.get("page_url") or entry.get("url")),
+                title=_clean(entry.get("title")),
+                artist=_clean(entry.get("artist") or entry.get("artist_name")),
+                band_id=_as_int(entry.get("band_id") or entry.get("selling_band_id")),
+                base_url=document.url,
+            )
+            if listed is not None:
+                releases.setdefault(listed.key, listed)
+
+    for item in scan.items:
+        listed = _listed_from_parts(
+            item.raw_id,
+            None,
+            None,
+            url=item.url,
+            title=item.title,
+            artist=item.artist,
+            band_id=item.band_id,
+            base_url=document.url,
+        )
+        if listed is not None:
+            releases.setdefault(listed.key, listed)
+
+    return BandcampListingPage(
+        releases=tuple(releases.values()),
+        has_more=False,
+        total_pages=1,
+    )
+
+
+def _json_ld_label(documents: list[dict[str, Any]]) -> str:
+    for document in documents:
+        releases = document.get("albumRelease")
+        candidates = releases if isinstance(releases, list) else ()
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                continue
+            label = candidate.get("recordLabel")
+            if isinstance(label, dict):
+                name = _clean(label.get("name"))
+                if name:
+                    return name
+            elif isinstance(label, str) and _clean(label):
+                return _clean(label)
+        label = document.get("recordLabel")
+        if isinstance(label, dict):
+            name = _clean(label.get("name"))
+            if name:
+                return name
+        elif isinstance(label, str) and _clean(label):
+            return _clean(label)
+    return ""
+
+
+def _json_ld_keywords(documents: list[dict[str, Any]]) -> list[str]:
+    for document in documents:
+        keywords = document.get("keywords")
+        if isinstance(keywords, list):
+            return [_clean(item) for item in keywords if _clean(item)]
+        if isinstance(keywords, str):
+            return [_clean(part) for part in keywords.split(",") if _clean(part)]
+    return []
+
+
+def _json_ld_upc(documents: list[dict[str, Any]]) -> str:
+    for document in documents:
+        releases = document.get("albumRelease")
+        if isinstance(releases, list):
+            for candidate in releases:
+                if not isinstance(candidate, dict):
+                    continue
+                identifier = candidate.get("identifier") or candidate.get("gtin14")
+                if isinstance(identifier, (str, int)) and _clean(identifier):
+                    return _clean(identifier)
+        identifier = document.get("identifier")
+        if isinstance(identifier, (str, int)) and _clean(identifier):
+            return _clean(identifier)
+    return ""
+
+
+def _track_from(info: dict[str, Any], fallback_isrc: str = "") -> BandcampTrack:
+    isrc = _clean(info.get("isrc")) or fallback_isrc
+    return BandcampTrack(
+        title=_clean(info.get("title")),
+        id=_as_int(info.get("track_id") if info.get("track_id") is not None else info.get("id")),
+        number=_as_int(
+            info.get("track_num") if info.get("track_num") is not None else info.get("track_number")
+        ),
+        artist=_clean(info.get("artist")),
+        isrc=isrc,
+        duration_seconds=_parse_duration(info.get("duration")),
+    )
+
+
+def _dedupe_tags(values: list[str]) -> tuple[str, ...]:
+    seen: set[str] = set()
+    tags: list[str] = []
+    for value in values:
+        cleaned = _clean(value)
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            tags.append(cleaned)
+    return tuple(tags)
+
+
+def _release_type(
+    tralbum: dict[str, Any],
+    current: dict[str, Any],
+    embed_param: dict[str, Any],
+    document: BandcampDocument,
+) -> BandcampItemType | None:
+    raw_type = tralbum.get("item_type") or current.get("type") or embed_param.get("name")
+    if raw_type is None:
+        path_parts = [part for part in urlsplit(document.url).path.split("/") if part]
+        if path_parts and path_parts[0] in ("album", "track"):
+            raw_type = path_parts[0]
+    if not isinstance(raw_type, str):
+        return None
+    text = raw_type.strip().lower()
+    text = {"a": "album", "t": "track"}.get(text, text)
+    try:
+        return BandcampItemType(text)
+    except ValueError:
+        return None
+
+
+def _release_id(
+    tralbum: dict[str, Any], current: dict[str, Any], embed_param: dict[str, Any]
+) -> int | None:
+    for value in (tralbum.get("id"), current.get("id"), embed_param.get("value")):
+        parsed = _as_int(value)
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _release_account_id(
+    tralbum: dict[str, Any],
+    current: dict[str, Any],
+    embed: dict[str, Any],
+    scan: _PageData,
+) -> int:
+    candidates = (
+        current.get("selling_band_id"),
+        current.get("band_id"),
+        tralbum.get("band_id"),
+        embed.get("band_id"),
+    )
+    for value in candidates:
+        parsed = _as_int(value)
+        if parsed is not None:
+            return parsed
+    band = _first_object(scan.bands, "data-band") or {}
+    parsed = _as_int(band.get("id"))
+    if parsed is None:
+        raise BandcampParseError("release document has no seller account id")
+    return parsed
+
+
+def _release_tracks(tralbum: dict[str, Any], current: dict[str, Any]) -> tuple[BandcampTrack, ...]:
+    raw_tracks = tralbum.get("trackinfo")
+    if not isinstance(raw_tracks, list):
+        return ()
+    entries = [entry for entry in raw_tracks if isinstance(entry, dict)]
+    fallback_isrc = _clean(current.get("isrc"))
+    single_isrc = fallback_isrc if len(entries) == 1 else ""
+    return tuple(_track_from(entry, single_isrc) for entry in entries)
+
+
+def _tags_from_tralbum(raw_tags: object) -> list[str]:
+    if isinstance(raw_tags, str):
+        return [_clean(part) for part in raw_tags.split(",")]
+    if not isinstance(raw_tags, list):
+        return []
+    tags: list[str] = []
+    for tag in raw_tags:
+        if isinstance(tag, dict):
+            tags.append(_clean(tag.get("name")))
+        else:
+            tags.append(_clean(tag))
+    return tags
+
+
+def _release_from_tralbum(
+    tralbum: dict[str, Any],
+    scan: _PageData,
+    json_ld: list[dict[str, Any]],
+    document: BandcampDocument,
+) -> BandcampRelease | None:
+    current_value = tralbum.get("current")
+    current = current_value if isinstance(current_value, dict) else {}
+    embed = _first_object(scan.embeds, "data-embed") or {}
+    embed_param_value = embed.get("tralbum_param")
+    embed_param = embed_param_value if isinstance(embed_param_value, dict) else {}
+
+    item_type = _release_type(tralbum, current, embed_param, document)
+    release_id = _release_id(tralbum, current, embed_param)
+    if item_type is None or release_id is None:
+        return None
+
+    account_id = _release_account_id(tralbum, current, embed, scan)
+    title = (
+        _clean(current.get("title"))
+        or _clean(tralbum.get("title"))
+        or _clean(embed.get("album_title"))
+    )
+    artist = (
+        _clean(tralbum.get("artist"))
+        or _clean(current.get("artist"))
+        or _clean(embed.get("artist"))
+    )
+    art_id = _as_int(current.get("art_id"))
+    if art_id is None:
+        art_id = _as_int(tralbum.get("art_id"))
+    if art_id is None:
+        art_id = _as_int(embed.get("art_id"))
+
+    tags = _dedupe_tags(
+        [*scan.tags, *_tags_from_tralbum(tralbum.get("tags"))] or _json_ld_keywords(json_ld)
+    )
+    release_date = (
+        _parse_date(current.get("release_date"))
+        or _parse_date(tralbum.get("album_release_date"))
+        or _parse_date(tralbum.get("release_date"))
+    )
+    upc = _clean(current.get("upc")) or _clean(tralbum.get("upc")) or _json_ld_upc(json_ld)
+    label = _clean(current.get("label")) or _clean(tralbum.get("label")) or _json_ld_label(json_ld)
+    url = document.url or _clean(tralbum.get("url"))
+
+    return BandcampRelease(
+        item_type=item_type,
+        id=release_id,
+        account_id=account_id,
+        title=title,
+        artist=artist,
+        release_date=release_date,
+        upc=upc,
+        label=label,
+        art_id=art_id,
+        url=url,
+        tags=tags,
+        tracks=_release_tracks(tralbum, current),
+        fetched_at=document.fetched_at,
+    )
+
+
+def parse_release(document: BandcampDocument) -> BandcampRelease | None:
+    """Read one album or track from its page."""
+    scan = _scan(document)
+    json_ld = _json_objects(scan.json_ld, "application/ld+json")
+    for raw in scan.tralbums:
+        tralbum = _json_object(raw, "data-tralbum")
+        if not tralbum:
+            continue
+        parsed = _release_from_tralbum(tralbum, scan, json_ld, document)
+        if parsed is not None:
+            return parsed
+    # A page without release data is a deleted/hidden release or not a release at all.
+    return None
+
+
+_SEARCH_KINDS = {
+    "b": BandcampEntityType.account,
+    "a": BandcampEntityType.album,
+    "t": BandcampEntityType.track,
+}
+
+
+def parse_search(document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
+    """Read the JSON returned by Bandcamp's search endpoint."""
+    try:
+        payload = json.loads(document.body)
+    except json.JSONDecodeError as exc:
+        raise BandcampParseError(f"malformed search JSON: {exc.msg}") from exc
+    if not isinstance(payload, dict):
+        raise BandcampParseError("search response is not a JSON object")
+    if payload.get("error"):
+        message = _clean(payload.get("error_message")) or "search refused"
+        raise BandcampParseError(f"Bandcamp search failed: {message}")
+    auto = payload.get("auto")
+    if not isinstance(auto, dict) or not isinstance(auto.get("results"), list):
+        raise BandcampParseError("search response has no results list")
+
+    hits: dict[tuple[BandcampEntityType, int], BandcampSearchHit] = {}
+    for entry in auto["results"]:
+        if not isinstance(entry, dict):
+            continue
+        kind = _SEARCH_KINDS.get(_clean(entry.get("type")).lower())
+        entry_id = _as_int(entry.get("id"))
+        if kind is None or entry_id is None:
+            continue
+        root = _clean(entry.get("item_url_root"))
+        path = _clean(entry.get("item_url_path"))
+        url = path or root
+        if not url and kind is BandcampEntityType.account:
+            url = root
+        if not url:
+            continue
+        hit = BandcampSearchHit(
+            kind=kind,
+            id=entry_id,
+            name=_clean(entry.get("name")),
+            url=url,
+            account_id=_as_int(entry.get("band_id")),
+            account_name=_clean(entry.get("band_name")),
+            album_id=_as_int(entry.get("album_id")),
+            album_name=_clean(entry.get("album_name")),
+            is_label=bool(entry.get("is_label")),
+            location=_clean(entry.get("location")),
+        )
+        hits.setdefault((kind, entry_id), hit)
+    return tuple(hits.values())
+
+
+class HtmlBandcampParser:
+    """Object-form adapter for the three parsing functions."""
+
+    def parse_account(self, document: BandcampDocument) -> BandcampAccount | None:
+        return parse_account(document)
+
+    def parse_listing(self, document: BandcampDocument) -> BandcampListingPage:
+        return parse_listing(document)
+
+    def parse_release(self, document: BandcampDocument) -> BandcampRelease | None:
+        return parse_release(document)
+
+    def parse_search(self, document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
+        return parse_search(document)
+
+
+# A shorter alias for callers that prefer the domain-first spelling.
+BandcampHtmlParser = HtmlBandcampParser
+BandcampParser = HtmlBandcampParser

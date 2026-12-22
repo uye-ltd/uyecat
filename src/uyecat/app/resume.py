@@ -19,6 +19,8 @@ from uyecat.app.scan_library import (
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
 from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
+    BandcampArtistRequest,
+    BandcampLabelRequest,
     BandcampReleaseRequest,
     BandcampReport,
 )
@@ -76,7 +78,12 @@ class DiscogsResumeSpec:
 @dataclass(frozen=True, slots=True)
 class BandcampResumeSpec:
     task: ScrapeTask
-    request: BandcampAccountRequest | BandcampReleaseRequest
+    request: (
+        BandcampAccountRequest
+        | BandcampReleaseRequest
+        | BandcampArtistRequest
+        | BandcampLabelRequest
+    )
 
 
 type AnyResumeSpec = ResumeSpec | DiscogsResumeSpec | BandcampResumeSpec
@@ -197,12 +204,18 @@ def _discogs_request(task: ScrapeTask) -> DiscogsRequest:
     )
 
 
-def _bandcamp_request(task: ScrapeTask) -> BandcampAccountRequest | BandcampReleaseRequest:
-    url = _string({}, "target", task.target)
+def _bandcamp_request(
+    task: ScrapeTask,
+) -> BandcampAccountRequest | BandcampReleaseRequest | BandcampArtistRequest | BandcampLabelRequest:
+    target = task.target or ""
     raw = _boolean(task.params, "store_raw_payloads", True)
     if task.kind is TaskKind.release:
-        return BandcampReleaseRequest(url, store_raw_payloads=raw)
-    return BandcampAccountRequest(url, force=_restart_pending(task), store_raw_payloads=raw)
+        return BandcampReleaseRequest(target, store_raw_payloads=raw)
+    if task.kind is TaskKind.artist:
+        return BandcampArtistRequest(target, force=_restart_pending(task), store_raw_payloads=raw)
+    if task.kind is TaskKind.label:
+        return BandcampLabelRequest(target, force=_restart_pending(task), store_raw_payloads=raw)
+    return BandcampAccountRequest(target, force=_restart_pending(task), store_raw_payloads=raw)
 
 
 def _restart_pending(task: ScrapeTask) -> bool:

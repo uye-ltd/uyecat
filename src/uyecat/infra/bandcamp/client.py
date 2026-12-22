@@ -1,0 +1,197 @@
+"""HTTP transport for Bandcamp pages: pacing, retries and refusal mapping."""
+
+import asyncio
+import random
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
+from typing import Any
+
+import httpx
+import structlog
+
+from uyecat.core.settings import BandcampSettings
+from uyecat.domain.bandcamp import BandcampDocument
+from uyecat.domain.errors import BandcampBlockedError, BandcampNotFoundError
+from uyecat.infra.bandcamp.errors import BandcampHttpError, BandcampRateLimitError
+from uyecat.infra.http.ratelimit import AsyncTokenBucket
+
+log = structlog.get_logger(__name__)
+
+Sleep = Callable[[float], Awaitable[None]]
+
+MAX_RETRIES = 3
+BACKOFF_BASE = 0.5
+BACKOFF_MAX = 30.0
+_RETRIABLE_STATUS = frozenset({429, *range(500, 600)})
+_BLOCKED_STATUS = frozenset({401, 403, 451})
+_NOT_FOUND_STATUS = frozenset({404, 410})
+_CHALLENGE_MARKERS = (
+    "just a moment...",
+    "attention required! | cloudflare",
+    "cf-chl-",
+)
+_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
+}
+
+
+def build_http_client(settings: BandcampSettings) -> httpx.AsyncClient:
+    """Create the HTTP client owned by ``open_bandcamp`` for one run."""
+    return httpx.AsyncClient(timeout=settings.timeout, headers=_HEADERS, follow_redirects=True)
+
+
+def _retry_after(response: httpx.Response, now: datetime) -> float | None:
+    raw = response.headers.get("Retry-After")
+    if raw is None:
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    try:
+        return max(0.0, float(text))
+    except ValueError:
+        pass
+    try:
+        date_value = parsedate_to_datetime(text)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    if date_value.tzinfo is None:
+        date_value = date_value.replace(tzinfo=UTC)
+    return max(0.0, (date_value - now).total_seconds())
+
+
+class BandcampHttpClient:
+    """Fetches text documents from Bandcamp with a rolling rate limit and retries."""
+
+    def __init__(
+        self,
+        http: httpx.AsyncClient,
+        settings: BandcampSettings,
+        *,
+        bucket: AsyncTokenBucket | None = None,
+        sleep: Sleep = asyncio.sleep,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self._http = http
+        self._settings = settings
+        self._bucket = bucket or AsyncTokenBucket(settings.requests_per_second)
+        self._sleep = sleep
+        self._now = now
+        self._requests = 0
+
+    @property
+    def request_count(self) -> int:
+        """Requests sent so far, retries included."""
+        return self._requests
+
+    async def get(self, url: str, *, endpoint: str = "") -> BandcampDocument:
+        """Read *url* as a document, retrying throttles and transient failures."""
+        return await self._request("GET", url, None, endpoint)
+
+    async def post_json(
+        self, url: str, payload: dict[str, Any], *, endpoint: str = ""
+    ) -> BandcampDocument:
+        """POST a JSON body and read the response as a document."""
+        return await self._request("POST", url, payload, endpoint)
+
+    async def _request(
+        self,
+        method: str,
+        url: str,
+        payload: dict[str, Any] | None,
+        endpoint: str,
+    ) -> BandcampDocument:
+        attempt = 0
+        while True:
+            last = attempt >= MAX_RETRIES
+            try:
+                response = await self._send(method, url, payload)
+            except httpx.HTTPError as exc:
+                if last:
+                    raise BandcampHttpError(
+                        0, f"transport retries exhausted: {type(exc).__name__}", endpoint
+                    ) from exc
+                await self._back_off(attempt, endpoint or url, type(exc).__name__)
+                attempt += 1
+                continue
+
+            if response.is_success:
+                return self._document(response, endpoint)
+            await self._handle_error(response, attempt, endpoint or url, last=last)
+            attempt += 1
+
+    async def _send(self, method: str, url: str, payload: dict[str, Any] | None) -> httpx.Response:
+        await self._bucket.acquire()
+        self._requests += 1
+        if method == "POST":
+            return await self._http.post(url, json=payload)
+        return await self._http.get(url)
+
+    def _document(self, response: httpx.Response, endpoint: str) -> BandcampDocument:
+        self._check_challenge(response, endpoint)
+        content_type = response.headers.get("content-type", "")
+        media_type = content_type.split(";", 1)[0].strip().lower()
+        return BandcampDocument(
+            url=str(response.url),
+            body=response.text,
+            content_type=media_type,
+            fetched_at=self._now(),
+        )
+
+    async def _handle_error(
+        self, response: httpx.Response, attempt: int, endpoint: str, *, last: bool
+    ) -> None:
+        status = response.status_code
+        if status in _NOT_FOUND_STATUS:
+            raise BandcampNotFoundError(f"{status} {endpoint}")
+        if status in _BLOCKED_STATUS:
+            raise BandcampBlockedError(f"Bandcamp refused access ({status}) for {endpoint}")
+        if status == httpx.codes.TOO_MANY_REQUESTS:
+            await self._wait_rate_limit(response, attempt, endpoint, last=last)
+            return
+        if status in _RETRIABLE_STATUS:
+            if last:
+                raise BandcampHttpError(status, response.reason_phrase, endpoint)
+            await self._back_off(attempt, endpoint, str(status))
+            return
+        raise BandcampHttpError(status, response.reason_phrase, endpoint)
+
+    async def _wait_rate_limit(
+        self, response: httpx.Response, attempt: int, endpoint: str, *, last: bool
+    ) -> None:
+        retry_after = _retry_after(response, self._now())
+        if retry_after is None:
+            retry_after = self._backoff_delay(attempt)
+        if last or retry_after > self._settings.max_retry_after:
+            resets_at = self._now() + timedelta(seconds=retry_after)
+            raise BandcampRateLimitError(
+                f"Bandcamp rate limited until {resets_at:%H:%M UTC}; re-run then, "
+                f"committed work is kept",
+                endpoint,
+                resets_at,
+            )
+        log.warning("bandcamp rate limited", endpoint=endpoint, retry_after=retry_after)
+        await self._sleep(retry_after)
+
+    def _check_challenge(self, response: httpx.Response, endpoint: str) -> None:
+        head = response.text[:2000].lower()
+        if any(marker in head for marker in _CHALLENGE_MARKERS):
+            raise BandcampBlockedError(
+                f"Bandcamp presented a challenge for {endpoint or str(response.url)}"
+            )
+
+    @staticmethod
+    def _backoff_delay(attempt: int) -> float:
+        jitter = random.uniform(0, BACKOFF_BASE)  # noqa: S311 - not a security decision
+        return min(BACKOFF_MAX, BACKOFF_BASE * 2**attempt) + jitter
+
+    async def _back_off(self, attempt: int, endpoint: str, reason: str) -> None:
+        delay = self._backoff_delay(attempt)
+        log.warning(
+            "bandcamp request retry",
+            endpoint=endpoint,
+            reason=reason,
+            attempt=attempt,
+        )
+        await self._sleep(delay)

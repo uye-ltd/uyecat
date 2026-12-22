@@ -26,6 +26,8 @@ from uyecat.app.dto import ScrapeRequest
 from uyecat.app.resume import BandcampResumeSpec, DiscogsResumeSpec, prepare_resume
 from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
+    BandcampArtistRequest,
+    BandcampLabelRequest,
     BandcampReleaseRequest,
     BandcampReport,
     ScrapeBandcampUseCase,
@@ -103,7 +105,12 @@ async def discogs(
 async def bandcamp(
     factory: Factory,
     world: FakeBandcamp,
-    request: BandcampAccountRequest | BandcampReleaseRequest = ACCOUNT,
+    request: (
+        BandcampAccountRequest
+        | BandcampReleaseRequest
+        | BandcampArtistRequest
+        | BandcampLabelRequest
+    ) = ACCOUNT,
     *,
     limits: RunLimits = NO_LIMITS,
     task: ScrapeTask | None = None,
@@ -119,6 +126,10 @@ async def bandcamp(
     )
     if isinstance(request, BandcampReleaseRequest):
         return await use_case.execute_release(request, existing_task=task)
+    if isinstance(request, BandcampArtistRequest):
+        return await use_case.execute_artist(request, existing_task=task)
+    if isinstance(request, BandcampLabelRequest):
+        return await use_case.execute_label(request, existing_task=task)
     return await use_case.execute_account(request, existing_task=task)
 
 

@@ -1,0 +1,174 @@
+"""The Bandcamp fetcher: locator to URL, and the factory wiring."""
+
+import json
+
+import httpx
+import pytest
+import respx
+
+from tests.bandcamp.conftest import load
+from tests.conftest import make_bandcamp_settings
+from uyecat.domain.bandcamp import (
+    BandcampDocumentKind,
+    BandcampEntityType,
+    BandcampLocator,
+)
+from uyecat.domain.bandcamp_ports import BandcampFetcher, BandcampParser
+from uyecat.domain.errors import BandcampError, InvalidBandcampUrlError
+from uyecat.infra.bandcamp.client import BandcampHttpClient
+from uyecat.infra.bandcamp.factory import open_bandcamp
+from uyecat.infra.bandcamp.fetcher import (
+    SEARCH_URL,
+    HttpBandcampFetcher,
+    listing_url,
+)
+from uyecat.infra.bandcamp.parser import HtmlBandcampParser
+from uyecat.infra.http.ratelimit import AsyncTokenBucket
+
+
+class NoSleep:
+    async def __call__(self, seconds: float) -> None:
+        del seconds
+
+
+def fetcher() -> HttpBandcampFetcher:
+    settings = make_bandcamp_settings()
+    client = BandcampHttpClient(
+        httpx.AsyncClient(timeout=5.0),
+        settings,
+        bucket=AsyncTokenBucket(1000.0),
+        sleep=NoSleep(),
+    )
+    return HttpBandcampFetcher(client)
+
+
+@pytest.mark.parametrize(
+    ("url", "page", "expected"),
+    [
+        ("https://label.example.com", 1, "https://label.example.com/music"),
+        ("https://label.example.com/", 1, "https://label.example.com/music"),
+        ("https://label.example.com/music", 1, "https://label.example.com/music"),
+        (
+            "https://label.example.com/music?from=x",
+            2,
+            "https://label.example.com/music?from=x&page=2",
+        ),
+        ("https://label.example.com/band?page=4", 1, "https://label.example.com/band/music"),
+    ],
+)
+def test_listing_url_points_at_the_music_page_and_page_number(
+    url: str, page: int, expected: str
+) -> None:
+    assert listing_url(url, page) == expected
+
+
+@respx.mock
+async def test_account_and_release_locators_fetch_their_urls_directly() -> None:
+    respx.get("https://account.example.com").mock(
+        return_value=httpx.Response(200, text=load("account"))
+    )
+    route_release = respx.get("https://label.example.com/album/five").mock(
+        return_value=httpx.Response(200, text=load("album"))
+    )
+    fetch = fetcher()
+
+    account = await fetch.fetch(
+        BandcampLocator(BandcampDocumentKind.account, "https://account.example.com")
+    )
+    release = await fetch.fetch(
+        BandcampLocator(BandcampDocumentKind.release, "https://label.example.com/album/five")
+    )
+
+    assert route_release.call_count == 1
+    assert fetch.request_count == 2
+    fetch.check_ready()
+    assert account.url == "https://account.example.com"
+    assert release.url == "https://label.example.com/album/five"
+
+
+@respx.mock
+async def test_listing_locator_requests_the_music_page_with_page_number() -> None:
+    route = respx.get("https://label.example.com/music?page=2").mock(
+        return_value=httpx.Response(200, text=load("listing"))
+    )
+    fetch = fetcher()
+
+    document = await fetch.fetch(
+        BandcampLocator(
+            BandcampDocumentKind.listing,
+            "https://label.example.com",
+            page=2,
+            account_id=100,
+        )
+    )
+
+    assert route.call_count == 1
+    assert document.body == load("listing")
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("kind", "expected_filter"),
+    [
+        (None, ""),
+        (BandcampEntityType.account, "b"),
+        (BandcampEntityType.album, "a"),
+        (BandcampEntityType.track, "t"),
+    ],
+)
+async def test_search_posts_the_query_and_filter(
+    kind: BandcampEntityType | None, expected_filter: str
+) -> None:
+    route = respx.post(SEARCH_URL).mock(
+        return_value=httpx.Response(
+            200,
+            text='{"auto":{"results":[]}}',
+            headers={"Content-Type": "application/json; charset=utf-8"},
+        )
+    )
+    fetch = fetcher()
+
+    document = await fetch.search("Benedict Drew", kind=kind)
+
+    assert document.content_type == "application/json"
+    request = route.calls.last.request
+    payload = json.loads(request.content)
+    assert payload == {
+        "search_text": "Benedict Drew",
+        "search_filter": expected_filter,
+        "full_page": True,
+        "fan_id": None,
+    }
+
+
+async def test_empty_search_query_is_refused() -> None:
+    fetch = fetcher()
+
+    with pytest.raises(BandcampError, match="empty"):
+        await fetch.search("   ")
+
+    assert fetch.request_count == 0
+
+
+@pytest.mark.parametrize("kind", list(BandcampDocumentKind))
+async def test_invalid_urls_are_refused_before_any_request(kind: BandcampDocumentKind) -> None:
+    fetch = fetcher()
+
+    with pytest.raises(InvalidBandcampUrlError):
+        await fetch.fetch(BandcampLocator(kind, "not a url"))
+
+    assert fetch.request_count == 0
+
+
+async def test_factory_returns_real_ports_and_closes_its_http_client() -> None:
+    async with open_bandcamp(make_bandcamp_settings()) as (fetcher_port, parser_port):
+        assert isinstance(fetcher_port, HttpBandcampFetcher)
+        assert isinstance(parser_port, HtmlBandcampParser)
+        fetcher_contract: BandcampFetcher = fetcher_port
+        parser_contract: BandcampParser = parser_port
+        assert fetcher_contract is fetcher_port
+        assert parser_contract is parser_port
+        http = fetcher_port._client._http
+        assert not http.is_closed
+
+    assert http.is_closed

@@ -54,6 +54,7 @@ from uyecat.domain.bandcamp import (
     BandcampLocator,
     BandcampRawPayload,
     BandcampRelease,
+    BandcampSearchHit,
     ListedRelease,
 )
 from uyecat.domain.bandcamp_ports import (
@@ -77,6 +78,7 @@ from uyecat.domain.models import (
     TaskSource,
     TaskStatus,
 )
+from uyecat.domain.normalization import normalize_name
 
 log = structlog.get_logger(__name__)
 
@@ -91,6 +93,24 @@ class BandcampAccountRequest:
 @dataclass(frozen=True, slots=True)
 class BandcampReleaseRequest:
     url: str
+    store_raw_payloads: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class BandcampArtistRequest:
+    """Collect every release of an artist found by name."""
+
+    name: str
+    force: bool = False
+    store_raw_payloads: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class BandcampLabelRequest:
+    """Collect every release of a label account found by name."""
+
+    name: str
+    force: bool = False
     store_raw_payloads: bool = True
 
 
@@ -144,6 +164,44 @@ def _entity_type(item_type: BandcampItemType) -> BandcampEntityType:
     return BandcampEntityType(item_type.value)
 
 
+def _pick_account(name: str, hits: Sequence[BandcampSearchHit]) -> BandcampSearchHit | None:
+    accounts = [hit for hit in hits if hit.kind is BandcampEntityType.account]
+    if not accounts:
+        return None
+    key = normalize_name(name)
+    for hit in accounts:
+        candidate = normalize_name(hit.name)
+        if key and (key in candidate or candidate in key):
+            return hit
+    return accounts[0]
+
+
+def _artist_hit(name: str, hit: BandcampSearchHit) -> bool:
+    key = normalize_name(name)
+    if not key:
+        return False
+    return any(
+        key in normalize_name(value)
+        for value in (hit.account_name, hit.name, hit.album_name)
+        if value
+    )
+
+
+def _external_hit(
+    name: str,
+    entity_kind: BandcampEntityType,
+    hit: BandcampSearchHit,
+    own_account_id: int,
+) -> bool:
+    if hit.kind is not entity_kind:
+        return False
+    if entity_kind is BandcampEntityType.track and hit.album_id is not None:
+        return False
+    if hit.account_id == own_account_id:
+        return False
+    return bool(hit.url) and _artist_hit(name, hit)
+
+
 class ScrapeBandcampUseCase:
     def __init__(
         self,
@@ -188,6 +246,34 @@ class ScrapeBandcampUseCase:
             resumed=existing_task is not None,
         )
 
+    async def execute_artist(
+        self, request: BandcampArtistRequest, *, existing_task: ScrapeTask | None = None
+    ) -> BandcampReport:
+        params = {"force": request.force, "store_raw_payloads": request.store_raw_payloads}
+        task = existing_task or self._new_task(TaskKind.artist, request.name, params)
+        report = BandcampReport("artist", request.name, TaskStatus.succeeded)
+        return await self._recorded(
+            report,
+            task,
+            lambda run: self._run_artist(request, report, run),
+            resumed=existing_task is not None,
+            validate_url=False,
+        )
+
+    async def execute_label(
+        self, request: BandcampLabelRequest, *, existing_task: ScrapeTask | None = None
+    ) -> BandcampReport:
+        params = {"force": request.force, "store_raw_payloads": request.store_raw_payloads}
+        task = existing_task or self._new_task(TaskKind.label, request.name, params)
+        report = BandcampReport("label", request.name, TaskStatus.succeeded)
+        return await self._recorded(
+            report,
+            task,
+            lambda run: self._run_label(request, report, run),
+            resumed=existing_task is not None,
+            validate_url=False,
+        )
+
     def _new_task(self, kind: TaskKind, url: str, params: dict[str, Any]) -> ScrapeTask:
         return ScrapeTask(
             id=uuid4(),
@@ -206,9 +292,13 @@ class ScrapeBandcampUseCase:
         work: Callable[[TaskRun], Awaitable[None]],
         *,
         resumed: bool,
+        validate_url: bool = True,
     ) -> BandcampReport:
         try:
-            host_of(report.url)
+            if validate_url:
+                host_of(report.url)
+            elif not report.url.strip():
+                raise BandcampError("Bandcamp search needs a non-empty name")
             self._fetcher.check_ready()
         except ScraperError as exc:
             # Nothing was begun, so there is nothing to record, nor a stored task to touch.
@@ -275,6 +365,152 @@ class ScrapeBandcampUseCase:
             await uow.provenance.link_entities(
                 run.task.id,
                 [bandcamp_release(release.item_type, release.id, TaskEntityRole.target)],
+            )
+            run.counters["releases_fetched"] += 1
+            await run.commit(uow)
+        self._stop.note_unit()
+
+    # -- search by name ------------------------------------------------------------------
+
+    async def _search(
+        self, query: str, kind: BandcampEntityType | None = None
+    ) -> tuple[BandcampSearchHit, ...]:
+        document = await self._fetcher.search(query, kind=kind)
+        return self._parser.parse_search(document)
+
+    async def _run_label(
+        self, request: BandcampLabelRequest, report: BandcampReport, run: TaskRun
+    ) -> None:
+        if self._stopped():
+            return
+        account = _pick_account(
+            request.name, await self._search(request.name, BandcampEntityType.account)
+        )
+        if account is None or not account.url:
+            raise BandcampNotFoundError(f"no Bandcamp label named {request.name!r}")
+        report.account_id = account.id
+        await self._run_account(
+            BandcampAccountRequest(
+                url=account.url,
+                force=request.force,
+                store_raw_payloads=request.store_raw_payloads,
+            ),
+            report,
+            run,
+        )
+
+    async def _run_artist(
+        self, request: BandcampArtistRequest, report: BandcampReport, run: TaskRun
+    ) -> None:
+        if self._stopped():
+            return
+        account = _pick_account(
+            request.name, await self._search(request.name, BandcampEntityType.account)
+        )
+        if account is None or not account.url:
+            raise BandcampNotFoundError(f"no Bandcamp artist named {request.name!r}")
+        report.account_id = account.id
+        await self._run_account(
+            BandcampAccountRequest(
+                url=account.url,
+                force=request.force,
+                store_raw_payloads=request.store_raw_payloads,
+            ),
+            report,
+            run,
+        )
+        if self._stopped():
+            return
+        await self._search_external_releases(request, run, account.id)
+
+    async def _search_external_releases(
+        self, request: BandcampArtistRequest, run: TaskRun, own_account_id: int
+    ) -> None:
+        seen: set[tuple[BandcampItemType, int]] = set()
+        for entity_kind in (BandcampEntityType.album, BandcampEntityType.track):
+            if self._stopped():
+                return
+            for hit in await self._search(request.name, entity_kind):
+                if self._stopped():
+                    return
+                if not _external_hit(request.name, entity_kind, hit, own_account_id):
+                    continue
+                item_type = BandcampItemType(entity_kind.value)
+                key = (item_type, hit.id)
+                if key in seen:
+                    continue
+                seen.add(key)
+                await self._fetch_search_release(hit, item_type, request, run, own_account_id)
+
+    async def _fetch_search_release(
+        self,
+        hit: BandcampSearchHit,
+        item_type: BandcampItemType,
+        request: BandcampArtistRequest,
+        run: TaskRun,
+        own_account_id: int,
+    ) -> None:
+        if not hit.url:
+            return
+        async with self._uow_factory(run.task.id) as uow:
+            stored = await uow.bandcamp.get_release(item_type, hit.id)
+        if (
+            stored is not None
+            and not stored.is_stub
+            and stored.fetched_at is not None
+            and not request.force
+        ):
+            return
+
+        locator = BandcampLocator(
+            kind=BandcampDocumentKind.release,
+            url=hit.url,
+            item_type=item_type,
+            item_id=hit.id,
+        )
+        document: BandcampDocument | None = None
+        release: BandcampRelease | None = None
+        try:
+            document = await self._fetcher.fetch(locator)
+        except BandcampNotFoundError:
+            pass
+        else:
+            release = self._parser.parse_release(document)
+        if release is not None and release.key != (item_type, hit.id):
+            log.warning("bandcamp search answered with another release", asked=hit.id)
+            release = None
+        seller_id = hit.account_id if hit.account_id is not None else own_account_id
+        if release is None or document is None:
+            stub = BandcampRelease(
+                item_type=item_type,
+                id=hit.id,
+                account_id=seller_id,
+                title=hit.name,
+                artist=hit.account_name,
+                url=hit.url,
+                is_stub=True,
+            )
+            async with self._uow_factory(run.task.id) as uow:
+                if stored is None:
+                    await uow.bandcamp.upsert_release(stub)
+                await uow.bandcamp.mark_gone(item_type, hit.id)
+                await uow.provenance.link_entities(
+                    run.task.id,
+                    [bandcamp_release(item_type, hit.id, TaskEntityRole.member)],
+                )
+                run.counters["releases_gone"] += 1
+                await run.commit(uow)
+            return
+
+        async with self._uow_factory(run.task.id) as uow:
+            await uow.bandcamp.upsert_release(release)
+            if request.store_raw_payloads:
+                await uow.bandcamp.upsert_raw_payloads(
+                    [BandcampRawPayload(_entity_type(release.item_type), release.id, document)]
+                )
+            await uow.provenance.link_entities(
+                run.task.id,
+                [bandcamp_release(release.item_type, release.id, TaskEntityRole.member)],
             )
             run.counters["releases_fetched"] += 1
             await run.commit(uow)

@@ -13,6 +13,8 @@ from tests.app.fakes_bandcamp import FakeBandcamp
 from tests.conftest import make_settings
 from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
+    BandcampArtistRequest,
+    BandcampLabelRequest,
     BandcampReleaseRequest,
     BandcampReport,
 )
@@ -28,6 +30,8 @@ from uyecat.domain.models import TaskStatus
 class Seen:
     account: BandcampAccountRequest | None = None
     release: BandcampReleaseRequest | None = None
+    artist: BandcampArtistRequest | None = None
+    label: BandcampLabelRequest | None = None
     limits: RunLimits = NO_LIMITS
     report: BandcampReport
 
@@ -78,6 +82,14 @@ def patched(monkeypatch: pytest.MonkeyPatch, seen: Seen) -> Settings:
 
         async def execute_release(self, request: BandcampReleaseRequest) -> BandcampReport:
             seen.release = request
+            return seen.report
+
+        async def execute_artist(self, request: BandcampArtistRequest) -> BandcampReport:
+            seen.artist = request
+            return seen.report
+
+        async def execute_label(self, request: BandcampLabelRequest) -> BandcampReport:
+            seen.label = request
             return seen.report
 
     monkeypatch.setattr("uyecat.cli.runner.bandcamp_context", fake_context)
@@ -174,3 +186,40 @@ def test_a_failed_run_exits_one(runner: CliRunner, seen: Seen) -> None:
 
     assert result.exit_code == 1
     assert "boom" in result.output
+
+
+def test_artist_command_passes_name_options_and_budget(runner: CliRunner, seen: Seen) -> None:
+    seen.report = replace(seen.report, kind="artist", url="Benedict Drew", account_id=100)
+
+    result = runner.invoke(
+        app,
+        [
+            "bandcamp",
+            "artist",
+            "Benedict Drew",
+            "--force",
+            "--max-requests",
+            "5",
+            "--max-releases",
+            "2",
+        ],
+    )
+
+    assert result.exit_code == 0
+    assert seen.artist is not None
+    assert seen.artist.name == "Benedict Drew"
+    assert seen.artist.force
+    assert seen.limits == RunLimits(max_units=2, max_requests=5)
+    assert "bandcamp artist" in result.output
+
+
+def test_label_command_passes_name_and_options(runner: CliRunner, seen: Seen) -> None:
+    seen.report = replace(seen.report, kind="label", url="AMPLIFY 2020", account_id=1274823136)
+
+    result = runner.invoke(app, ["bandcamp", "label", "AMPLIFY 2020", "--max-releases", "3"])
+
+    assert result.exit_code == 0
+    assert seen.label is not None
+    assert seen.label.name == "AMPLIFY 2020"
+    assert seen.limits == RunLimits(max_units=3)
+    assert "bandcamp label" in result.output

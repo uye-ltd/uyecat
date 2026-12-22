@@ -88,6 +88,7 @@ class TaskKind(StrEnum):
     label = "label"
     account = "account"
     release = "release"
+    artist = "artist"
     catalog_build = "catalog_build"
 
 
@@ -103,7 +104,7 @@ TASK_KINDS: Mapping[TaskSource, tuple[TaskKind, ...]] = {
         TaskKind.label,
     ),
     TaskSource.discogs: (TaskKind.artist_catalog, TaskKind.label),
-    TaskSource.bandcamp: (TaskKind.account, TaskKind.release),
+    TaskSource.bandcamp: (TaskKind.account, TaskKind.release, TaskKind.artist, TaskKind.label),
     TaskSource.catalog: (TaskKind.catalog_build,),
 }
 

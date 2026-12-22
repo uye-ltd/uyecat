@@ -1,0 +1,192 @@
+"""HTTP transport for Bandcamp: pacing, retries, block and quota mapping."""
+
+from datetime import timedelta
+
+import httpx
+import pytest
+import respx
+
+from tests.bandcamp.conftest import FROZEN_NOW
+from tests.conftest import make_bandcamp_settings
+from uyecat.domain.errors import (
+    BandcampBlockedError,
+    BandcampNotFoundError,
+    QuotaExhaustedError,
+)
+from uyecat.infra.bandcamp.client import BandcampHttpClient, build_http_client
+from uyecat.infra.bandcamp.errors import BandcampHttpError, BandcampRateLimitError
+from uyecat.infra.http.ratelimit import AsyncTokenBucket
+
+URL = "https://label.example.com/music"
+
+
+class Sleeper:
+    def __init__(self) -> None:
+        self.delays: list[float] = []
+
+    async def __call__(self, seconds: float) -> None:
+        self.delays.append(seconds)
+
+
+def make_client(sleeper: Sleeper, **overrides: object) -> BandcampHttpClient:
+    settings = make_bandcamp_settings(**overrides)
+    return BandcampHttpClient(
+        httpx.AsyncClient(timeout=5.0),
+        settings,
+        bucket=AsyncTokenBucket(1000.0),
+        sleep=sleeper,
+        now=lambda: FROZEN_NOW,
+    )
+
+
+@respx.mock
+async def test_success_returns_the_text_document_and_counts_one_request() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    route = respx.get(URL).mock(
+        return_value=httpx.Response(
+            200, text="<html>ok</html>", headers={"Content-Type": "text/html; charset=utf-8"}
+        )
+    )
+
+    document = await client.get(URL, endpoint="listing")
+
+    assert route.call_count == 1
+    assert client.request_count == 1
+    assert document.body == "<html>ok</html>"
+    assert document.content_type == "text/html"
+    assert document.url == URL
+    assert document.fetched_at == FROZEN_NOW
+    assert sleeper.delays == []
+
+
+@respx.mock
+async def test_not_found_is_never_retried() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    route = respx.get(URL).mock(return_value=httpx.Response(404))
+
+    with pytest.raises(BandcampNotFoundError):
+        await client.get(URL, endpoint="release")
+
+    assert route.call_count == 1
+    assert sleeper.delays == []
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [401, 403, 451])
+async def test_refused_access_is_a_block_and_is_not_retried(status: int) -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    route = respx.get(URL).mock(return_value=httpx.Response(status))
+
+    with pytest.raises(BandcampBlockedError):
+        await client.get(URL, endpoint="release")
+
+    assert route.call_count == 1
+    assert sleeper.delays == []
+
+
+@respx.mock
+async def test_a_challenge_page_is_a_block() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    respx.get(URL).mock(return_value=httpx.Response(200, text="<title>Just a moment...</title>"))
+
+    with pytest.raises(BandcampBlockedError, match="challenge"):
+        await client.get(URL)
+
+
+@respx.mock
+async def test_a_short_retry_after_is_waited_out_then_retried() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    route = respx.get(URL).mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "7"}),
+            httpx.Response(200, text="ok"),
+        ]
+    )
+
+    document = await client.get(URL, endpoint="listing")
+
+    assert document.body == "ok"
+    assert route.call_count == 2
+    assert sleeper.delays == [7.0]
+
+
+@respx.mock
+async def test_a_long_retry_after_stops_as_quota_exhausted() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper, max_retry_after=300)
+    route = respx.get(URL).mock(return_value=httpx.Response(429, headers={"Retry-After": "7200"}))
+
+    with pytest.raises(BandcampRateLimitError) as excinfo:
+        await client.get(URL, endpoint="release")
+
+    assert isinstance(excinfo.value, QuotaExhaustedError)
+    assert excinfo.value.resets_at == FROZEN_NOW + timedelta(hours=2)
+    assert route.call_count == 1
+    assert sleeper.delays == []
+
+
+@respx.mock
+async def test_429_without_header_backs_off_and_retries() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper, max_retry_after=300)
+    route = respx.get(URL).mock(
+        side_effect=[httpx.Response(429), httpx.Response(429), httpx.Response(200, text="ok")]
+    )
+
+    document = await client.get(URL)
+
+    assert document.body == "ok"
+    assert route.call_count == 3
+    assert len(sleeper.delays) == 2
+
+
+@respx.mock
+async def test_5xx_is_retried_then_raised() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    route = respx.get(URL).mock(return_value=httpx.Response(503))
+
+    with pytest.raises(BandcampHttpError) as excinfo:
+        await client.get(URL, endpoint="listing")
+
+    assert excinfo.value.status_code == 503
+    assert route.call_count == 4
+    assert len(sleeper.delays) == 3
+
+
+@respx.mock
+async def test_transport_errors_are_retried_then_raised() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    route = respx.get(URL).mock(side_effect=httpx.ConnectError("boom"))
+
+    with pytest.raises(BandcampHttpError, match="transport retries exhausted"):
+        await client.get(URL, endpoint="listing")
+
+    assert route.call_count == 4
+
+
+@respx.mock
+async def test_other_4xx_errors_are_not_retried() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    route = respx.get(URL).mock(return_value=httpx.Response(400))
+
+    with pytest.raises(BandcampHttpError) as excinfo:
+        await client.get(URL)
+
+    assert excinfo.value.status_code == 400
+    assert route.call_count == 1
+
+
+def test_http_client_uses_the_configured_timeout_and_accepts_html() -> None:
+    http = build_http_client(make_bandcamp_settings(timeout=12.5))
+
+    assert http.timeout.read == 12.5
+    assert http.follow_redirects
+    assert "text/html" in http.headers["Accept"]

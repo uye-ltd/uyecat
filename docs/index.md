@@ -20,7 +20,7 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 - [Catalog](catalog.md) — linking artists, labels and releases across sources.
 - [Spotify API Notes](spotify_api.md) — deprecations, rate limits, market behaviour.
 - [Discogs API Notes](discogs_api.md) — limits, terms, how a walk resumes.
-- [Bandcamp](bandcamp.md) — why it is only a scaffold.
+- [Bandcamp](bandcamp.md) .
 - [Configuration](configuration.md) — every environment variable.
 - [API Reference](reference/index.md) — generated from the source.
 
@@ -41,7 +41,8 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 | `search artist <query>` | Look up artists in the Spotify catalog; writes nothing |
 | `discogs artist <id>` / `discogs label <id>` | Releases of an artist or a label from Discogs |
 | `discogs search artist\|label <query>` | Live Discogs search, IDs only; writes nothing |
-| `bandcamp account <url>` / `bandcamp release <url>` | Scaffold only: exits 1 and sends no request ([why](bandcamp.md)) |
+| `bandcamp account <url>` / `bandcamp release <url>` | A band or label's listing and releases, or one album or track URL |
+| `bandcamp artist <name>` / `bandcamp label <name>` | Search Bandcamp by name for an artist or label and collect its releases |
 | `show artist <id\|name>` | Print a stored artist, its releases and the tasks that found it |
 | `task list` | Task history of every source, paginated; filter with `--source`, `--kind`, `--status`, … |
 | `task show <uuid>` | One task: its parameters, counters and the entities it found |
@@ -83,7 +84,7 @@ src/uyecat/
     http/          Pacing and retries shared by the API clients
     spotify/       Auth, client, pagination, schemas, gateways
     discogs/       Client, schemas, gateway
-    bandcamp/      Scaffold that refuses to run
+    bandcamp/      
     db/            SQLAlchemy models, repositories, unit of work
   core/            Settings and the composition root
   utils/           Console, logging, output formatting
