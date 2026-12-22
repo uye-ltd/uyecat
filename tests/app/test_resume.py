@@ -90,6 +90,8 @@ async def test_bandcamp_tasks_decode_to_their_request(
             "exact": True,
             "account_url": "https://label.example.com",
             "account_id": 7,
+            "strict": True,
+            "with_features": False,
         },
     )
     await store.save_task(task)
@@ -114,5 +116,8 @@ async def test_bandcamp_tasks_decode_to_their_request(
         assert spec.request.exact is True
         assert spec.request.account_url == "https://label.example.com"
         assert spec.request.account_id == 7
+        if isinstance(spec.request, BandcampArtistRequest):
+            assert spec.request.strict is True
+            assert spec.request.with_features is False
     else:
         assert spec.request.url == target

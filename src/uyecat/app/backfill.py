@@ -165,6 +165,9 @@ class BandcampBackfillUseCase:
                     else:
                         counters["releases"] += 1
                         if not dry_run:
+                            existing = await uow.bandcamp.get_release(parsed.item_type, parsed.id)
+                            if existing is not None and existing.is_feature:
+                                parsed = replace(parsed, is_feature=True)
                             await uow.bandcamp.upsert_release(parsed)
                 if not dry_run:
                     await uow.commit()

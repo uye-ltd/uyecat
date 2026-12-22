@@ -92,6 +92,7 @@ class BandcampReleaseRow(Base):
     is_stub: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     gone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    is_feature: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
     __table_args__ = (
         CheckConstraint(_STUB_CHECK, name="fetched"),

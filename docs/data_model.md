@@ -258,7 +258,8 @@ Keys are Bandcamp's own numeric ids, and **albums and tracks are separate id spa
 - `releases`, primary key `(item_type, id)` with `item_type` `album` or `track`. `account_id` is the
   seller; `artist` is free text kept apart, since on a label's account they differ. Also `title`,
   `release_date`, `upc` (as given) and `upc_normalized` (indexed, `domain.barcodes.normalize_barcode`),
-  `label` (free text), `art_id`, `url`, `gone_at`.
+  `label` (free text), `art_id`, `url`, `gone_at`, `is_feature` (artist matched only as a
+  guest/remix on another account).
 - `tracks` (keyed `(item_type, release_id, sequence)`, with `track_id`, `number`, `artist`, `isrc`,
   `duration_seconds`), `release_tags`, `account_listings` (which releases an account's listing showed),
   `raw_payloads` (the verbatim document per entity), `sync_state` (next listing page per account,

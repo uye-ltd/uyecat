@@ -115,6 +115,8 @@ class BandcampArtistRequest:
     exact: bool = False
     account_url: str | None = None
     account_id: int | None = None
+    strict: bool = False
+    with_features: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,15 +237,20 @@ def _search_hit_from_dict(raw: object) -> BandcampSearchHit | None:
     )
 
 
-def _artist_hit(name: str, hit: BandcampSearchHit) -> bool:
+def _artist_match(name: str, hit: BandcampSearchHit) -> str | None:
+    """Classify how a search hit names the artist: main, collaboration or feature."""
     key = normalize_name(name)
     if not key:
-        return False
-    return any(
-        key in normalize_name(value)
-        for value in (hit.account_name, hit.name, hit.album_name)
-        if value
-    )
+        return None
+    account = normalize_name(hit.account_name)
+    if account == key:
+        return "main"
+    if account and key in account:
+        return "collaboration"
+    title = normalize_name(f"{hit.name} {hit.album_name}")
+    if key in title:
+        return "feature"
+    return None
 
 
 def _external_hit(
@@ -251,14 +258,26 @@ def _external_hit(
     entity_kind: BandcampEntityType,
     hit: BandcampSearchHit,
     own_account_id: int,
+    *,
+    strict: bool,
+    with_features: bool,
 ) -> bool:
-    if hit.kind is not entity_kind:
+    if (
+        hit.kind is not entity_kind
+        or (entity_kind is BandcampEntityType.track and hit.album_id is not None)
+        or hit.account_id == own_account_id
+        or not hit.url
+    ):
         return False
-    if entity_kind is BandcampEntityType.track and hit.album_id is not None:
-        return False
-    if hit.account_id == own_account_id:
-        return False
-    return bool(hit.url) and _artist_hit(name, hit)
+    match = _artist_match(name, hit)
+    allowed = (
+        ("main",)
+        if strict
+        else ("main", "collaboration", "feature")
+        if with_features
+        else ("main", "collaboration")
+    )
+    return match in allowed
 
 
 class ScrapeBandcampUseCase:
@@ -315,6 +334,8 @@ class ScrapeBandcampUseCase:
     async def execute_artist(
         self, request: BandcampArtistRequest, *, existing_task: ScrapeTask | None = None
     ) -> BandcampReport:
+        if request.strict and request.with_features:
+            raise BandcampError("--strict and --with-features are mutually exclusive")
         params = {
             "force": request.force,
             "refresh": request.refresh,
@@ -322,6 +343,8 @@ class ScrapeBandcampUseCase:
             "exact": request.exact,
             "account_url": request.account_url,
             "account_id": request.account_id,
+            "strict": request.strict,
+            "with_features": request.with_features,
         }
         task = existing_task or self._new_task(TaskKind.artist, request.name, params)
         report = BandcampReport("artist", request.name, TaskStatus.succeeded)
@@ -602,7 +625,14 @@ class ScrapeBandcampUseCase:
             if self._stopped():
                 return None
             for hit in await self._search(request.name, entity_kind, run=run):
-                if not _external_hit(request.name, entity_kind, hit, own_account_id):
+                if not _external_hit(
+                    request.name,
+                    entity_kind,
+                    hit,
+                    own_account_id,
+                    strict=request.strict,
+                    with_features=request.with_features,
+                ):
                     continue
                 key = (BandcampItemType(entity_kind.value), hit.id)
                 if key in seen:
@@ -630,6 +660,50 @@ class ScrapeBandcampUseCase:
             item_type = BandcampItemType(hit.kind.value)
             await self._fetch_search_release(hit, item_type, request, run, own_account_id)
 
+    async def _stored_release(
+        self, run: TaskRun, item_type: BandcampItemType, release_id: int
+    ) -> BandcampRelease | None:
+        async with self._uow_factory(run.task.id) as uow:
+            return await uow.bandcamp.get_release(item_type, release_id)
+
+    @staticmethod
+    def _current_release(stored: BandcampRelease | None, *, force: bool) -> bool:
+        return (
+            stored is not None
+            and not stored.is_stub
+            and stored.fetched_at is not None
+            and not force
+        )
+
+    async def _mark_search_gone(
+        self,
+        hit: BandcampSearchHit,
+        item_type: BandcampItemType,
+        stored: BandcampRelease | None,
+        seller_id: int,
+        run: TaskRun,
+    ) -> None:
+        stub = BandcampRelease(
+            item_type=item_type,
+            id=hit.id,
+            account_id=seller_id,
+            title=hit.name,
+            artist=hit.account_name,
+            url=hit.url,
+            is_stub=True,
+        )
+        async with self._uow_factory(run.task.id) as uow:
+            if stored is None:
+                await uow.bandcamp.upsert_release(stub)
+            await uow.bandcamp.mark_gone(item_type, hit.id)
+            await uow.provenance.link_entities(
+                run.task.id,
+                [bandcamp_release(item_type, hit.id, TaskEntityRole.member)],
+            )
+            run.counters["releases_gone"] += 1
+            await run.commit(uow)
+        self._progress.advance()
+
     async def _fetch_search_release(
         self,
         hit: BandcampSearchHit,
@@ -640,18 +714,11 @@ class ScrapeBandcampUseCase:
     ) -> None:
         if not hit.url:
             return
-        async with self._uow_factory(run.task.id) as uow:
-            stored = await uow.bandcamp.get_release(item_type, hit.id)
-        if (
-            stored is not None
-            and not stored.is_stub
-            and stored.fetched_at is not None
-            and not request.force
-        ):
+        stored = await self._stored_release(run, item_type, hit.id)
+        if self._current_release(stored, force=request.force):
             run.counters["releases_skipped"] += 1
             self._progress.advance()
             return
-
         locator = BandcampLocator(
             kind=BandcampDocumentKind.release,
             url=hit.url,
@@ -669,30 +736,13 @@ class ScrapeBandcampUseCase:
         if release is not None and release.key != (item_type, hit.id):
             log.warning("bandcamp search answered with another release", asked=hit.id)
             release = None
+        is_feature = _artist_match(request.name, hit) == "feature"
+        if release is not None and is_feature:
+            release = replace(release, is_feature=True)
         seller_id = hit.account_id if hit.account_id is not None else own_account_id
         if release is None or document is None:
-            stub = BandcampRelease(
-                item_type=item_type,
-                id=hit.id,
-                account_id=seller_id,
-                title=hit.name,
-                artist=hit.account_name,
-                url=hit.url,
-                is_stub=True,
-            )
-            async with self._uow_factory(run.task.id) as uow:
-                if stored is None:
-                    await uow.bandcamp.upsert_release(stub)
-                await uow.bandcamp.mark_gone(item_type, hit.id)
-                await uow.provenance.link_entities(
-                    run.task.id,
-                    [bandcamp_release(item_type, hit.id, TaskEntityRole.member)],
-                )
-                run.counters["releases_gone"] += 1
-                await run.commit(uow)
-            self._progress.advance()
+            await self._mark_search_gone(hit, item_type, stored, seller_id, run)
             return
-
         async with self._uow_factory(run.task.id) as uow:
             await uow.bandcamp.upsert_release(release)
             if request.store_raw_payloads:
@@ -705,6 +755,8 @@ class ScrapeBandcampUseCase:
             )
             run.counters["releases_fetched"] += 1
             run.counters["external_releases"] += 1
+            if release.is_feature:
+                run.counters["feature_releases"] += 1
             await run.commit(uow)
         self._progress.advance()
         self._stop.note_unit()

@@ -43,6 +43,7 @@ def release_row(release: BandcampRelease, now: datetime) -> dict[str, Any]:
         "fetched_at": release.fetched_at or now,
         # A release that was fetched is, by definition, no longer gone.
         "gone_at": None,
+        "is_feature": release.is_feature,
     }
 
 
@@ -118,6 +119,7 @@ def release_from(
         tracks=tuple(track_from(t) for t in tracks),
         is_stub=row.is_stub,
         fetched_at=row.fetched_at,
+        is_feature=row.is_feature,
     )
 
 

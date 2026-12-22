@@ -223,6 +223,8 @@ def _bandcamp_request(
             exact=exact,
             account_url=account_url,
             account_id=account_id,
+            strict=_boolean(task.params, "strict", False),
+            with_features=_boolean(task.params, "with_features", False),
         )
     if task.kind is TaskKind.label:
         return BandcampLabelRequest(

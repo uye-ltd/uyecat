@@ -20,6 +20,9 @@
   resolved account and external search hits are saved on the task, so `task resume` does not
   repeat the searches. The public search endpoint caps each filter at 50 results; reaching
   the cap logs a warning and the account's own listing walk still covers its whole catalogue.
+  Artist search defaults to main credits and collaborations; `--strict` keeps only exact main
+  artist matches, while `--with-features` also includes title-only guest/remix matches and marks
+  those releases `is_feature = true` (reported as `feature_releases`).
 - `bandcamp status [--account <id|name|host>]` shows stored accounts and their listing
   progress/counts locally. Long runs draw a progress bar (`--output-format json` suppresses
   it); artist reports include `search_hits`, `external_releases` and `releases_skipped`.

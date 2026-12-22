@@ -465,3 +465,15 @@ async def test_account_statuses_summarize_listings_and_missing_releases(
     assert (one.next_page, one.total_pages) == (2, 1)
     stub = statuses[2]
     assert (stub.is_stub, stub.listed, stub.fetched) == (True, 0, 0)
+
+
+async def test_feature_flag_round_trips_with_the_release(
+    repo: SqlAlchemyBandcampRepository, session: AsyncSession
+) -> None:
+    await repo.upsert_release(release(ALBUM, 11, is_feature=True))
+    await session.commit()
+
+    stored = await repo.get_release(ALBUM, 11)
+
+    assert stored is not None
+    assert stored.is_feature is True

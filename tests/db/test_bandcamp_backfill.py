@@ -175,3 +175,24 @@ async def test_backfill_keeps_the_original_fetch_time(
         release = await session.get(BandcampReleaseRow, ("album", 5))
     assert release is not None
     assert release.fetched_at == FROZEN_NOW
+
+
+async def test_backfill_preserves_the_feature_marker(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await seed(factory)
+    async with factory() as session:
+        row = await session.get(BandcampReleaseRow, ("album", 5))
+        assert row is not None
+        row.is_feature = True
+        await session.commit()
+
+    await BandcampBackfillUseCase(
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(factory, task_id=task_id),
+        HtmlBandcampParser(),
+    ).execute()
+
+    async with factory() as session:
+        row = await session.get(BandcampReleaseRow, ("album", 5))
+    assert row is not None
+    assert row.is_feature is True

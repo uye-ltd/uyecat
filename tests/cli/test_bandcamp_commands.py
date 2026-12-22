@@ -211,6 +211,7 @@ def test_artist_command_passes_name_options_and_budget(runner: CliRunner, seen: 
             "https://benedictdrew.bandcamp.com",
             "--account-id",
             "2101456831",
+            "--strict",
             "--max-requests",
             "5",
             "--max-releases",
@@ -226,6 +227,8 @@ def test_artist_command_passes_name_options_and_budget(runner: CliRunner, seen: 
     assert seen.artist.exact
     assert seen.artist.account_url == "https://benedictdrew.bandcamp.com"
     assert seen.artist.account_id == 2101456831
+    assert seen.artist.strict
+    assert not seen.artist.with_features
     assert seen.limits == RunLimits(max_units=2, max_requests=5)
     assert "bandcamp artist" in result.output
 
@@ -310,3 +313,13 @@ def test_search_command_json_output(runner: CliRunner, seen: Seen) -> None:
             "is_label": False,
         }
     ]
+
+
+def test_artist_rejects_strict_with_features_together(runner: CliRunner) -> None:
+    result = runner.invoke(
+        app,
+        ["bandcamp", "artist", "Benedict Drew", "--strict", "--with-features"],
+    )
+
+    assert result.exit_code != 0
+    assert "mutually exclusive" in result.output

@@ -70,6 +70,17 @@ AccountIdOption = Annotated[
     int | None,
     Option("--account-id", min=1, help="Pick this account id from the name search."),
 ]
+StrictOption = Annotated[
+    bool,
+    Option("--strict", help="Only releases where the searched name is the main artist."),
+]
+WithFeaturesOption = Annotated[
+    bool,
+    Option(
+        "--with-features",
+        help="Also include releases where the name appears only in the title (guest/remix).",
+    ),
+]
 
 
 @search_app.command("artist")
@@ -198,6 +209,8 @@ def collect_artist(
     exact: ExactOption = False,
     account_url: AccountUrlOption = None,
     account_id: AccountIdOption = None,
+    strict: StrictOption = False,
+    with_features: WithFeaturesOption = False,
     max_requests: MaxRequestsOption = None,
     max_releases: MaxReleasesOption = None,
 ) -> None:
@@ -206,6 +219,8 @@ def collect_artist(
     Re-running continues an interrupted run; a finished one only repeats the name search.
     """
     fmt = resolve_format(ctx)
+    if strict and with_features:
+        raise typer.BadParameter("--strict and --with-features are mutually exclusive")
 
     async def handler(context: BandcampContext) -> BandcampReport:
         request = BandcampArtistRequest(
@@ -216,6 +231,8 @@ def collect_artist(
             exact=exact,
             account_url=account_url,
             account_id=account_id,
+            strict=strict,
+            with_features=with_features,
         )
         with progress_for(fmt, console, "Releases") as progress:
             return await _use_case(context, progress).execute_artist(request)

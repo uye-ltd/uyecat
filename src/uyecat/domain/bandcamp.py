@@ -87,6 +87,9 @@ class BandcampRelease:
     tracks: tuple[BandcampTrack, ...] = ()
     is_stub: bool = False
     fetched_at: datetime | None = None
+    # True when the artist name matched only a title/credit on a release owned by someone
+    # else (a feature or remix), rather than the account's own artist credit.
+    is_feature: bool = False
 
     @property
     def key(self) -> tuple[BandcampItemType, int]:

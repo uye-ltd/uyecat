@@ -33,6 +33,7 @@ from uyecat.domain.bandcamp import (
     BandcampListingPage,
     BandcampSearchHit,
 )
+from uyecat.domain.errors import BandcampError
 from uyecat.domain.models import TaskEntityRole, TaskKind, TaskStatus
 from uyecat.infra.db.bandcamp.models import (
     BandcampAccountRow,
@@ -131,15 +132,23 @@ def artist_world() -> FakeBandcamp:
 @pytest.fixture
 def run_artist(
     session_factory: async_sessionmaker[AsyncSession],
-) -> Callable[[FakeBandcamp, str], object]:
-    async def go(world: FakeBandcamp, name: str = "Artist Name") -> BandcampReport:
+) -> Callable[..., object]:
+    async def go(
+        world: FakeBandcamp,
+        name: str = "Artist Name",
+        *,
+        strict: bool = False,
+        with_features: bool = False,
+    ) -> BandcampReport:
         use_case = ScrapeBandcampUseCase(
             world,
             world,
             lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
             stop=StopController(NO_LIMITS, meter=account_case.RunMeter(world)),
         )
-        return await use_case.execute_artist(BandcampArtistRequest(name))
+        return await use_case.execute_artist(
+            BandcampArtistRequest(name, strict=strict, with_features=with_features)
+        )
 
     return go
 
@@ -407,3 +416,95 @@ async def test_resume_reuses_the_saved_account_resolution_without_searching_agai
         ("album", 20, "External album", BAND_ID),
         ("track", 30, "External track", BAND_ID),
     ]
+
+
+def match_world() -> FakeBandcamp:
+    world = artist_world()
+    world.releases[(ALBUM, 41)] = full(ALBUM, 41, account_id=BAND_ID, title="Collab")
+    world.releases[(ALBUM, 42)] = full(ALBUM, 42, account_id=BAND_ID, title="Song for Artist Name")
+    world.search_hits["Artist Name"].extend(
+        [
+            BandcampSearchHit(
+                BandcampEntityType.album,
+                41,
+                "Collab",
+                release_url(ALBUM, 41),
+                account_id=BAND_ID,
+                account_name="Other Artist & Artist Name",
+            ),
+            BandcampSearchHit(
+                BandcampEntityType.album,
+                42,
+                "Song for Artist Name",
+                release_url(ALBUM, 42),
+                account_id=BAND_ID,
+                account_name="Other Artist",
+            ),
+        ]
+    )
+    return world
+
+
+async def test_default_artist_search_includes_collaborations_but_not_features(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    report: BandcampReport = await run_artist(match_world())  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert [row[:2] for row in await release_keys(session_factory)] == [
+        ("album", 5),
+        ("album", 20),
+        ("album", 41),
+        ("track", 30),
+    ]
+    assert "feature_releases" not in report.counters
+
+
+async def test_strict_artist_search_keeps_only_main_artist_releases(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    report: BandcampReport = await run_artist(match_world(), strict=True)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert [row[:2] for row in await release_keys(session_factory)] == [
+        ("album", 5),
+        ("album", 20),
+        ("track", 30),
+    ]
+
+
+async def test_with_features_includes_and_marks_title_only_features(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    report: BandcampReport = await run_artist(match_world(), with_features=True)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert report.counters["feature_releases"] == 1
+    async with session_factory() as session:
+        feature = await session.get(BandcampReleaseRow, ("album", 42))
+        collab = await session.get(BandcampReleaseRow, ("album", 41))
+        main = await session.get(BandcampReleaseRow, ("album", 20))
+    assert feature is not None
+    assert collab is not None
+    assert main is not None
+    assert feature.is_feature is True
+    assert collab.is_feature is False
+    assert main.is_feature is False
+
+
+async def test_strict_and_with_features_are_mutually_exclusive(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    world = match_world()
+    use_case = ScrapeBandcampUseCase(
+        world,
+        world,
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+        stop=StopController(NO_LIMITS, meter=account_case.RunMeter(world)),
+    )
+
+    with pytest.raises(BandcampError, match="mutually exclusive"):
+        await use_case.execute_artist(
+            BandcampArtistRequest("Artist Name", strict=True, with_features=True)
+        )
+    assert await release_keys(session_factory) == []
