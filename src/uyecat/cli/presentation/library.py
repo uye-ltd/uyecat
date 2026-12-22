@@ -7,10 +7,8 @@ from rich.table import Table
 from uyecat.app.deepen import (
     DeepenReport,
 )
-from uyecat.app.queries import (
-    CostEstimate,
-    LibraryView,
-)
+from uyecat.app.library_status import LibraryView
+from uyecat.app.queries import CostEstimate
 from uyecat.app.quota import QuotaView
 from uyecat.app.scan_library import (
     ScanReport,
@@ -54,14 +52,14 @@ def render_deepen(report: DeepenReport) -> None:
 
 
 def render_status(view: LibraryView, stale_after: int) -> None:
-    render_counts(view.status, stale_after)
-    render_cost(view.cost)
+    render_counts(view.status)
+    render_cost(view.cost, stale_after)
     render_quota(view.quota)
 
 
-def render_cost(cost: CostEstimate) -> None:
+def render_cost(cost: CostEstimate, stale_after: int) -> None:
     table = Table(title="deepen cost", show_header=False)
-    table.add_row("artists", str(cost.artists))
+    table.add_row(f"artists owed (stale-after {stale_after}d)", str(cost.artists))
     table.add_row("albums each", _round(cost.albums_per_artist))
     table.add_row("albums total", _round(cost.albums))
     table.add_row("requests", estimate_row(cost))
@@ -85,7 +83,7 @@ def render_quota(quota: QuotaView) -> None:
     console.print(table)
 
 
-def render_counts(view: LibraryStatus, stale_after: int) -> None:
+def render_counts(view: LibraryStatus) -> None:
     table = Table(title="library", show_header=False)
     table.add_row(
         "playlists",
@@ -99,7 +97,6 @@ def render_counts(view: LibraryStatus, stale_after: int) -> None:
     )
     table.add_row("albums", str(view.albums))
     table.add_row("tracks", str(view.tracks))
-    table.add_row(f"deepen owed (stale-after {stale_after}d)", f"{view.deepen_remaining} artists")
     console.print(table)
 
 

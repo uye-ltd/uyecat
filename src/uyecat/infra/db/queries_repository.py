@@ -7,7 +7,6 @@ from sqlalchemy import CompoundSelect, Select, and_, func, select
 
 from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
-    TASK_KINDS,
     AlbumGroup,
     AlbumProfile,
     AlbumType,
@@ -345,7 +344,7 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         artists, edges = (await self._session.execute(stmt)).one()
         return CatalogShape(walked_artists=artists, album_edges=edges)
 
-    async def library_status(self, stale_before: datetime) -> LibraryStatus:
+    async def library_status(self) -> LibraryStatus:
         """One row of headline numbers, so a sweep can be sized before it is started."""
         counts = await self.table_counts()
         fresh = await self._scalar(
@@ -356,11 +355,6 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         fetched = await self._scalar(
             select(func.count()).select_from(ArtistRow).where(ArtistRow.fetched_at.is_not(None))
         )
-        # The same selection `deepen` makes, so the two numbers cannot disagree: an artist
-        # no task ever credited has nothing to walk from and is not owed.
-        owed = await self.count_artists_to_deepen(
-            sources=TASK_KINDS[TaskSource.spotify], scope=DeepScope.all, stale_before=stale_before
-        )
         return LibraryStatus(
             playlists=counts["playlists"],
             playlists_fresh=fresh,
@@ -369,7 +363,6 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
             artists_fetched=fetched,
             albums=counts["albums"],
             tracks=counts["tracks"],
-            deepen_remaining=owed,
         )
 
     async def _scalar(self, stmt: Select[tuple[int]]) -> int:

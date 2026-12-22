@@ -79,7 +79,7 @@ uv run uyecat scrape artist "Radiohead"
 | `library playlists` | Your playlists and their contents (`--owned-only` to skip followed ones) |
 | `library playlist <ref>` | One playlist, yours or anyone's |
 | `library deepen` | Walk the full catalog of artists your library already pointed at |
-| `library status` | What is stored and what a sweep still owes; no API calls |
+| `library status` | What is stored and what `library deepen` with the same options still owes; no API calls |
 | `auth login` / `status` / `logout` | Authorize this machine (PKCE) |
 | `search artist <query>` | Look up artists in the Spotify catalog; writes nothing |
 | `show artist <id\|name>` | Print a stored artist, its releases and the tasks that found it |

@@ -768,7 +768,7 @@ async def test_no_sources_selects_nobody(repository: SqlAlchemyRepositories) -> 
 # --- status -----------------------------------------------------------------
 
 
-async def test_status_counts_what_is_stored_and_what_is_owed(
+async def test_status_counts_what_is_stored(
     repository: SqlAlchemyRepositories,
 ) -> None:
     await repository.catalog.upsert_albums([make_album()])
@@ -784,16 +784,15 @@ async def test_status_counts_what_is_stored_and_what_is_owed(
     await repository.catalog.replace_playlist_tracks(sid(PLAYLIST_ID), [make_playlist_track()])
     await repository.catalog.mark_playlist_items_fetched(sid(PLAYLIST_ID), "snap-1", MARKED_AT)
 
-    status = await repository.queries.library_status(MARKED_AT)
+    status = await repository.queries.library_status()
 
     assert status.playlists == 2
     assert status.playlists_fresh == 1
     assert status.playlists_stale == 1
     assert status.playlist_tracks == 1
     assert status.albums == 1
-    # The album's credited artist is a stub, so it has never been fetched and is owed.
+    # The album's credited artist is a stub, so it has never been fetched.
     assert status.artists_never_fetched == 1
-    assert status.deepen_remaining == 1
 
 
 # --- remembered refusals ----------------------------------------------------

@@ -593,7 +593,7 @@ async def test_a_build_refused_by_another_does_not_touch_its_task(
     assert loser.status is TaskStatus.failed
 
 
-async def test_deepen_and_library_status_count_spotify_tasks_only(
+async def test_deepen_counts_spotify_tasks_only(
     session_factory: Factory,
 ) -> None:
     """Discogs shares the kinds `artist_catalog` and `label` with Spotify."""
@@ -618,17 +618,16 @@ async def test_deepen_and_library_status_count_spotify_tasks_only(
                 )
             )
 
-        async def owed() -> tuple[int, int]:
-            count = await store.queries.count_artists_to_deepen(
+        async def owed() -> int:
+            return await store.queries.count_artists_to_deepen(
                 sources=[TaskKind.artist_catalog], scope=DeepScope.all, stale_before=old
             )
-            return count, (await store.queries.library_status(old)).deepen_remaining
 
         await link(theirs.id)
-        assert await owed() == (0, 0)
+        assert await owed() == 0
         await store.tasks.save_task(ours)
         await link(ours.id)
-        assert await owed() == (1, 1)
+        assert await owed() == 1
 
 
 async def test_the_history_is_filtered_by_source(

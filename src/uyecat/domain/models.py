@@ -383,7 +383,7 @@ class RateLimit:
 
 @dataclass(frozen=True, slots=True)
 class LibraryStatus:
-    """Read model: how much of the library is stored, and how much a sweep still owes."""
+    """Read model: how much of the library is stored."""
 
     playlists: int
     playlists_fresh: int
@@ -392,7 +392,6 @@ class LibraryStatus:
     artists_fetched: int
     albums: int
     tracks: int
-    deepen_remaining: int
 
     @property
     def playlists_stale(self) -> int:

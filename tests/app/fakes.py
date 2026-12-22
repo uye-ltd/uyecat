@@ -460,7 +460,7 @@ class FakeCatalogRepository:
         artists = {artist_id for artist_id, _ in self.links}
         return CatalogShape(walked_artists=len(artists), album_edges=len(self.links))
 
-    async def library_status(self, stale_before: datetime) -> LibraryStatus:
+    async def library_status(self) -> LibraryStatus:
         counts = await self.table_counts()
         return LibraryStatus(
             playlists=counts["playlists"],
@@ -470,11 +470,6 @@ class FakeCatalogRepository:
             artists_fetched=len(self.artist_fetched_at),
             albums=counts["albums"],
             tracks=counts["tracks"],
-            deepen_remaining=len(
-                await self.artists_to_deepen(
-                    sources=list(TaskKind), scope=DeepScope.all, stale_before=stale_before
-                )
-            ),
         )
 
     async def table_counts(self) -> dict[str, int]:

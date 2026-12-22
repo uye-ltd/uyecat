@@ -40,7 +40,7 @@ from uyecat.domain.models import (
     TaskKind,
     TaskStatus,
 )
-from uyecat.domain.ports import ProgressReporter, UnitOfWorkFactory
+from uyecat.domain.ports import ProgressReporter, UnitOfWork, UnitOfWorkFactory
 
 log = structlog.get_logger(__name__)
 
@@ -173,8 +173,10 @@ class DeepenUseCase:
         if existing_task is not None:
             # What this task has already done stays done, however long ago it started.
             stale_before = min(stale_before, existing_task.started_at)
-        candidate_count, estimate, through_id = await self._survey(request, stale_before)
-        task = existing_task or self._new_task(request, candidate_count)
+        async with self._uow_factory() as uow:
+            estimate = await survey(uow, request, stale_before)
+            through_id = await uow.queries.max_artist_id()
+        task = existing_task or self._new_task(request, estimate.artists)
         async with guard_task(self._uow_factory, task, self._clock, enabled=not request.dry_run):
             if existing_task is not None:
                 reopen(task)
@@ -198,33 +200,6 @@ class DeepenUseCase:
             return await self._finish(
                 task, status, counters, estimate, tuple(children), error=error
             )
-
-    async def _survey(
-        self, request: DeepenRequest, stale_before: datetime
-    ) -> tuple[int, CostEstimate, int]:
-        """Who is owed, and what walking them would cost at the rate already observed."""
-        async with self._uow_factory() as uow:
-            candidates = await uow.queries.count_artists_to_deepen(
-                sources=request.sources,
-                scope=request.scope,
-                stale_before=stale_before,
-                profile=request.profile,
-            )
-            shape = await uow.queries.catalog_shape()
-            through_id = await uow.queries.max_artist_id()
-        return (
-            candidates,
-            CostEstimate(
-                artists=candidates,
-                albums_per_artist=shape.albums_per_artist,
-                requests_per_album=(
-                    REQUESTS_PER_ALBUM_WITH_TRACKS
-                    if request.fetch_full_tracks
-                    else REQUESTS_PER_ALBUM
-                ),
-            ),
-            through_id,
-        )
 
     async def _walk(
         self,
@@ -406,6 +381,24 @@ class DeepenUseCase:
             error=error,
             dry_run=bool(task.params.get("dry_run")),
         )
+
+
+async def survey(uow: UnitOfWork, request: DeepenRequest, stale_before: datetime) -> CostEstimate:
+    """Who is owed, and what walking them would cost at the rate already observed."""
+    candidates = await uow.queries.count_artists_to_deepen(
+        sources=request.sources,
+        scope=request.scope,
+        stale_before=stale_before,
+        profile=request.profile,
+    )
+    shape = await uow.queries.catalog_shape()
+    return CostEstimate(
+        artists=candidates,
+        albums_per_artist=shape.albums_per_artist,
+        requests_per_album=(
+            REQUESTS_PER_ALBUM_WITH_TRACKS if request.fetch_full_tracks else REQUESTS_PER_ALBUM
+        ),
+    )
 
 
 def _overall(counters: Counter[str]) -> TaskStatus:
