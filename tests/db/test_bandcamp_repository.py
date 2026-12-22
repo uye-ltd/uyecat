@@ -425,3 +425,43 @@ async def test_deleting_an_account_cascades(
     for table in ("releases", "tracks", "release_tags", "account_listings", "sync_state"):
         count = await session.scalar(text(f"SELECT count(*) FROM bandcamp.{table}"))  # noqa: S608
         assert count == 0, table
+
+
+async def test_account_statuses_summarize_listings_and_missing_releases(
+    repo: SqlAlchemyBandcampRepository, session: AsyncSession
+) -> None:
+    await repo.upsert_accounts(
+        [
+            BandcampAccount(id=1, name="One", host="one.bandcamp.com", is_label=True),
+            BandcampAccount(id=2, name="Stub", is_stub=True),
+        ]
+    )
+    await repo.record_listing_page(
+        1,
+        [
+            ListedRelease(item_type=ALBUM, id=1),
+            ListedRelease(item_type=ALBUM, id=2),
+            ListedRelease(item_type=ALBUM, id=3),
+        ],
+        page=1,
+        total_pages=1,
+        has_more=False,
+    )
+    await repo.upsert_release(release(ALBUM, 1, account_id=1))
+    await repo.mark_gone(ALBUM, 3)
+    await session.commit()
+
+    statuses = {row.account_id: row for row in await repo.account_statuses()}
+
+    one = statuses[1]
+    assert (one.name, one.host, one.is_label, one.is_stub) == (
+        "One",
+        "one.bandcamp.com",
+        True,
+        False,
+    )
+    assert (one.listed, one.fetched, one.stubs, one.gone) == (3, 1, 1, 1)
+    assert one.listing_completed is True
+    assert (one.next_page, one.total_pages) == (2, 1)
+    stub = statuses[2]
+    assert (stub.is_stub, stub.listed, stub.fetched) == (True, 0, 0)

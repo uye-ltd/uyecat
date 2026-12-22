@@ -44,6 +44,7 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 | `bandcamp account <url>` / `bandcamp release <url>` | A band or label's listing and releases, or one album or track URL |
 | `bandcamp artist <name>` / `bandcamp label <name>` | Search Bandcamp by name for an artist or label and collect its releases |
 | `bandcamp search artist\|label <query>` | Search Bandcamp accounts live; prints ids and URLs, writes nothing |
+| `bandcamp status` | Local account/listing summary: listed, fetched, stubs, gone and listing progress |
 | `show artist <id\|name>` | Print a stored artist, its releases and the tasks that found it |
 | `task list` | Task history of every source, paginated; filter with `--source`, `--kind`, `--status`, … |
 | `task show <uuid>` | One task: its parameters, counters and the entities it found |

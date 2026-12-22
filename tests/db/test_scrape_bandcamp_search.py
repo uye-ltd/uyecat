@@ -191,6 +191,8 @@ async def test_artist_by_name_collects_own_and_external_releases(
         "listing_pages": 1,
         "releases_listed": 1,
         "releases_fetched": 3,
+        "external_releases": 2,
+        "search_hits": 7,
     }
     assert world.count("search:") == 3  # accounts, albums, tracks
     assert world.count("release:") == 3  # own album, external album, standalone track
@@ -245,6 +247,7 @@ async def test_label_by_name_collects_the_whole_account_listing(
         "releases_listed": 6,
         "releases_fetched": 3,
         "releases_gone": 2,
+        "search_hits": 1,
     }
     assert world.count("search:") == 1
     assert [key[:2] for key in await release_keys(session_factory)] == [

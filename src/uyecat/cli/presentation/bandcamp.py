@@ -5,7 +5,7 @@ from rich.table import Table
 
 from uyecat.app.scrape_bandcamp import BandcampReport
 from uyecat.app.stop import StopReason
-from uyecat.domain.bandcamp import BandcampSearchHit
+from uyecat.domain.bandcamp import BandcampAccountStatus, BandcampSearchHit
 from uyecat.utils.console import get_console
 
 console = get_console()
@@ -57,5 +57,37 @@ def render_search_hits(hits: tuple[BandcampSearchHit, ...]) -> None:
             escape(hit.name),
             escape(hit.location),
             escape(hit.url),
+        )
+    console.print(table)
+
+
+def render_statuses(statuses: list[BandcampAccountStatus]) -> None:
+    if not statuses:
+        console.print("[warning]No Bandcamp accounts stored.[/warning]")
+        return
+    table = Table(title=f"Bandcamp accounts ({len(statuses)})")
+    table.add_column("id")
+    table.add_column("name", overflow="fold")
+    table.add_column("host", overflow="fold")
+    table.add_column("kind")
+    table.add_column("releases", overflow="fold")
+    table.add_column("listing", overflow="fold")
+    for row in statuses:
+        kind = "stub" if row.is_stub else ("label" if row.is_label else "artist")
+        if row.is_stub:
+            listing = "—"
+        elif row.listing_completed:
+            listing = "complete"
+        else:
+            total = f"/{row.total_pages}" if row.total_pages else ""
+            listing = f"page {row.next_page}{total}"
+        releases = f"{row.listed} listed, {row.fetched} fetched, {row.stubs} stubs, {row.gone} gone"
+        table.add_row(
+            str(row.account_id),
+            escape(row.name),
+            escape(row.host),
+            kind,
+            releases,
+            listing,
         )
     console.print(table)

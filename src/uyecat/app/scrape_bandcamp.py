@@ -34,6 +34,7 @@ from uuid import UUID, uuid4
 
 import structlog
 
+from uyecat.app.progress import NullProgressReporter
 from uyecat.app.source_task_scope import bandcamp_account, bandcamp_release
 from uyecat.app.stop import StopController, StopReason
 from uyecat.app.tasks import (
@@ -80,6 +81,7 @@ from uyecat.domain.models import (
     TaskStatus,
 )
 from uyecat.domain.normalization import normalize_name
+from uyecat.domain.ports import ProgressReporter
 
 log = structlog.get_logger(__name__)
 
@@ -269,6 +271,7 @@ class ScrapeBandcampUseCase:
         stop: StopController,
         release_batch: int = 10,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        progress: ProgressReporter | None = None,
     ) -> None:
         self._fetcher = fetcher
         self._parser = parser
@@ -276,6 +279,8 @@ class ScrapeBandcampUseCase:
         self._stop = stop
         self._release_batch = max(1, release_batch)
         self._clock = clock
+        self._progress = progress or NullProgressReporter()
+        self._progress_total = 0
 
     async def execute_account(
         self, request: BandcampAccountRequest, *, existing_task: ScrapeTask | None = None
@@ -423,6 +428,7 @@ class ScrapeBandcampUseCase:
     ) -> None:
         if self._stopped():
             return
+        self._progress.set_total(1)
         locator = BandcampLocator(kind=BandcampDocumentKind.release, url=request.url)
         document = await self._fetcher.fetch(locator)
         release = self._parser.parse_release(document)
@@ -443,6 +449,7 @@ class ScrapeBandcampUseCase:
             )
             run.counters["releases_fetched"] += 1
             await run.commit(uow)
+        self._progress.advance()
         self._stop.note_unit()
 
     # -- search by name ------------------------------------------------------------------
@@ -459,10 +466,16 @@ class ScrapeBandcampUseCase:
         )
 
     async def _search(
-        self, query: str, kind: BandcampEntityType | None = None
+        self,
+        query: str,
+        kind: BandcampEntityType | None = None,
+        *,
+        run: TaskRun | None = None,
     ) -> tuple[BandcampSearchHit, ...]:
         document = await self._fetcher.search(query, kind=kind)
         hits = self._parser.parse_search(document)
+        if run is not None:
+            run.counters["search_hits"] += len(hits)
         if len(hits) >= SEARCH_RESULT_CAP:
             log.warning(
                 "bandcamp search reached the result cap; some matches may be omitted",
@@ -474,8 +487,7 @@ class ScrapeBandcampUseCase:
 
     async def _persist_task_params(self, run: TaskRun) -> None:
         async with self._uow_factory(run.task.id) as uow:
-            await uow.tasks.save_task(run.task)
-            await uow.commit()
+            await run.commit(uow)
 
     async def _resolve_account(
         self,
@@ -507,7 +519,7 @@ class ScrapeBandcampUseCase:
                 url=account_url,
             )
         else:
-            hits = await self._search(name, BandcampEntityType.account)
+            hits = await self._search(name, BandcampEntityType.account, run=run)
             if account_id is not None:
                 hit = next((candidate for candidate in hits if candidate.id == account_id), None)
             else:
@@ -589,7 +601,7 @@ class ScrapeBandcampUseCase:
         for entity_kind in (BandcampEntityType.album, BandcampEntityType.track):
             if self._stopped():
                 return None
-            for hit in await self._search(request.name, entity_kind):
+            for hit in await self._search(request.name, entity_kind, run=run):
                 if not _external_hit(request.name, entity_kind, hit, own_account_id):
                     continue
                 key = (BandcampItemType(entity_kind.value), hit.id)
@@ -607,6 +619,11 @@ class ScrapeBandcampUseCase:
         hits = await self._external_hits(request, run, own_account_id)
         if hits is None:
             return
+        if hits:
+            self._progress_total = max(
+                self._progress_total, run.counters.get("releases_listed", 0)
+            ) + len(hits)
+            self._progress.set_total(self._progress_total)
         for hit in hits:
             if self._stopped():
                 return
@@ -631,6 +648,8 @@ class ScrapeBandcampUseCase:
             and stored.fetched_at is not None
             and not request.force
         ):
+            run.counters["releases_skipped"] += 1
+            self._progress.advance()
             return
 
         locator = BandcampLocator(
@@ -671,6 +690,7 @@ class ScrapeBandcampUseCase:
                 )
                 run.counters["releases_gone"] += 1
                 await run.commit(uow)
+            self._progress.advance()
             return
 
         async with self._uow_factory(run.task.id) as uow:
@@ -684,7 +704,9 @@ class ScrapeBandcampUseCase:
                 [bandcamp_release(release.item_type, release.id, TaskEntityRole.member)],
             )
             run.counters["releases_fetched"] += 1
+            run.counters["external_releases"] += 1
             await run.commit(uow)
+        self._progress.advance()
         self._stop.note_unit()
 
     # -- an account ----------------------------------------------------------------------
@@ -779,6 +801,8 @@ class ScrapeBandcampUseCase:
                 run.counters["listing_pages"] += 1
                 run.counters["releases_listed"] += len(listing.releases)
                 recorded_page = page
+                self._progress_total = max(self._progress_total, run.counters["releases_listed"])
+                self._progress.set_total(self._progress_total)
             # An empty page ends the listing whatever it claims, or it would never end.
             has_more = listing.has_more and bool(listing.releases)
             async with self._uow_factory(run.task.id) as uow:
@@ -858,6 +882,7 @@ class ScrapeBandcampUseCase:
         if release is None or document is None:
             await repo.mark_gone(listed.item_type, listed.id)
             run.counters["releases_gone"] += 1
+            self._progress.advance()
             return
         await repo.upsert_release(release)
         if request.store_raw_payloads:
@@ -865,4 +890,5 @@ class ScrapeBandcampUseCase:
                 [BandcampRawPayload(_entity_type(release.item_type), release.id, document)]
             )
         run.counters["releases_fetched"] += 1
+        self._progress.advance()
         self._stop.note_unit()

@@ -157,6 +157,28 @@ def test_invalid_url_fails_before_a_task_or_request_is_made(
     assert {name: n for name, n in counts.items() if n} == {}
 
 
+@pytest.mark.usefixtures("pages", "database")
+def test_status_lists_stored_accounts_and_counts(runner: CliRunner) -> None:
+    runner.invoke(app, ["bandcamp", "account", "https://label.example.com"])
+
+    result = runner.invoke(app, ["bandcamp", "status", "--account", "label"])
+
+    assert result.exit_code == 0, result.output
+    assert "Bandcamp accounts" in result.output
+    assert "Example Label" in result.output
+    assert "complete" in result.output
+    json_result = runner.invoke(
+        app, ["--output-format", "json", "bandcamp", "status", "--account", "100"]
+    )
+    payload = json.loads(json_result.output)
+    assert len(payload) == 1
+    assert payload[0]["account_id"] == 100
+    assert payload[0]["listed"] == 3
+    assert payload[0]["fetched"] == 2
+    assert payload[0]["gone"] == 1
+    assert payload[0]["listing_completed"] is True
+
+
 @respx.mock
 def test_a_refused_account_is_a_failed_task_and_exits_one(runner: CliRunner, database: str) -> None:
     respx.get("https://label.example.com").mock(return_value=httpx.Response(403))

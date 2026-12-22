@@ -169,7 +169,7 @@ def _resume(spec: AnyResumeSpec, fmt: OutputFormat) -> ResumeReport:
     if isinstance(spec, DiscogsResumeSpec):
         return _resume_discogs(spec)
     if isinstance(spec, BandcampResumeSpec):
-        return _resume_bandcamp(spec)
+        return _resume_bandcamp(spec, fmt)
     return _resume_spotify(spec, fmt)
 
 
@@ -181,18 +181,23 @@ def _resume_discogs(spec: DiscogsResumeSpec) -> DiscogsReport:
     return run_with_discogs(handler)
 
 
-def _resume_bandcamp(spec: BandcampResumeSpec) -> BandcampReport:
+def _resume_bandcamp(spec: BandcampResumeSpec, fmt: OutputFormat) -> BandcampReport:
     async def handler(context: BandcampContext) -> BandcampReport:
-        use_case = ScrapeBandcampUseCase(
-            context.fetcher, context.parser, context.uow_factory, stop=context.stop
-        )
-        if isinstance(spec.request, BandcampAccountRequest):
-            return await use_case.execute_account(spec.request, existing_task=spec.task)
-        if isinstance(spec.request, BandcampArtistRequest):
-            return await use_case.execute_artist(spec.request, existing_task=spec.task)
-        if isinstance(spec.request, BandcampLabelRequest):
-            return await use_case.execute_label(spec.request, existing_task=spec.task)
-        return await use_case.execute_release(spec.request, existing_task=spec.task)
+        with progress_for(fmt, console, "Releases") as progress:
+            use_case = ScrapeBandcampUseCase(
+                context.fetcher,
+                context.parser,
+                context.uow_factory,
+                stop=context.stop,
+                progress=progress,
+            )
+            if isinstance(spec.request, BandcampAccountRequest):
+                return await use_case.execute_account(spec.request, existing_task=spec.task)
+            if isinstance(spec.request, BandcampArtistRequest):
+                return await use_case.execute_artist(spec.request, existing_task=spec.task)
+            if isinstance(spec.request, BandcampLabelRequest):
+                return await use_case.execute_label(spec.request, existing_task=spec.task)
+            return await use_case.execute_release(spec.request, existing_task=spec.task)
 
     return run_with_bandcamp(handler)
 

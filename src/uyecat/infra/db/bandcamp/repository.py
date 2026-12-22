@@ -3,11 +3,12 @@
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import and_, delete, or_, select, tuple_, update
+from sqlalchemy import and_, delete, func, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from uyecat.domain.bandcamp import (
     BandcampAccount,
+    BandcampAccountStatus,
     BandcampDocument,
     BandcampEntityType,
     BandcampItemType,
@@ -307,6 +308,71 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
                     },
                 )
             )
+
+    async def account_statuses(self) -> list[BandcampAccountStatus]:
+        accounts = (
+            await self._session.scalars(
+                select(BandcampAccountRow).order_by(BandcampAccountRow.name, BandcampAccountRow.id)
+            )
+        ).all()
+        sync = {
+            row.account_id: row
+            for row in (await self._session.scalars(select(BandcampSyncStateRow))).all()
+        }
+        stats_statement = (
+            select(
+                BandcampListingRow.account_id,
+                func.count(BandcampListingRow.release_id),
+                func.count().filter(
+                    and_(
+                        BandcampReleaseRow.is_stub.is_(False),
+                        BandcampReleaseRow.gone_at.is_(None),
+                    )
+                ),
+                func.count().filter(
+                    and_(
+                        BandcampReleaseRow.is_stub.is_(True),
+                        BandcampReleaseRow.gone_at.is_(None),
+                    )
+                ),
+                func.count().filter(BandcampReleaseRow.gone_at.is_not(None)),
+            )
+            .select_from(BandcampListingRow)
+            .join(
+                BandcampReleaseRow,
+                and_(
+                    BandcampListingRow.item_type == BandcampReleaseRow.item_type,
+                    BandcampListingRow.release_id == BandcampReleaseRow.id,
+                ),
+            )
+            .group_by(BandcampListingRow.account_id)
+        )
+        stats: dict[int, tuple[int, int, int, int]] = {}
+        for account_id, listed, fetched, stubs, gone in (
+            await self._session.execute(stats_statement)
+        ).all():
+            stats[int(account_id)] = (int(listed), int(fetched), int(stubs), int(gone))
+        statuses: list[BandcampAccountStatus] = []
+        for account in accounts:
+            listed, fetched, stubs, gone = stats.get(account.id, (0, 0, 0, 0))
+            state = sync.get(account.id)
+            statuses.append(
+                BandcampAccountStatus(
+                    account_id=account.id,
+                    name=account.name,
+                    host=account.host,
+                    is_label=account.is_label,
+                    is_stub=account.is_stub,
+                    listed=listed,
+                    fetched=fetched,
+                    stubs=stubs,
+                    gone=gone,
+                    next_page=state.next_page if state else 1,
+                    total_pages=state.total_pages if state else None,
+                    listing_completed=bool(state and state.completed_at is not None),
+                )
+            )
+        return statuses
 
     async def raw_payloads(self) -> list[BandcampRawPayload]:
         statement = select(BandcampRawPayloadRow).order_by(

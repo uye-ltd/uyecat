@@ -198,3 +198,21 @@ class SyncState:
     started_at: datetime | None = None
     completed_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BandcampAccountStatus:
+    """Local summary of one stored account and its listing, for ``bandcamp status``."""
+
+    account_id: int
+    name: str = ""
+    host: str = ""
+    is_label: bool = False
+    is_stub: bool = False
+    listed: int = 0
+    fetched: int = 0
+    stubs: int = 0
+    gone: int = 0
+    next_page: int = 1
+    total_pages: int | None = None
+    listing_completed: bool = False

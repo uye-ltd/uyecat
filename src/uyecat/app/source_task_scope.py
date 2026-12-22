@@ -13,6 +13,7 @@ from uuid import UUID
 
 from uyecat.domain.bandcamp import (
     BandcampAccount,
+    BandcampAccountStatus,
     BandcampEntityType,
     BandcampItemType,
     BandcampRawPayload,
@@ -268,3 +269,6 @@ class TaskScopedBandcampRepository:
         self, item_type: BandcampItemType, release_id: int
     ) -> BandcampRelease | None:
         return await self._inner.get_release(item_type, release_id)
+
+    async def account_statuses(self) -> list[BandcampAccountStatus]:
+        return await self._inner.account_statuses()

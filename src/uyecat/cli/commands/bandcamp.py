@@ -12,12 +12,21 @@ from uyecat.app.scrape_bandcamp import (
     ScrapeBandcampUseCase,
 )
 from uyecat.app.stop import RunLimits
-from uyecat.cli.presentation.bandcamp import render_report, render_search_hits
+from uyecat.cli.presentation.bandcamp import (
+    render_report,
+    render_search_hits,
+    render_statuses,
+)
+from uyecat.cli.progress import progress_for
 from uyecat.cli.runner import resolve_format, run_with_bandcamp
 from uyecat.core.container import BandcampContext
-from uyecat.domain.bandcamp import BandcampSearchHit
+from uyecat.domain.bandcamp import BandcampAccountStatus, BandcampSearchHit
 from uyecat.domain.models import TaskStatus
+from uyecat.domain.ports import ProgressReporter
+from uyecat.utils.console import get_console
 from uyecat.utils.output import OutputFormat, render_output
+
+console = get_console()
 
 app = Typer(
     help=(
@@ -105,6 +114,50 @@ def _search(ctx: Context, query: str, limit: int) -> None:
     render_output(payload, fmt, text_render=lambda: render_search_hits(hits))
 
 
+@app.command("status")
+def bandcamp_status(
+    ctx: Context,
+    account: Annotated[
+        str | None,
+        Option("--account", "-a", help="Filter by account id, name or host substring."),
+    ] = None,
+) -> None:
+    """Show stored Bandcamp accounts, listing progress and release counts."""
+    fmt = resolve_format(ctx)
+
+    async def handler(context: BandcampContext) -> list[BandcampAccountStatus]:
+        async with context.uow_factory() as uow:
+            statuses = await uow.bandcamp.account_statuses()
+        if account:
+            needle = account.casefold()
+            statuses = [
+                row
+                for row in statuses
+                if needle in f"{row.account_id} {row.name} {row.host}".casefold()
+            ]
+        return statuses
+
+    statuses = run_with_bandcamp(handler)
+    payload = [
+        {
+            "account_id": row.account_id,
+            "name": row.name,
+            "host": row.host,
+            "is_label": row.is_label,
+            "is_stub": row.is_stub,
+            "listed": row.listed,
+            "fetched": row.fetched,
+            "stubs": row.stubs,
+            "gone": row.gone,
+            "next_page": row.next_page,
+            "total_pages": row.total_pages,
+            "listing_completed": row.listing_completed,
+        }
+        for row in statuses
+    ]
+    render_output(payload, fmt, text_render=lambda: render_statuses(statuses))
+
+
 @app.command("account")
 def collect_account(
     ctx: Context,
@@ -127,7 +180,8 @@ def collect_account(
             refresh=refresh,
             store_raw_payloads=context.settings.bandcamp.store_raw_payloads,
         )
-        return await _use_case(context).execute_account(request)
+        with progress_for(fmt, console, "Releases") as progress:
+            return await _use_case(context, progress).execute_account(request)
 
     report = run_with_bandcamp(
         handler, limits=RunLimits(max_units=max_releases, max_requests=max_requests)
@@ -163,7 +217,8 @@ def collect_artist(
             account_url=account_url,
             account_id=account_id,
         )
-        return await _use_case(context).execute_artist(request)
+        with progress_for(fmt, console, "Releases") as progress:
+            return await _use_case(context, progress).execute_artist(request)
 
     report = run_with_bandcamp(
         handler, limits=RunLimits(max_units=max_releases, max_requests=max_requests)
@@ -196,7 +251,8 @@ def collect_label(
             account_url=account_url,
             account_id=account_id,
         )
-        return await _use_case(context).execute_label(request)
+        with progress_for(fmt, console, "Releases") as progress:
+            return await _use_case(context, progress).execute_label(request)
 
     report = run_with_bandcamp(
         handler, limits=RunLimits(max_units=max_releases, max_requests=max_requests)
@@ -216,14 +272,21 @@ def collect_release(
         request = BandcampReleaseRequest(
             url=url, store_raw_payloads=context.settings.bandcamp.store_raw_payloads
         )
-        return await _use_case(context).execute_release(request)
+        with progress_for(fmt, console, "Releases") as progress:
+            return await _use_case(context, progress).execute_release(request)
 
     _finish(run_with_bandcamp(handler), fmt)
 
 
-def _use_case(context: BandcampContext) -> ScrapeBandcampUseCase:
+def _use_case(
+    context: BandcampContext, progress: ProgressReporter | None = None
+) -> ScrapeBandcampUseCase:
     return ScrapeBandcampUseCase(
-        context.fetcher, context.parser, context.uow_factory, stop=context.stop
+        context.fetcher,
+        context.parser,
+        context.uow_factory,
+        stop=context.stop,
+        progress=progress,
     )
 
 

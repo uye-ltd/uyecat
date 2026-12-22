@@ -24,6 +24,7 @@ from uuid import UUID
 
 from uyecat.domain.bandcamp import (
     BandcampAccount,
+    BandcampAccountStatus,
     BandcampDocument,
     BandcampEntityType,
     BandcampItemType,
@@ -219,6 +220,10 @@ class BandcampRepository(Protocol):
     async def get_release(
         self, item_type: BandcampItemType, release_id: int
     ) -> BandcampRelease | None: ...
+
+    async def account_statuses(self) -> list[BandcampAccountStatus]:
+        """One summary per stored account, including listing progress and release counts."""
+        ...
 
 
 @runtime_checkable
