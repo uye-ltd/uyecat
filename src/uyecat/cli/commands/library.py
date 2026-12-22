@@ -168,7 +168,10 @@ def deepen(
         with progress_for(fmt, console, "Artists") as progress:
             use_case = DeepenUseCase(
                 ScrapeArtistUseCase(
-                    context.gateway, context.uow_factory, parse_reference=context.parse_reference
+                    context.gateway,
+                    context.uow_factory,
+                    parse_reference=context.parse_reference,
+                    stop=context.stop,
                 ),
                 context.uow_factory,
                 stop=context.stop,

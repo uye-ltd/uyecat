@@ -82,8 +82,10 @@ def make_use_case(
     gateway: FakeGateway, uow_factory: UnitOfWorkFactory
 ) -> Callable[..., DeepenUseCase]:
     def build(stop: StopController | None = None) -> DeepenUseCase:
+        # One controller for both, as the command wires them.
+        stop = stop or StopController()
         return DeepenUseCase(
-            ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref),
+            ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref, stop=stop),
             uow_factory,
             stop=stop,
             clock=lambda: NOW,

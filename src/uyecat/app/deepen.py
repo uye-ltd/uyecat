@@ -313,7 +313,6 @@ class DeepenUseCase:
                 store_raw_payloads=request.store_raw_payloads,
             ),
             parent_id=task.id,
-            stop=self._stop,
             fresh_since=fresh_since,
         )
 

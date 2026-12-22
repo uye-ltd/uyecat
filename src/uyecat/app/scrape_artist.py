@@ -62,15 +62,12 @@ class ScrapeArtistUseCase:
         *,
         parent_id: UUID | None = None,
         existing_task: ScrapeTask | None = None,
-        stop: StopController | None = None,
         fresh_since: datetime | None = None,
     ) -> ScrapeReport:
         """Walk one artist. Albums stored in full since *fresh_since* are not fetched again.
 
         Without it everything is fetched. A resumed task passes its own start.
         """
-        if stop is not None:
-            self._stop = stop
         fetched_artist = await self._fetch_artist(request)
         artist = fetched_artist.value
         task = existing_task or self._new_task(artist, request, parent_id)
@@ -334,11 +331,3 @@ def _stopped(task: ScrapeTask, counters: Counter[str], now: datetime) -> ScrapeT
     task.attempt_counters = dict(counters)
     task.finished_at = now
     return task
-
-
-def _resume(task: ScrapeTask) -> None:
-    """Reopen the same logical task while retaining its accumulated work."""
-    task.status = TaskStatus.running
-    task.finished_at = None
-    task.error = None
-    task.attempt_counters = {}
