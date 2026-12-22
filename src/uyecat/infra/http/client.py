@@ -62,6 +62,9 @@ class RetryingHttpClient(ABC):
         self._sleep = sleep
         self._now = now
         self._requests = 0
+        self._pauses = 0
+        self._resumed = asyncio.Event()
+        self._resumed.set()
 
     @property
     def request_count(self) -> int:
@@ -120,8 +123,9 @@ class RetryingHttpClient(ABC):
     async def _send(self, url: str, query: dict[str, Any]) -> httpx.Response:
         headers = await self._headers()
         await self._bucket.acquire()
-        self._requests += 1
         async with self._slots:
+            await self._resumed.wait()
+            self._requests += 1
             return await self._http.get(url, params=query, headers=headers)
 
     async def _wait_before_retry(
@@ -142,7 +146,18 @@ class RetryingHttpClient(ABC):
             await self._back_off(attempt, path, str(status))
             return
         log.warning("rate limited", source=self._source, path=path, retry_after=retry_after)
-        await self._sleep(retry_after)
+        await self._pause(retry_after)
+
+    async def _pause(self, seconds: float) -> None:
+        """Wait, and hold back every other request too: the 429 was about all of them."""
+        self._pauses += 1
+        self._resumed.clear()
+        try:
+            await self._sleep(seconds)
+        finally:
+            self._pauses -= 1
+            if not self._pauses:
+                self._resumed.set()
 
     async def _back_off(self, attempt: int, path: str, reason: str) -> None:
         log.warning("request retry", source=self._source, path=path, reason=reason, attempt=attempt)

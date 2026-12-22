@@ -1,3 +1,4 @@
+import asyncio
 from datetime import timedelta
 
 import httpx
@@ -303,3 +304,36 @@ async def test_the_wait_ceiling_is_configurable(
     await patient.get("/artists/abc")
 
     assert sleeper.delays == [85014.0]
+
+
+@respx.mock
+async def test_a_429_holds_back_the_other_requests(
+    http: httpx.AsyncClient, tokens: StubTokenProvider, api_settings: ApiSettings
+) -> None:
+    waiting, over = asyncio.Event(), asyncio.Event()
+
+    async def sleep(_: float) -> None:
+        waiting.set()
+        await over.wait()
+
+    client = SpotifyHttpClient(
+        http, tokens, api_settings, bucket=AsyncTokenBucket(1000.0), sleep=sleep
+    )
+    respx.get(ENDPOINT).mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "7"}),
+            httpx.Response(200, json={}),
+        ]
+    )
+    other = respx.get(f"{BASE_URL}/artists/other").mock(return_value=httpx.Response(200, json={}))
+
+    refused = asyncio.create_task(client.get("/artists/abc"))
+    await waiting.wait()
+    held = asyncio.create_task(client.get("/artists/other"))
+    await asyncio.sleep(0.05)
+    assert not other.called
+
+    over.set()
+    await asyncio.gather(refused, held)
+    assert other.called
+    assert client.request_count == 3
