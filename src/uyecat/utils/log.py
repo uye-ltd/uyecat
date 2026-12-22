@@ -44,6 +44,15 @@ class LogConfig(BaseSettings):
         raise TypeError(f"Log level must be a string or int, not {type(value)}")
 
 
+def show_http_logs(*, shown: bool) -> None:
+    """Let the HTTP libraries log like everything else, or only their warnings.
+
+    They write an INFO line per request, which buries our own and rotates them out of the file.
+    """
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.NOTSET if shown else logging.WARNING)
+
+
 def setup_logging(config: LogConfig | None = None) -> None:
     """Configure structlog and stdlib logging.
 
@@ -112,6 +121,8 @@ def setup_logging(config: LogConfig | None = None) -> None:
         sh.setLevel(config.console_level or config.level)
         sh.setFormatter(console_formatter)
         root_logger.addHandler(sh)
+
+    show_http_logs(shown=config.level <= logging.DEBUG)
 
     structlog.configure(
         processors=[*shared_processors, structlog.stdlib.ProcessorFormatter.wrap_for_formatter],

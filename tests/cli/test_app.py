@@ -1,7 +1,10 @@
+import logging
+
 import pytest
 from typer.testing import CliRunner
 
 from uyecat.cli.app import app
+from uyecat.utils.log import show_http_logs
 
 
 def test_version_output_contains_app_name(runner: CliRunner) -> None:
@@ -22,6 +25,18 @@ def test_help_lists_every_command_group(runner: CliRunner) -> None:
     assert result.exit_code == 0
     for group in ("scrape", "search", "show", "db", "completion"):
         assert group in result.output
+
+
+def test_verbose_shows_the_http_requests(
+    runner: CliRunner, clean_root_logger: logging.Logger
+) -> None:
+    """They are silenced by default, so the flag has to bring them back."""
+    _ = clean_root_logger
+    show_http_logs(shown=False)
+
+    assert runner.invoke(app, ["--verbose", "completion", "--help"]).exit_code == 0
+
+    assert logging.getLogger("httpx").isEnabledFor(logging.INFO)
 
 
 def test_unknown_command_fails(runner: CliRunner) -> None:

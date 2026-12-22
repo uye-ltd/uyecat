@@ -89,3 +89,15 @@ def test_setup_logging_json_formatter(tmp_path: Path, clean_root_logger: logging
     config = LogConfig(dir=tmp_path / "logs5", use_json_formatter=True)
     setup_logging(config)  # should not raise
     assert True
+
+
+@pytest.mark.parametrize(("level", "shown"), [(logging.INFO, False), (logging.DEBUG, True)])
+def test_a_request_is_logged_only_at_debug_level(
+    tmp_path: Path, clean_root_logger: logging.Logger, level: int, *, shown: bool
+) -> None:
+    """One line per request would rotate everything else out of the file."""
+    _ = clean_root_logger
+    setup_logging(LogConfig(dir=tmp_path, level=level))
+
+    assert logging.getLogger("httpx").isEnabledFor(logging.INFO) is shown
+    assert logging.getLogger("httpx").isEnabledFor(logging.WARNING)
