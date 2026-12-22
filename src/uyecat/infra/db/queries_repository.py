@@ -129,10 +129,9 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         self, artist_id: int, source: DataSource = DataSource.spotify
     ) -> list[ReleaseSummary]:
         """One row per stored release, with how many of its tracks are already persisted."""
-        track_count = (
-            select(TrackRow.album_id, func.count().label("stored"))
-            .group_by(TrackRow.album_id)
-            .subquery()
+        # Correlated, so only this artist's albums are counted and not every track there is.
+        tracks_stored = (
+            select(func.count()).where(TrackRow.album_id == AlbumRow.id).scalar_subquery()
         )
         stmt = (
             select(
@@ -143,12 +142,11 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
                 ArtistAlbumRow.album_group,
                 AlbumRow.release_date,
                 AlbumRow.total_tracks,
-                func.coalesce(track_count.c.stored, 0),
+                tracks_stored,
             )
             .join(ArtistAlbumRow, ArtistAlbumRow.album_id == AlbumRow.id)
             .join(AlbumExternalIdRow, AlbumExternalIdRow.album_id == AlbumRow.id)
             .join(ArtistExternalIdRow, ArtistExternalIdRow.artist_id == ArtistAlbumRow.artist_id)
-            .outerjoin(track_count, track_count.c.album_id == AlbumRow.id)
             .where(
                 ArtistAlbumRow.artist_id == artist_id,
                 ArtistExternalIdRow.source == source,
