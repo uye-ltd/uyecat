@@ -1,7 +1,8 @@
 from functools import cache
+from typing import Annotated
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from uyecat.domain.models import AlbumGroup
 
@@ -154,7 +155,8 @@ class ScrapeSettings(BaseSettings):
     """Scrape behaviour settings (``UYECAT_*``)."""
 
     market: str | None = "US"
-    include_groups: tuple[str, ...] = DEFAULT_INCLUDE_GROUPS
+    # NoDecode: the variable is a comma-separated list, not the JSON pydantic-settings expects.
+    include_groups: Annotated[tuple[str, ...], NoDecode] = DEFAULT_INCLUDE_GROUPS
     fetch_tracks: bool = True
     fetch_full_tracks: bool = True
     store_raw_payloads: bool = True

@@ -28,7 +28,7 @@ for line in lines:
         else:
             var_part, desc = stripped, ""
         var, _, default = var_part.partition("=")
-        current_rows.append((var.strip(), default.strip(), desc))
+        current_rows.append((var.strip(), default.strip().strip('"'), desc))
 
 if current_heading:
     sections.append((current_heading, current_rows))

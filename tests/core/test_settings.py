@@ -96,6 +96,14 @@ def test_include_groups_accept_a_comma_separated_string() -> None:
     assert scrape_settings(include_groups="album, single").include_groups == ("album", "single")
 
 
+def test_include_groups_are_comma_separated_in_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("UYECAT_INCLUDE_GROUPS", "album,single")
+
+    assert scrape_settings().include_groups == ("album", "single")
+
+
 def test_include_groups_default_to_every_release_kind() -> None:
     assert scrape_settings().include_groups == DEFAULT_INCLUDE_GROUPS
 
