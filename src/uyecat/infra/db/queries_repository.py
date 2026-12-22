@@ -95,9 +95,14 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
             select(ArtistRow)
             .join(ArtistExternalIdRow, ArtistExternalIdRow.artist_id == ArtistRow.id)
             .where(
-                ArtistRow.name.ilike(f"%{name}%"), ArtistExternalIdRow.source == DataSource.spotify
+                ArtistRow.name.icontains(name, autoescape=True),
+                ArtistExternalIdRow.source == DataSource.spotify,
             )
-            .order_by(ArtistRow.is_stub, ArtistRow.name)
+            .order_by(
+                (func.lower(ArtistRow.name) == func.lower(name)).desc(),
+                ArtistRow.is_stub,
+                ArtistRow.name,
+            )
             .limit(limit)
         )
         rows = (await self._session.execute(stmt)).scalars().all()

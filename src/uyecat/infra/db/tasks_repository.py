@@ -36,7 +36,7 @@ class SqlAlchemyTaskRepository(SqlWriteBase):
         if filters.kinds:
             predicates.append(TaskRow.kind.in_(filters.kinds))
         if filters.target:
-            predicates.append(TaskRow.target.ilike(f"%{filters.target}%"))
+            predicates.append(TaskRow.target.icontains(filters.target, autoescape=True))
         if filters.since:
             predicates.append(TaskRow.started_at >= filters.since)
         if filters.until:

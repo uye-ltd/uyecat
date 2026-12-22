@@ -41,6 +41,7 @@ from uyecat.domain.models import (
     RawCursor,
     TaskEntityRole,
     TaskKind,
+    TaskListFilter,
     TaskStatus,
 )
 from uyecat.domain.ports import UnitOfWorkFactory
@@ -204,6 +205,45 @@ async def test_find_artists_prefers_fully_scraped_rows(
     matches = await repository.queries.find_artists_by_name("Radio", limit=5)
 
     assert matches[0].source_id.value == ARTIST_ID
+
+
+async def test_find_artists_puts_the_exact_name_first(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    """`show artist Low` must not open whoever sorts before Low."""
+    await repository.catalog.upsert_artists(
+        [make_artist(name="Low"), make_artist(source_id=sid("other"), name="Flow")]
+    )
+
+    [found] = await repository.queries.find_artists_by_name("low", limit=1)
+
+    assert found.name == "Low"
+
+
+@pytest.mark.parametrize("name", ["100%", "a_b"])
+async def test_find_artists_takes_wildcards_literally(
+    repository: SqlAlchemyRepositories, name: str
+) -> None:
+    await repository.catalog.upsert_artists(
+        [make_artist(name="1000 axb"), make_artist(source_id=sid("other"), name=f"The {name}")]
+    )
+
+    found = await repository.queries.find_artists_by_name(name, limit=5)
+
+    assert [artist.name for artist in found] == [f"The {name}"]
+
+
+async def test_tasks_are_filtered_by_a_literal_target(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    for target in ("a_b", "axb"):
+        await repository.tasks.save_task(make_task(target=target))
+
+    found, total = await repository.tasks.list_tasks(
+        TaskListFilter(target="a_b"), limit=5, offset=0
+    )
+
+    assert ([task.target for task in found], total) == (["a_b"], 1)
 
 
 # --- albums ----------------------------------------------------------------

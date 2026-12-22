@@ -287,6 +287,7 @@ class FakeCatalogRepository:
 
     async def find_artists_by_name(self, name: str, limit: int) -> list[Artist]:
         matches = [a for a in self.artists.values() if name.lower() in a.name.lower()]
+        matches.sort(key=lambda a: a.name.lower() != name.lower())
         return matches[:limit]
 
     async def artist_album_links(
