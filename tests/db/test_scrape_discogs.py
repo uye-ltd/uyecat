@@ -1,6 +1,8 @@
 """The Discogs use case against a real database and a canned gateway."""
 
 from collections.abc import Callable
+from types import TracebackType
+from typing import Self
 
 import pytest
 from sqlalchemy import func, select, text
@@ -12,7 +14,13 @@ from uyecat.app.scrape_discogs import (
     DiscogsRequest,
     ScrapeDiscogsUseCase,
 )
-from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
+from uyecat.app.stop import (
+    MAX_CONSECUTIVE_FAILURES,
+    NO_LIMITS,
+    RunLimits,
+    StopController,
+    StopReason,
+)
 from uyecat.domain.discogs import (
     DiscogsArtist,
     DiscogsLabel,
@@ -342,7 +350,7 @@ async def test_total_requests_do_not_depend_on_interruptions(
 
 @pytest.mark.parametrize(
     "key",
-    ["artist_page:1:2", "versions:12:2", "release:22", "release:10", "artist:1"],
+    ["artist_page:1:2", "versions:12:2", "artist:1"],
 )
 async def test_a_crash_at_any_phase_keeps_committed_work_and_resumes(
     run: Callable[..., object],
@@ -368,16 +376,85 @@ async def test_a_crash_at_any_phase_keeps_committed_work_and_resumes(
     assert redone == [key]
 
 
-async def test_a_batch_keeps_the_releases_fetched_before_the_failure(
+@pytest.mark.parametrize("batch", [1, 2, 10])
+async def test_a_failing_release_does_not_block_the_ones_behind_it(
     run: Callable[..., object],
     gateway: FakeDiscogsGateway,
     session_factory: async_sessionmaker[AsyncSession],
+    batch: int,
 ) -> None:
-    gateway.failures["release:22"] = ScraperError("boom")
+    gateway.failures["release:10"] = ScraperError("boom")
 
-    await run(batch=10)  # type: ignore[misc]
+    report, _ = await run(batch=batch)  # type: ignore[misc]
 
-    assert (await stored(session_factory))["fetched"] == [10, 12, 20]
+    assert report.status is TaskStatus.partial
+    assert report.attempt_counters["releases_failed"] == 1
+    assert "releases not fetched: 1" in report.error
+    assert (await stored(session_factory))["fetched"] == [12, 20, 22]
+    assert gateway.count("release:10") == 1
+
+    gateway.failures.clear()
+    report, _ = await run(batch=batch)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert (await stored(session_factory))["fetched"] == EXPECTED_FETCHED
+
+
+async def test_releases_failing_in_a_row_end_the_run(
+    run: Callable[..., object], gateway: FakeDiscogsGateway
+) -> None:
+    ids = range(100, 100 + MAX_CONSECUTIVE_FAILURES + 2)
+    gateway.label_pages[LABEL] = [listing(1, 1, releases=tuple(ListedRelease(id=i) for i in ids))]
+    gateway.failures = {f"release:{i}": ScraperError("network is down") for i in ids}
+
+    report, _ = await run(DiscogsRequest(DiscogsTarget.label, LABEL))  # type: ignore[misc]
+
+    assert report.status is TaskStatus.failed
+    assert report.error == "network is down"
+    assert gateway.count("release:") == MAX_CONSECUTIVE_FAILURES
+
+
+async def test_no_transaction_is_open_during_a_request(
+    session_factory: async_sessionmaker[AsyncSession],
+    gateway: FakeDiscogsGateway,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A request may wait minutes for the rate limit; locks must not wait with it."""
+    open_units = 0
+
+    class CountedUnitOfWork(SqlAlchemyDiscogsUnitOfWork):
+        async def __aenter__(self) -> Self:
+            nonlocal open_units
+            open_units += 1
+            return await super().__aenter__()
+
+        async def __aexit__(
+            self,
+            exc_type: type[BaseException] | None,
+            exc: BaseException | None,
+            tb: TracebackType | None,
+        ) -> None:
+            nonlocal open_units
+            open_units -= 1
+            await super().__aexit__(exc_type, exc, tb)
+
+    during_requests: list[int] = []
+    record = gateway._call
+
+    def call(key: str) -> None:
+        during_requests.append(open_units)
+        record(key)
+
+    monkeypatch.setattr(gateway, "_call", call)
+
+    await ScrapeDiscogsUseCase(
+        gateway,
+        lambda task_id=None: CountedUnitOfWork(session_factory, task_id=task_id),
+        stop=StopController(),
+    ).execute(DiscogsRequest(DiscogsTarget.artist, ARTIST))
+
+    assert during_requests
+    assert set(during_requests) == {0}
 
 
 async def test_quota_stops_cleanly_as_partial(

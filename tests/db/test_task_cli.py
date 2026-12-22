@@ -165,7 +165,8 @@ def test_task_output_for_discogs_holds_no_content_and_no_token(
             assert result.exit_code == 0, result.output
             for hidden in ("Band", "Release ", "Master twelve", TOKEN):
                 assert hidden not in result.output
-    assert cli("task", "show", task_id)["task"]["error"] == "boom"
+    error = cli("task", "show", task_id)["task"]["error"]
+    assert error == "releases not fetched: 1; the next run tries them again"
     assert logs
     assert TOKEN not in str(logs)
 

@@ -10,6 +10,7 @@ from uyecat.app.deepen import DeepenReport, DeepenRequest, DeepenUseCase
 from uyecat.app.dto import ScrapeReport, ScrapeRequest
 from uyecat.app.queries import ShowTaskUseCase
 from uyecat.app.scan_library import (
+    OWNED_ONLY_SCOPE,
     LibrarySource,
     ScanLibraryUseCase,
     ScanReport,
@@ -106,7 +107,7 @@ def _decode(task: ScrapeTask, defaults: ScrapeRequest) -> ResumeSpec:
         request = _scan_request(task, defaults)
         if request.source.task_kind != task.kind:
             raise TaskResumeError("task source does not match its kind")
-        scopes = request.source.scopes + (("user-read-private",) if request.owned_only else ())
+        scopes = request.source.scopes + ((OWNED_ONLY_SCOPE,) if request.owned_only else ())
         return ResumeSpec(task, request, True, scopes)
     if task.kind is TaskKind.deepen:
         return ResumeSpec(task, _deepen_request(task, defaults), True)
@@ -150,7 +151,9 @@ class ResumeTaskUseCase:
             progress=self._progress,
         )
         if isinstance(request, ScrapeRequest):
-            return await artist.execute(request, existing_task=spec.task)
+            return await artist.execute(
+                request, existing_task=spec.task, fresh_since=spec.task.started_at
+            )
         if isinstance(request, LabelRequest):
             if not self._allow_undocumented:
                 raise TaskResumeError(

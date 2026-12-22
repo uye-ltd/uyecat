@@ -79,7 +79,7 @@ uv run uyecat scrape artist "Radiohead"
 | `library playlists` | Your playlists and their contents (`--owned-only` to skip followed ones) |
 | `library playlist <ref>` | One playlist, yours or anyone's |
 | `library deepen` | Walk the full catalog of artists your library already pointed at |
-| `library status` | What is stored and what a sweep still owes; no API calls |
+| `library status` | What is stored and what `library deepen` with the same options still owes; no API calls |
 | `auth login` / `status` / `logout` | Authorize this machine (PKCE) |
 | `search artist <query>` | Look up artists in the Spotify catalog; writes nothing |
 | `show artist <id\|name>` | Print a stored artist, its releases and the tasks that found it |
@@ -100,7 +100,9 @@ since its items were stored is skipped, so re-running the same command after an 
 sweep continues where it stopped instead of paying for the library again; `--force` re-reads
 everything. `--max-playlists`, `--max-artists` and `--max-requests` cut a run down to a slice,
 and Ctrl-C or an exhausted quota ends the task as `partial` with its counters recorded rather
-than killing it mid-playlist. Re-running is how you resume — there is no cursor to manage.
+than killing it mid-playlist. Re-running continues `library playlists` and `library deepen`;
+`scrape artist` and `scrape label` continue with `task resume <id>`, which skips the albums the
+task has already stored. The other library sweeps are cheap and start over.
 
 Walking each artist's full catalog is `library deepen`, a separate command because it is the
 slow half: tens of thousands of requests for a large library. It picks its artists by querying

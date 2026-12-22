@@ -12,6 +12,7 @@ from tests.db.factories import (
     make_artist,
     make_artist_credit,
     make_task,
+    make_track,
     sid,
 )
 from uyecat.domain.models import EntityLink, EntityType, TaskEntityRole
@@ -213,3 +214,32 @@ async def test_links_are_counted_in_table_counts(
     assert (
         await session.execute(select(func.count()).select_from(TaskEntityRow))
     ).scalar_one() == 2
+
+
+async def test_a_stored_album_is_linked_with_everything_on_it(
+    repository: SqlAlchemyRepositories, session: AsyncSession
+) -> None:
+    writer, skipper = make_task(), make_task()
+    for task in (writer, skipper):
+        await repository.tasks.save_task(task)
+    other = "another-album"
+    await repository.catalog.upsert_albums([make_album(), make_album(source_id=sid(other))])
+    guest = make_artist_credit(source_id=sid("guest"))
+    await repository.catalog.upsert_tracks(
+        [make_track(artists=(guest,)), make_track(source_id=sid("t2"), album_source_id=sid(other))]
+    )
+    await repository.provenance.link_entities(
+        skipper.id, EntityType.album, links(ALBUM_ID, role=TaskEntityRole.member)
+    )
+
+    await repository.provenance.link_stored_albums(skipper.id, [sid(ALBUM_ID)])
+    await repository.provenance.link_stored_albums(skipper.id, [sid(ALBUM_ID)])
+
+    assert await repository.provenance.task_entity_counts(skipper.id) == {
+        "album": 1,
+        "track": 1,
+        "artist": 2,
+    }
+    album = next(row for row in await link_rows(session) if row.entity_type is EntityType.album)
+    assert album.role is TaskEntityRole.member  # not demoted
+    assert await repository.provenance.task_entity_counts(writer.id) == {}

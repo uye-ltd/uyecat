@@ -8,7 +8,8 @@ in flight and **re-running the same command continues**:
 2. masters the listing showed, whose editions come from ``/masters/{id}/versions``. A master
    is not an edition and its id is not a release id, so it is only ever a way to find
    releases;
-3. listed releases not fetched yet (stubs), a few per commit.
+3. listed releases not fetched yet (stubs), one per commit. One that fails is stepped over
+   and left for the next run.
 
 A finished run has nothing in any queue, so running it again costs no requests. ``--force``
 restarts the listing and makes every listed release due for a refetch, and that too is
@@ -21,7 +22,7 @@ Every run is a task in ``ops.tasks``, with its counters and links committed toge
 data they describe. ``discogs.sync_state`` is only the bookmark: where the next run goes on.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -30,7 +31,7 @@ from uuid import UUID, uuid4
 import structlog
 
 from uyecat.app.source_task_scope import discogs_links, discogs_target
-from uyecat.app.stop import StopController, StopReason
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
 from uyecat.app.tasks import (
     RESTARTED,
     TaskRun,
@@ -40,8 +41,11 @@ from uyecat.app.tasks import (
     without_requests,
 )
 from uyecat.domain.discogs import (
+    DiscogsArtist,
     DiscogsEntityType,
     DiscogsFetched,
+    DiscogsLabel,
+    DiscogsRelease,
     DiscogsTarget,
     ListingPage,
     PendingMaster,
@@ -49,7 +53,6 @@ from uyecat.domain.discogs import (
 from uyecat.domain.discogs_ports import (
     DiscogsGateway,
     DiscogsRepository,
-    DiscogsUnitOfWork,
     DiscogsUnitOfWorkFactory,
 )
 from uyecat.domain.errors import QuotaExhaustedError, ScraperError
@@ -65,6 +68,7 @@ log = structlog.get_logger(__name__)
 
 MAIN_ROLE = "Main"
 MASTER_BATCH = 20
+RELEASES_FAILED = "releases_failed"
 TASK_KIND_OF_TARGET = {
     DiscogsTarget.artist: TaskKind.artist_catalog,
     DiscogsTarget.label: TaskKind.label,
@@ -152,9 +156,12 @@ class ScrapeDiscogsUseCase:
                 failed = True
                 error = str(exc)
             reason = self._stop.check()
+            missed = run.counters[RELEASES_FAILED]
+            if missed and error is None:
+                error = f"releases not fetched: {missed}; the next run tries them again"
             if failed:
                 status = TaskStatus.failed
-            elif reason is not None:
+            elif reason is not None or missed:
                 status = TaskStatus.partial
             else:
                 status = TaskStatus.succeeded
@@ -206,26 +213,29 @@ class ScrapeDiscogsUseCase:
 
     async def _ensure_entity(self, request: DiscogsRequest, run: TaskRun) -> None:
         """Fetch the artist or label itself unless it is already stored in full."""
+        target = discogs_target(request.target_type, request.target_id)
         async with self._uow_factory(run.task.id) as uow:
-            repo = uow.discogs
             stored = (
-                await repo.get_artist(request.target_id)
+                await uow.discogs.get_artist(request.target_id)
                 if request.target_type is DiscogsTarget.artist
-                else await repo.get_label(request.target_id)
+                else await uow.discogs.get_label(request.target_id)
             )
-            target = discogs_target(request.target_type, request.target_id)
             if stored is not None and not stored.is_stub and not request.force:
                 await uow.provenance.link_entities(run.task.id, target)
                 await run.commit(uow)
                 return
-            if request.target_type is DiscogsTarget.artist:
-                artist = await self._gateway.get_artist(request.target_id)
-                await repo.upsert_artists([artist.value])
-                await self._store_raw(repo, request, artist)
+        # Fetched outside a transaction: a request may wait minutes for the rate limit.
+        fetched: DiscogsFetched[DiscogsArtist] | DiscogsFetched[DiscogsLabel]
+        if request.target_type is DiscogsTarget.artist:
+            fetched = await self._gateway.get_artist(request.target_id)
+        else:
+            fetched = await self._gateway.get_label(request.target_id)
+        async with self._uow_factory(run.task.id) as uow:
+            if isinstance(fetched.value, DiscogsArtist):
+                await uow.discogs.upsert_artists([fetched.value])
             else:
-                label = await self._gateway.get_label(request.target_id)
-                await repo.upsert_labels([label.value])
-                await self._store_raw(repo, request, label)
+                await uow.discogs.upsert_labels([fetched.value])
+            await self._store_raw(uow.discogs, request, fetched)
             await uow.provenance.link_entities(run.task.id, target)
             run.counters["entity_fetched"] += 1
             await run.commit(uow)
@@ -338,53 +348,70 @@ class ScrapeDiscogsUseCase:
             page = listing.page + 1
 
     async def _fetch_releases(self, request: DiscogsRequest, run: TaskRun) -> None:
+        """Fetch what is due, one release per transaction, stepping over the ones that fail.
+
+        A failed release stays in the queue for the next run, behind nothing: ``after_id``
+        keeps this run moving past it.
+        """
+        after_id = 0
+        failures = 0
         while True:
             async with self._uow_factory(run.task.id) as uow:
                 ids = await uow.discogs.unfetched_release_ids(
-                    request.target_type, request.target_id, limit=self._release_batch
+                    request.target_type,
+                    request.target_id,
+                    after_id=after_id,
+                    limit=self._release_batch,
                 )
-                if not ids:
-                    return
-                handled: list[int] = []
-                try:
-                    for release_id in ids:
-                        if self._stopped():
-                            break
-                        await self._fetch_release(uow.discogs, request, release_id, run)
-                        handled.append(release_id)
-                except ScraperError:
-                    # Keep what this batch already holds; the error is handled by the caller.
-                    await self._commit_releases(uow, run, handled)
-                    raise
-                await self._commit_releases(uow, run, handled)
-            if self._stopped():
+            if not ids:
                 return
+            for release_id in ids:
+                if self._stopped():
+                    return
+                after_id = release_id
+                try:
+                    fetched = await self._gateway.get_release(release_id)
+                except QuotaExhaustedError:
+                    raise
+                except ScraperError as exc:
+                    log.warning("could not fetch release", release_id=release_id, error=str(exc))
+                    await self._record_failure(run)
+                    failures += 1
+                    if failures == MAX_CONSECUTIVE_FAILURES:
+                        raise
+                    continue
+                failures = 0
+                await self._store_release(request, release_id, fetched, run)
 
-    async def _commit_releases(
-        self, uow: DiscogsUnitOfWork, run: TaskRun, handled: Sequence[int]
-    ) -> None:
-        """Link the batch as members: they were listed, perhaps by an earlier task."""
-        links = discogs_links(DiscogsEntityType.release, handled, role=TaskEntityRole.member)
-        await uow.provenance.link_entities(run.task.id, links)
-        await run.commit(uow)
+    async def _record_failure(self, run: TaskRun) -> None:
+        run.counters[RELEASES_FAILED] += 1
+        async with self._uow_factory(run.task.id) as uow:
+            await run.commit(uow)
 
-    async def _fetch_release(
+    async def _store_release(
         self,
-        repo: DiscogsRepository,
         request: DiscogsRequest,
         release_id: int,
+        fetched: DiscogsFetched[DiscogsRelease] | None,
         run: TaskRun,
     ) -> None:
-        fetched = await self._gateway.get_release(release_id)
         if fetched is not None and fetched.value.id != release_id:
             # Never store one id's data under another, and never ask for it again.
             log.warning("discogs answered with another release", asked=release_id)
             fetched = None
-        if fetched is None:
-            await repo.mark_gone(DiscogsEntityType.release, release_id)
-            run.counters["releases_gone"] += 1
-            return
-        await repo.upsert_release(fetched.value)
-        await self._store_raw(repo, request, fetched)
-        run.counters["releases_fetched"] += 1
-        self._stop.note_unit()
+        async with self._uow_factory(run.task.id) as uow:
+            if fetched is None:
+                await uow.discogs.mark_gone(DiscogsEntityType.release, release_id)
+                run.counters["releases_gone"] += 1
+            else:
+                await uow.discogs.upsert_release(fetched.value)
+                await self._store_raw(uow.discogs, request, fetched)
+                run.counters["releases_fetched"] += 1
+            # A member: it was listed, perhaps by an earlier task.
+            links = discogs_links(
+                DiscogsEntityType.release, [release_id], role=TaskEntityRole.member
+            )
+            await uow.provenance.link_entities(run.task.id, links)
+            await run.commit(uow)
+        if fetched is not None:
+            self._stop.note_unit()

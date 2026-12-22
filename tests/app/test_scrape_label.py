@@ -246,3 +246,60 @@ async def test_the_year_filter_reaches_the_search(
     await make_use_case().execute(LabelRequest(label=LABEL, years=(1990, 1999)))
 
     assert gateway.label_searches == [(LABEL, (1990, 1999))]
+
+
+async def test_a_resumed_label_advances_on_any_budget_and_keeps_its_members(
+    gateway: FakeGateway,
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., ScrapeLabelUseCase],
+) -> None:
+    ids = [f"album-{index}" for index in range(5)]
+    gateway.albums = {
+        value: make_album(source_id=sid(value), label="Warp" if index % 2 else "Other")
+        for index, value in enumerate(ids)
+    }
+    offer(gateway, *ids)
+
+    def limited() -> StopController:
+        stop = StopController(RunLimits(max_units=1))
+        stop.note_unit()  # spent before the first batch, as a long search would
+        return stop
+
+    report = await make_use_case(limited(), batch_size=2).execute(LabelRequest(label=LABEL))
+    attempts = 1
+    while report.status is TaskStatus.partial:
+        report = await make_use_case(limited(), batch_size=2).execute(
+            LabelRequest(label=LABEL), existing_task=repository.tasks[0]
+        )
+        attempts += 1
+        assert attempts < 5
+
+    assert report.status is TaskStatus.succeeded
+    assert sorted(value for batch in gateway.album_batches for value in batch) == ids
+    assert report.counters["confirmed"] == 2
+    roles = {value: role_of(repository, value) for value in ids}
+    assert [value for value, role in roles.items() if role is TaskEntityRole.member] == [
+        "album-1",
+        "album-3",
+    ]
+
+
+async def test_an_album_another_task_stored_is_confirmed_by_its_stored_label(
+    gateway: FakeGateway,
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., ScrapeLabelUseCase],
+) -> None:
+    offer(gateway, ALBUM_ID)
+    stop = StopController()
+    stop.request(StopReason.interrupted)
+    gateway.albums = {ALBUM_ID: make_album(label="Warp")}
+    request = LabelRequest(label=LABEL)
+    await make_use_case(stop).execute(request)
+    await repository.upsert_albums([make_album(label="Warp")])
+    await repository.mark_albums_completed([sid(ALBUM_ID)], request.album_profile, NOW)
+
+    report = await make_use_case().execute(request, existing_task=repository.tasks[0])
+
+    assert report.status is TaskStatus.succeeded
+    assert gateway.album_batches == []
+    assert role_of(repository, ALBUM_ID) is TaskEntityRole.member

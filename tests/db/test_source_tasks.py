@@ -262,13 +262,14 @@ async def test_discogs_continues_in_the_same_task_and_counts_nothing_twice(
     assert await roles(session_factory, DiscogsTaskEntityRow, found[-1].id) == DISCOGS_ROLES
 
 
-async def test_a_failed_discogs_run_keeps_its_error_and_resumes(
+async def test_a_discogs_run_that_missed_a_release_says_so_and_resumes(
     session_factory: Factory, gateway: FakeDiscogsGateway
 ) -> None:
     gateway.failures["release:22"] = ScraperError("boom")
     await discogs(session_factory, gateway)
     failed = await only_task(session_factory)
-    assert (failed.status, failed.error) == (TaskStatus.failed, "boom")
+    assert failed.status is TaskStatus.partial
+    assert failed.error == "releases not fetched: 1; the next run tries them again"
     assert failed.counters["releases_fetched"] == 3
     gateway.failures.clear()
 
@@ -592,7 +593,7 @@ async def test_a_build_refused_by_another_does_not_touch_its_task(
     assert loser.status is TaskStatus.failed
 
 
-async def test_deepen_and_library_status_count_spotify_tasks_only(
+async def test_deepen_counts_spotify_tasks_only(
     session_factory: Factory,
 ) -> None:
     """Discogs shares the kinds `artist_catalog` and `label` with Spotify."""
@@ -617,17 +618,16 @@ async def test_deepen_and_library_status_count_spotify_tasks_only(
                 )
             )
 
-        async def owed() -> tuple[int, int]:
-            count = await store.queries.count_artists_to_deepen(
+        async def owed() -> int:
+            return await store.queries.count_artists_to_deepen(
                 sources=[TaskKind.artist_catalog], scope=DeepScope.all, stale_before=old
             )
-            return count, (await store.queries.library_status(old)).deepen_remaining
 
         await link(theirs.id)
-        assert await owed() == (0, 0)
+        assert await owed() == 0
         await store.tasks.save_task(ours)
         await link(ours.id)
-        assert await owed() == (1, 1)
+        assert await owed() == 1
 
 
 async def test_the_history_is_filtered_by_source(

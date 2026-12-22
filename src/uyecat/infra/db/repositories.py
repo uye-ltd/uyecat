@@ -4,14 +4,16 @@ Parent rows are upserted with ``ON CONFLICT DO UPDATE``; child collections are r
 wholesale so a re-scrape never leaves orphaned images, credits or markets behind.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from uyecat.domain.models import (
     Album,
+    AlbumProfile,
     Artist,
     ArtistAlbumLink,
     ArtistCredit,
@@ -25,8 +27,10 @@ from uyecat.domain.models import (
 )
 from uyecat.infra.db import mappers
 from uyecat.infra.db.chunks import chunked
+from uyecat.infra.db.identity import SourceKey
 from uyecat.infra.db.models import (
     AlbumArtistRow,
+    AlbumCompletionRow,
     AlbumCopyrightRow,
     AlbumImageRow,
     AlbumMarketRow,
@@ -97,26 +101,8 @@ class SqlAlchemyCatalogRepository(SqlRepositoryBase):
     async def upsert_albums(self, albums: Sequence[Album]) -> None:
         if not albums:
             return
-        now = self._clock()
-        keys = await self._identity.resolve(EntityType.album, [a.source_id for a in albums])
-        await self._identity.update_links(EntityType.album, [a.source_id for a in albums])
-        credit_keys = await self._identity.resolve(
-            EntityType.artist, [c.source_id for a in albums for c in a.artists]
-        )
-        await self._upsert(
-            AlbumRow, [mappers.album_row(a, keys[a.source_id.key], now) for a in albums]
-        )
-        album_ids = [keys[a.source_id.key] for a in albums]
-        await self._replace_children(
-            AlbumImageRow,
-            AlbumImageRow.album_id,
-            album_ids,
-            [
-                row
-                for a in albums
-                for row in mappers.image_rows("album_id", keys[a.source_id.key], a.images)
-            ],
-        )
+        keys = await self._write_albums(albums, mappers.album_row)
+        album_ids = list(keys.values())
         await self._replace_children(
             AlbumCopyrightRow,
             AlbumCopyrightRow.album_id,
@@ -131,24 +117,6 @@ class SqlAlchemyCatalogRepository(SqlRepositoryBase):
                 for a in albums
                 for i, c in enumerate(a.copyrights)
             ],
-        )
-        await self._replace_children(
-            AlbumArtistRow,
-            AlbumArtistRow.album_id,
-            album_ids,
-            _dedupe(
-                [
-                    {
-                        "album_id": keys[a.source_id.key],
-                        "artist_id": credit_keys[credit.source_id.key],
-                        "position": i,
-                    }
-                    for a in albums
-                    for i, credit in enumerate(a.artists)
-                ],
-                "album_id",
-                "artist_id",
-            ),
         )
         await self._replace_children(
             AlbumMarketRow,
@@ -167,19 +135,21 @@ class SqlAlchemyCatalogRepository(SqlRepositoryBase):
         Writes only what a simplified payload carries, so an album already fetched in full
         keeps its label, popularity, copyrights and external ids.
         """
-        if not albums:
-            return
+        if albums:
+            await self._write_albums(albums, mappers.album_stub_row)
+
+    async def _write_albums(
+        self, albums: Sequence[Album], to_row: Callable[[Album, int, datetime], dict[str, Any]]
+    ) -> dict[SourceKey, int]:
+        """Write what a full and a simplified album both carry; return their internal ids."""
         now = self._clock()
         keys = await self._identity.resolve(EntityType.album, [a.source_id for a in albums])
         await self._identity.update_links(EntityType.album, [a.source_id for a in albums])
         credit_keys = await self._identity.resolve(
             EntityType.artist, [c.source_id for a in albums for c in a.artists]
         )
-        await self._upsert(
-            AlbumRow,
-            [mappers.album_stub_row(a, keys[a.source_id.key], now) for a in albums],
-        )
-        album_ids = [keys[a.source_id.key] for a in albums]
+        await self._upsert(AlbumRow, [to_row(a, keys[a.source_id.key], now) for a in albums])
+        album_ids = list(keys.values())
         await self._replace_children(
             AlbumImageRow,
             AlbumImageRow.album_id,
@@ -208,6 +178,7 @@ class SqlAlchemyCatalogRepository(SqlRepositoryBase):
                 "artist_id",
             ),
         )
+        return keys
 
     async def upsert_artist_album_links(self, links: Sequence[ArtistAlbumLink]) -> None:
         if not links:
@@ -373,6 +344,22 @@ class SqlAlchemyCatalogRepository(SqlRepositoryBase):
                     "profile": profile.key,
                     "completed_at": completed_at,
                 }
+            ],
+        )
+
+    async def mark_albums_completed(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, completed_at: datetime
+    ) -> None:
+        keys = await self._identity.resolve(EntityType.album, albums)
+        await self._upsert(
+            AlbumCompletionRow,
+            [
+                {
+                    "album_id": keys[album.key],
+                    "profile": profile.key,
+                    "completed_at": completed_at,
+                }
+                for album in albums
             ],
         )
 

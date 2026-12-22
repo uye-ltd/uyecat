@@ -62,12 +62,13 @@ class ScrapeArtistUseCase:
         *,
         parent_id: UUID | None = None,
         existing_task: ScrapeTask | None = None,
-        stop: StopController | None = None,
+        fresh_since: datetime | None = None,
     ) -> ScrapeReport:
-        if stop is not None:
-            self._stop = stop
-        artist_id = await self._resolve_artist_id(request)
-        fetched_artist = await self._gateway.get_artist(artist_id)
+        """Walk one artist. Albums stored in full since *fresh_since* are not fetched again.
+
+        Without it everything is fetched. A resumed task passes its own start.
+        """
+        fetched_artist = await self._fetch_artist(request)
         artist = fetched_artist.value
         task = existing_task or self._new_task(artist, request, parent_id)
         async with guard_task(self._uow_factory, task, self._clock, enabled=not request.dry_run):
@@ -95,16 +96,29 @@ class ScrapeArtistUseCase:
             if request.dry_run:
                 return self._report(task, artist, TaskStatus.succeeded, counters, dry_run=True)
 
-            status, error = await self._scrape_releases(task, request, links, counters)
+            status, error = await self._scrape_releases(task, request, links, counters, fresh_since)
+            # Walked to the end, even if some releases are gone: asking again changes nothing.
+            walked = status is TaskStatus.succeeded
+            if walked and (counters["albums_missing"] or counters["tracks_missing"]):
+                status = TaskStatus.partial
             report = self._report(task, artist, status, counters, error=error)
             async with self._uow_factory(task.id) as uow:
-                if status is TaskStatus.succeeded:
+                if walked:
                     await uow.catalog.mark_catalog_completed(
                         artist.source_id, request.profile, self._clock()
                     )
                 await uow.tasks.save_task(task)
                 await uow.commit()
             return report
+
+    async def _fetch_artist(self, request: ScrapeRequest) -> Fetched[Artist]:
+        """Read the artist. There is no task yet, so a refusal here is only remembered."""
+        try:
+            return await self._gateway.get_artist(await self._resolve_artist_id(request))
+        except QuotaExhaustedError as exc:
+            if not request.dry_run:
+                await remember(self._uow_factory, exc)
+            raise
 
     async def _resolve_artist_id(self, request: ScrapeRequest) -> str:
         reference = self._parse_reference(request.reference)
@@ -132,12 +146,17 @@ class ScrapeArtistUseCase:
         request: ScrapeRequest,
         links: Sequence[ArtistAlbumLink],
         counters: Counter[str],
+        fresh_since: datetime | None,
     ) -> tuple[TaskStatus, str | None]:
         try:
+            if fresh_since is not None:
+                links = await self._skip_completed(task, request, links, counters, fresh_since)
+            progressed = False
             for chunk in batched(links, self._album_batch_size, strict=False):
-                if self._stop.check():
+                if self._stop.check_after(progressed=progressed):
                     return TaskStatus.partial, None
                 await self._process_album_batch(task, request, chunk, counters)
+                progressed = True
                 self._progress.advance(len(chunk))
                 if task.parent_id is None:
                     self._stop.note_unit(len(chunk))
@@ -155,9 +174,30 @@ class ScrapeArtistUseCase:
         except ScraperError as exc:
             log.exception("scrape failed", error=str(exc))
             return TaskStatus.failed, str(exc)
-        if counters["albums_missing"] or counters["tracks_missing"]:
-            return TaskStatus.partial, None
         return TaskStatus.succeeded, None
+
+    async def _skip_completed(
+        self,
+        task: ScrapeTask,
+        request: ScrapeRequest,
+        links: Sequence[ArtistAlbumLink],
+        counters: Counter[str],
+        fresh_since: datetime,
+    ) -> list[ArtistAlbumLink]:
+        """Record the releases that are stored already and return the ones still to fetch."""
+        async with self._uow_factory(task.id) as uow:
+            completed = await uow.queries.completed_albums(
+                [link.album_source_id for link in links], request.album_profile, fresh_since
+            )
+            done = {album.source_id.value for album in completed}
+            await uow.catalog.upsert_artist_album_links(
+                [link for link in links if link.album_source_id.value in done]
+            )
+            await uow.provenance.link_stored_albums(task.id, [a.source_id for a in completed])
+            counters["albums_skipped"] = len(done)
+            await commit_progress(uow, task, counters)
+        self._progress.advance(len(done))
+        return [link for link in links if link.album_source_id.value not in done]
 
     async def _process_album_batch(
         self,
@@ -218,6 +258,9 @@ class ScrapeArtistUseCase:
             await uow.catalog.upsert_albums(batch.albums)
             await uow.catalog.upsert_artist_album_links(links)
             await uow.catalog.upsert_tracks(batch.tracks)
+            await uow.catalog.mark_albums_completed(
+                [album.source_id for album in batch.albums], request.album_profile, self._clock()
+            )
             if request.store_raw_payloads:
                 await uow.payloads.upsert_raw_payloads(batch.raw)
             staged = counters + batch.counters
@@ -276,6 +319,7 @@ class ScrapeArtistUseCase:
             finished_at=task.finished_at,
             counters=dict(task.counters),
             attempt_counters=dict(counters),
+            stop_reason=self._stop.check() if status is TaskStatus.partial else None,
             error=error,
             dry_run=dry_run,
         )
@@ -287,11 +331,3 @@ def _stopped(task: ScrapeTask, counters: Counter[str], now: datetime) -> ScrapeT
     task.attempt_counters = dict(counters)
     task.finished_at = now
     return task
-
-
-def _resume(task: ScrapeTask) -> None:
-    """Reopen the same logical task while retaining its accumulated work."""
-    task.status = TaskStatus.running
-    task.finished_at = None
-    task.error = None
-    task.attempt_counters = {}

@@ -13,10 +13,7 @@ from uyecat.app.deepen import (
     DeepenUseCase,
     kinds_for,
 )
-from uyecat.app.queries import (
-    LibraryStatusUseCase,
-    LibraryView,
-)
+from uyecat.app.library_status import LibraryStatusUseCase, LibraryView
 from uyecat.app.scan_library import (
     OWNED_ONLY_SCOPE,
     LibrarySource,
@@ -30,7 +27,7 @@ from uyecat.cli.presentation.library import render, render_deepen, render_status
 from uyecat.cli.progress import progress_for
 from uyecat.cli.runner import resolve_format, run_with_context
 from uyecat.core.container import AppContext, AuthMode
-from uyecat.core.settings import parse_album_groups
+from uyecat.core.settings import ScrapeSettings, parse_album_groups
 from uyecat.domain.models import DeepScope, LibraryStatus, TaskStatus
 from uyecat.infra.spotify.refs import parse_playlist_ref
 from uyecat.utils.console import get_console
@@ -40,30 +37,54 @@ app = Typer(help="Read your own Spotify account: library sources and playlists."
 console = get_console()
 log = structlog.get_logger(__name__)
 
-SECONDS_PER_MINUTE = 60
-MINUTES_PER_HOUR = 60
-
 MaxRequests = Annotated[
     int | None,
     Option("--max-requests", min=1, help="Stop once this run has spent that many requests."),
 ]
 
+DeepenSources = Annotated[
+    list[DeepenSource] | None,
+    Option("--from", help="Where the artists were seen. Repeatable."),
+]
+DeepenArtists = Annotated[
+    DeepScope,
+    Option("--artists", help="Only the act a release is credited to, or every credit."),
+]
+StaleAfter = Annotated[
+    int,
+    Option("--stale-after", min=0, help="Days before a fetched artist is worth redoing."),
+]
+IncludeGroups = Annotated[
+    str | None,
+    Option("--include-groups", "-g", help="Release groups to walk. `appears_on` is 75%."),
+]
+FullTracks = Annotated[
+    bool,
+    Option("--full-tracks/--no-full-tracks", help="Also fetch each track for its ISRC."),
+]
+
 
 @app.command("followed")
 def followed(ctx: Context, max_requests: MaxRequests = None) -> None:
-    """Scrape the artists you follow."""
+    """Scrape the artists you follow. Always reads the list from the start."""
     _run(ctx, ScanRequest(source=LibrarySource.followed_artists), max_requests=max_requests)
 
 
 @app.command("saved-tracks")
 def saved_tracks(ctx: Context, max_requests: MaxRequests = None) -> None:
-    """Scrape your Liked Songs, with the albums and artists behind them."""
+    """Scrape your Liked Songs, with the albums and artists behind them.
+
+    Always reads the list from the start, so a run cut short is not continued by the next.
+    """
     _run(ctx, ScanRequest(source=LibrarySource.saved_tracks), max_requests=max_requests)
 
 
 @app.command("saved-albums")
 def saved_albums(ctx: Context, max_requests: MaxRequests = None) -> None:
-    """Scrape your saved albums, including the tracks on them."""
+    """Scrape your saved albums, including the tracks on them.
+
+    Always reads the list from the start, so a run cut short is not continued by the next.
+    """
     _run(ctx, ScanRequest(source=LibrarySource.saved_albums), max_requests=max_requests)
 
 
@@ -109,26 +130,11 @@ def playlist(
 @app.command("deepen")
 def deepen(
     ctx: Context,
-    sources: Annotated[
-        list[DeepenSource] | None,
-        Option("--from", help="Where the artists were seen. Repeatable."),
-    ] = None,
-    scope: Annotated[
-        DeepScope,
-        Option("--artists", help="Only the act a release is credited to, or every credit."),
-    ] = DeepScope.primary,
-    stale_after: Annotated[
-        int,
-        Option("--stale-after", min=0, help="Days before a fetched artist is worth redoing."),
-    ] = DEFAULT_STALE_AFTER.days,
-    include_groups: Annotated[
-        str | None,
-        Option("--include-groups", "-g", help="Release groups to walk. `appears_on` is 75%."),
-    ] = None,
-    full_tracks: Annotated[
-        bool,
-        Option("--full-tracks/--no-full-tracks", help="Also fetch each track for its ISRC."),
-    ] = False,
+    sources: DeepenSources = None,
+    scope: DeepenArtists = DeepScope.primary,
+    stale_after: StaleAfter = DEFAULT_STALE_AFTER.days,
+    include_groups: IncludeGroups = None,
+    full_tracks: FullTracks = False,
     max_artists: Annotated[
         int | None,
         Option("--max-artists", min=1, help="Stop after this many artists this run."),
@@ -148,28 +154,24 @@ def deepen(
     quarters of an average artist's releases are `appears_on`, other people's records.
     """
     fmt = resolve_format(ctx)
-    chosen = sources or [DeepenSource.all]
 
     async def handler(context: AppContext) -> DeepenReport:
-        request = DeepenRequest(
-            sources=kinds_for(chosen),
+        request = _deepen_request(
+            context.settings.scrape,
+            sources=sources,
             scope=scope,
-            stale_after=timedelta(days=stale_after),
-            market=context.settings.scrape.market,
-            include_groups=(
-                parse_album_groups(include_groups)
-                if include_groups
-                else context.settings.scrape.album_groups
-            ),
-            fetch_tracks=context.settings.scrape.fetch_tracks,
-            fetch_full_tracks=full_tracks and context.settings.scrape.fetch_full_tracks,
-            store_raw_payloads=context.settings.scrape.store_raw_payloads,
+            stale_after=stale_after,
+            include_groups=include_groups,
+            full_tracks=full_tracks,
             dry_run=dry_run,
         )
         with progress_for(fmt, console, "Artists") as progress:
             use_case = DeepenUseCase(
                 ScrapeArtistUseCase(
-                    context.gateway, context.uow_factory, parse_reference=context.parse_reference
+                    context.gateway,
+                    context.uow_factory,
+                    parse_reference=context.parse_reference,
+                    stop=context.stop,
                 ),
                 context.uow_factory,
                 stop=context.stop,
@@ -191,19 +193,57 @@ def deepen(
 @app.command("status")
 def status(
     ctx: Context,
-    stale_after: Annotated[
-        int,
-        Option("--stale-after", min=0, help="Days before a fetched artist counts as owed."),
-    ] = DEFAULT_STALE_AFTER.days,
+    sources: DeepenSources = None,
+    scope: DeepenArtists = DeepScope.primary,
+    stale_after: StaleAfter = DEFAULT_STALE_AFTER.days,
+    include_groups: IncludeGroups = None,
+    full_tracks: FullTracks = False,
 ) -> None:
-    """Report what is stored and what a sweep still owes. Reads only the database."""
+    """Report what is stored and what `deepen` still owes. Reads only the database.
+
+    An artist is owed until walked with the options asked for, so pass the ones you give
+    `library deepen`: an artist walked for albums alone is still owed its singles.
+    """
     fmt = resolve_format(ctx)
 
     async def handler(context: AppContext) -> LibraryView:
-        return await LibraryStatusUseCase(context.uow_factory).execute(timedelta(days=stale_after))
+        request = _deepen_request(
+            context.settings.scrape,
+            sources=sources,
+            scope=scope,
+            stale_after=stale_after,
+            include_groups=include_groups,
+            full_tracks=full_tracks,
+        )
+        return await LibraryStatusUseCase(context.uow_factory).execute(request)
 
     view = run_with_context(handler)
     render_output(_status_dict(view), fmt, text_render=lambda: render_status(view, stale_after))
+
+
+def _deepen_request(
+    scrape: ScrapeSettings,
+    *,
+    sources: list[DeepenSource] | None,
+    scope: DeepScope,
+    stale_after: int,
+    include_groups: str | None,
+    full_tracks: bool,
+    dry_run: bool = False,
+) -> DeepenRequest:
+    return DeepenRequest(
+        sources=kinds_for(sources or [DeepenSource.all]),
+        scope=scope,
+        stale_after=timedelta(days=stale_after),
+        market=scrape.market,
+        include_groups=(
+            parse_album_groups(include_groups) if include_groups else scrape.album_groups
+        ),
+        fetch_tracks=scrape.fetch_tracks,
+        fetch_full_tracks=full_tracks and scrape.fetch_full_tracks,
+        store_raw_payloads=scrape.store_raw_payloads,
+        dry_run=dry_run,
+    )
 
 
 def _run(
@@ -250,7 +290,12 @@ def _run(
 
 
 def _status_dict(view: LibraryView) -> dict[str, object]:
-    return {"quota": view.quota.as_dict(), **_counts_dict(view.status)}
+    return {
+        "quota": view.quota.as_dict(),
+        **_counts_dict(view.status),
+        "deepen_remaining": view.cost.artists,
+        "deepen_estimated_requests": view.cost.requests,
+    }
 
 
 def _counts_dict(view: LibraryStatus) -> dict[str, object]:
@@ -264,5 +309,4 @@ def _counts_dict(view: LibraryStatus) -> dict[str, object]:
         "artists_never_fetched": view.artists_never_fetched,
         "albums": view.albums,
         "tracks": view.tracks,
-        "deepen_remaining": view.deepen_remaining,
     }

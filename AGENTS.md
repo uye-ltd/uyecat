@@ -52,7 +52,7 @@ uv run --group docs mkdocs serve
 `.github/workflows/ci.yml` triggers on push/PR to `main` and `dev`. One job:
 
 - **`ci`** — ruff format check → ruff lint → mypy (`src/` and `tests/`) → `docker compose config`
-  → pytest → pip-audit → trivy (CRITICAL/HIGH CVE scan).
+  → pytest → pip-audit → `mkdocs build` → trivy (CRITICAL/HIGH CVE scan).
 
 Database tests start a throwaway Postgres container via testcontainers, so the job needs Docker
 (present on `ubuntu-latest`). `UYECAT_TEST_DB_URL` reuses an existing database instead.
@@ -74,6 +74,7 @@ src/uyecat/
     app.py                       Root Typer app; global options; registers command groups
     runner.py                    run_with_context()/_discogs()/_bandcamp()/_catalog(): asyncio bridge + exit 1
     progress.py                  Rich adapter for the ProgressReporter port
+    presentation/                Report renderers; `stops.py` says how to continue a stopped run
     callbacks/, commands/        Eager option callbacks; scrape, search, show, db, discogs, bandcamp, catalog, …
   app/
     albums.py                    AlbumFetcher — album ids to stored albums and tracks
@@ -86,6 +87,7 @@ src/uyecat/
     decide.py                    ReviewMatchesUseCase / DecideMatchUseCase — match decisions
     scan_library.py              ScanLibraryUseCase — one source per task, snapshot-gated
     deepen.py                    DeepenUseCase — full catalogue per owed artist, in slices
+    library_status.py            What is stored, and what a deepen with the same options owes
     backfill.py                  BackfillUseCase — bounded replay of raw_payloads
     resume.py, tasks.py          Stored-task validation and shared task lifecycle
     stop.py                      StopController/RunLimits — cooperative stopping and budgets
@@ -107,13 +109,13 @@ src/uyecat/
     errors.py                    ScraperError hierarchy
   infra/
     spotify/                     auth (app-only), user_auth + pkce + callback (PKCE),
-                                 client, pagination, schemas, mappers,
+                                 token_endpoint, client, pagination, parsing, schemas, mappers,
                                  gateway (catalog), library_gateway (/me/*), refs
-    http/                        ratelimit: AsyncTokenBucket, shared by every source
+    http/                        shared by every source: RetryingHttpClient, AsyncTokenBucket
     discogs/                     client (token, 429/5xx), schemas, mappers, gateway, errors
     bandcamp/                    placeholder fetcher/parser (refuse); factory.open_bandcamp plugs in
     db/                          engine, models, identity, mappers, per-capability repositories,
-                                 repository_set, uow, token_store
+                                 repository_set, uow_base, uow, token_store
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
     db/bandcamp/                 models (schema `bandcamp`), mappers, repository, uow
     db/catalog/                  models (schema `catalog`), sources (reader), repository (build),
@@ -123,7 +125,7 @@ src/uyecat/
   core/
     settings.py                  ApiSettings | DbSettings | ScrapeSettings | DiscogsSettings | BandcampSettings
     container.py                 Composition root: app_context(), discogs_/bandcamp_/catalog_context()
-  utils/                         console, log, output, stdin, meta, format, emoji, progress, misc
+  utils/                         console, log, output, meta, format, emoji, progress, misc
 migrations/                      Alembic (async env.py)
 docker/Dockerfile, compose.yaml
 ```
@@ -177,13 +179,20 @@ automatic fallback to the singular endpoints on the first 403/410. Set it to `fa
 mode; the stored result is identical. Deprecated *fields* are always stored when present. See
 `docs/spotify_api.md` before touching `infra/spotify/`.
 
-All HTTP goes through `SpotifyHttpClient`, which owns auth, the token bucket, the concurrency
-semaphore, retries (429 `Retry-After`, 5xx backoff, one 401 refresh) and error mapping.
+All HTTP goes through `SpotifyHttpClient`. It shares `RetryingHttpClient` (`infra/http/client.py`)
+with Discogs: the token bucket, the concurrency limit and retries (429 `Retry-After`, 5xx backoff,
+one 401 refresh) live there, authorization and the error classes in the subclass.
 
 ### Incremental sweeps and stopping
 
 A sweep must survive a rate limit measured in a rolling 30-second window, so nothing assumes one
-run finishes. **Resuming is re-running the same command**; there is no cursor.
+run finishes. `library playlists` and `library deepen` resume by re-running the same command;
+`scrape artist|label` resume with `task resume`; the other library sweeps start over. There is no
+cursor: `album_completions` records per `AlbumProfile` when an album was last stored in full, and
+`completed_albums(..., since)` is what a walk skips (`deepen` passes its stale cutoff, a resumed
+task its own start, a new scrape nothing). A skipped album still gets its `artist_albums` edge and
+its provenance (`link_stored_albums`). Before the first batch of real work `check_after` lets a
+budget pass, or a slice smaller than the listing would never advance.
 
 `playlists.items_snapshot_id` records the snapshot whose items are actually stored, written only
 by `mark_playlist_items_fetched` in the same transaction as `replace_playlist_tracks`. Comparing
@@ -247,7 +256,7 @@ the measured figure is ~588, so `library status` showed a weeks-long run as triv
 nothing has been walked the estimate is `None` and the CLI prints a dash.
 
 `DeepenRequest.fetch_full_tracks` defaults to **False** where `ScrapeRequest` defaults to
-True: the per-track read buys only ISRC and popularity and costs twenty times the rest of an
+True: the per-track read buys only ISRC and popularity and costs five times the rest of an
 album. See `docs/spotify_api.md` for the measurements behind both.
 
 `AlbumFetcher` (`app/albums.py`) is the shared half: an artist walk and a label
@@ -339,7 +348,7 @@ text, JSON, errors and logs. See `docs/catalog.md`.
 Native PG enums. Parents are upserted with
 `ON CONFLICT DO UPDATE`; child collections (images, copyrights, credits, markets, genres) are
 deleted and re-inserted for the parents being written. Collaborator placeholders use
-`ON CONFLICT DO NOTHING` so they never overwrite a fully scraped artist. `raw_payloads` keeps the
+`ON CONFLICT DO UPDATE ... WHERE is_stub`, so they never overwrite a fully scraped artist. `raw_payloads` keeps the
 verbatim JSON, and `uyecat backfill` replays it through the current mappers with no API
 calls — that is what the table is for, so prefer improving a mapper plus a backfill over re-scraping.
 Raw rows carry their source and a stable `row_id`; backfill pages by `(fetched_at, row_id)` and

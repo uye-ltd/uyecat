@@ -14,12 +14,14 @@ from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     Album,
     AlbumGroup,
+    AlbumProfile,
     Artist,
     ArtistAlbumLink,
     ArtistCandidate,
     ArtistCredit,
     CatalogProfile,
     CatalogShape,
+    CompletedAlbum,
     DataSource,
     DeepScope,
     EntityLink,
@@ -84,6 +86,7 @@ class FakeCatalogRepository:
     items_fetched_at: dict[str, datetime] = field(default_factory=dict)
     artist_fetched_at: dict[str, datetime] = field(default_factory=dict)
     completions: dict[tuple[str, str], datetime] = field(default_factory=dict)
+    album_completions: dict[tuple[str, str], datetime] = field(default_factory=dict)
     limits: dict[str, RateLimit] = field(default_factory=dict)
     raw: list[RawPayload] = field(default_factory=list)
     tasks: list[ScrapeTask] = field(default_factory=list)
@@ -284,6 +287,7 @@ class FakeCatalogRepository:
 
     async def find_artists_by_name(self, name: str, limit: int) -> list[Artist]:
         matches = [a for a in self.artists.values() if name.lower() in a.name.lower()]
+        matches.sort(key=lambda a: a.name.lower() != name.lower())
         return matches[:limit]
 
     async def artist_album_links(
@@ -416,6 +420,37 @@ class FakeCatalogRepository:
     ) -> None:
         self.completions[(artist.value, profile.key)] = completed_at
 
+    async def mark_albums_completed(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, completed_at: datetime
+    ) -> None:
+        for album in albums:
+            self.album_completions[(album.value, profile.key)] = completed_at
+
+    async def completed_albums(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, since: datetime
+    ) -> list[CompletedAlbum]:
+        return [
+            CompletedAlbum(source_id=album, label=self.albums[album.value].label)
+            for album in albums
+            if any(
+                (done := self.album_completions.get((album.value, key))) is not None
+                and done >= since
+                for key in profile.satisfied_by
+            )
+        ]
+
+    async def link_stored_albums(self, task_id: UUID, albums: Sequence[SourceId]) -> None:
+        wanted = {album.value for album in albums}
+        tracks = [t for t in self.tracks.values() if t.album_source_id.value in wanted]
+        artists = [c for value in wanted for c in self.albums[value].artists]
+        artists += [credit for track in tracks for credit in track.artists]
+        for entity_type, found in (
+            (EntityType.album, albums),
+            (EntityType.track, [track.source_id for track in tracks]),
+            (EntityType.artist, [credit.source_id for credit in artists]),
+        ):
+            await self.link_entities(task_id, entity_type, [EntityLink(source_id=s) for s in found])
+
     async def record_rate_limit(self, limit: RateLimit) -> None:
         self.limits[limit.endpoint_group] = limit
 
@@ -426,7 +461,7 @@ class FakeCatalogRepository:
         artists = {artist_id for artist_id, _ in self.links}
         return CatalogShape(walked_artists=len(artists), album_edges=len(self.links))
 
-    async def library_status(self, stale_before: datetime) -> LibraryStatus:
+    async def library_status(self) -> LibraryStatus:
         counts = await self.table_counts()
         return LibraryStatus(
             playlists=counts["playlists"],
@@ -436,11 +471,6 @@ class FakeCatalogRepository:
             artists_fetched=len(self.artist_fetched_at),
             albums=counts["albums"],
             tracks=counts["tracks"],
-            deepen_remaining=len(
-                await self.artists_to_deepen(
-                    sources=list(TaskKind), scope=DeepScope.all, stale_before=stale_before
-                )
-            ),
         )
 
     async def table_counts(self) -> dict[str, int]:
@@ -519,6 +549,7 @@ class FakeGateway:
     fail_on_album: str | None = None
     # Raised instead of serving the entity, to stand in for an upstream refusal.
     artist_failure: Exception | None = None
+    artist_failures: dict[str, Exception] = field(default_factory=dict)
     album_failure: Exception | None = None
     label_search_failure: Exception | None = None
 
@@ -530,7 +561,10 @@ class FakeGateway:
         self.artist_calls += 1
         if self.artist_failure is not None:
             raise self.artist_failure
-        return wrap(self.artist, EntityType.artist, SourceId(value=artist_id))
+        if artist_id in self.artist_failures:
+            raise self.artist_failures[artist_id]
+        asked_for = SourceId(value=artist_id)
+        return wrap(replace(self.artist, source_id=asked_for), EntityType.artist, asked_for)
 
     async def iter_artist_albums(
         self, artist_id: str, include_groups: Sequence[AlbumGroup]

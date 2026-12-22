@@ -1,0 +1,49 @@
+"""`cp .env.example .env` is the documented first step, so that file must load as it is."""
+
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic_settings import BaseSettings
+
+from uyecat.core.settings import (
+    ApiSettings,
+    BandcampSettings,
+    DbSettings,
+    DiscogsSettings,
+    ScrapeSettings,
+)
+from uyecat.utils.console import ConsoleConfig
+from uyecat.utils.log import LogConfig
+
+ENV_EXAMPLE = Path(__file__).parents[2] / ".env.example"
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in list(os.environ):
+        if name.upper().startswith("UYECAT_"):
+            monkeypatch.delenv(name)
+
+
+def load(settings: type[BaseSettings], env_file: Path | None) -> dict[str, Any]:
+    return settings(_env_file=env_file).model_dump()
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [ApiSettings, BandcampSettings, DiscogsSettings, LogConfig, ScrapeSettings],
+)
+def test_the_example_states_the_defaults(settings: type[BaseSettings]) -> None:
+    assert load(settings, ENV_EXAMPLE) == load(settings, None)
+
+
+def test_the_example_database_settings_give_the_default_address() -> None:
+    example = DbSettings(_env_file=ENV_EXAMPLE)  # type: ignore[call-arg]
+
+    assert example.dsn() == DbSettings(_env_file=None).dsn()  # type: ignore[call-arg]
+
+
+def test_the_example_console_settings_load() -> None:
+    assert ConsoleConfig(_env_file=ENV_EXAMPLE).width is None  # type: ignore[call-arg]

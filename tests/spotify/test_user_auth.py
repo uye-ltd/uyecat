@@ -38,7 +38,7 @@ def store() -> FakeTokenStore:
 
 @pytest.fixture
 def settings() -> ApiSettings:
-    return make_api_settings(client_id="client")
+    return make_api_settings(client_id="client", max_retries=2, backoff_base=0.001)
 
 
 def stored(**overrides: object) -> UserToken:
@@ -265,3 +265,14 @@ def test_expiry_leaves_a_margin() -> None:
 
     assert token.is_expired(NOW) is True
     assert stored(expires_at=NOW + timedelta(hours=1)).is_expired(NOW) is False
+
+
+@respx.mock
+async def test_a_renewal_survives_a_passing_failure(
+    http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
+) -> None:
+    store.tokens["client"] = stored(expires_at=NOW)
+    respx.post(TOKEN_URL).mock(side_effect=[httpx.ReadTimeout("blip"), token_response()])
+    provider = UserTokenProvider(http, settings, store, now=clock)
+
+    assert await provider.token() == "new-access"

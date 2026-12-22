@@ -51,7 +51,14 @@ def scrape_artist(
         bool,
         Option("--no-full-tracks", help="Skip the per-track fetch that supplies ISRC."),
     ] = False,
-    max_requests: Annotated[int | None, Option("--max-requests", min=1)] = None,
+    max_requests: Annotated[
+        int | None,
+        Option(
+            "--max-requests",
+            min=1,
+            help="Stop once this run has spent that many requests; `task resume` continues it.",
+        ),
+    ] = None,
     dry_run: Annotated[
         bool,
         Option("--dry-run", help="Resolve the artist and count releases without writing."),
@@ -121,7 +128,9 @@ def scrape_label(
     ] = False,
     max_albums: Annotated[
         int | None,
-        Option("--max-albums", min=1, help="Stop after this many candidates this run."),
+        Option(
+            "--max-albums", min=1, help="Stop after this many candidates; `task resume` continues."
+        ),
     ] = None,
     max_requests: Annotated[
         int | None,

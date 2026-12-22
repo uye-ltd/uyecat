@@ -62,6 +62,8 @@ class ConsoleConfig(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_prefix="UYECAT_CONSOLE_",
+        # An empty width or flag means "not set", not a malformed number.
+        env_ignore_empty=True,
         extra="ignore",
         case_sensitive=False,
         arbitrary_types_allowed=True,

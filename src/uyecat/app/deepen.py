@@ -26,11 +26,15 @@ from uyecat.app.queries import (
     REQUESTS_PER_ALBUM_WITH_TRACKS,
     CostEstimate,
 )
-from uyecat.app.quota import remember
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.app.stop import StopController, StopReason
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
 from uyecat.app.tasks import commit_progress, finish, guard_task, reopen
-from uyecat.domain.errors import QuotaExhaustedError, ScraperError
+from uyecat.domain.errors import (
+    ArtistNotFoundError,
+    NotAuthorizedError,
+    QuotaExhaustedError,
+    ScraperError,
+)
 from uyecat.domain.models import (
     AlbumGroup,
     CatalogProfile,
@@ -40,7 +44,7 @@ from uyecat.domain.models import (
     TaskKind,
     TaskStatus,
 )
-from uyecat.domain.ports import ProgressReporter, UnitOfWorkFactory
+from uyecat.domain.ports import ProgressReporter, UnitOfWork, UnitOfWorkFactory
 
 log = structlog.get_logger(__name__)
 
@@ -98,8 +102,8 @@ class DeepenRequest:
     include_groups: tuple[AlbumGroup, ...] = (AlbumGroup.album, AlbumGroup.single)
     fetch_tracks: bool = True
     # Off where `ScrapeRequest` has it on. The per-track read buys ISRC and popularity and
-    # costs twenty times the rest of an album put together; at this scale that is the
-    # difference between a run of thousands of requests and one of millions.
+    # costs five times the rest of an album put together, which at this scale is weeks of
+    # quota.
     fetch_full_tracks: bool = False
     store_raw_payloads: bool = True
     dry_run: bool = False
@@ -170,8 +174,13 @@ class DeepenUseCase:
         self, request: DeepenRequest, *, existing_task: ScrapeTask | None = None
     ) -> DeepenReport:
         stale_before = self._clock() - request.stale_after
-        candidate_count, estimate, through_id = await self._survey(request, stale_before)
-        task = existing_task or self._new_task(request, candidate_count)
+        if existing_task is not None:
+            # What this task has already done stays done, however long ago it started.
+            stale_before = min(stale_before, existing_task.started_at)
+        async with self._uow_factory() as uow:
+            estimate = await survey(uow, request, stale_before)
+            through_id = await uow.queries.max_artist_id()
+        task = existing_task or self._new_task(request, estimate.artists)
         async with guard_task(self._uow_factory, task, self._clock, enabled=not request.dry_run):
             if existing_task is not None:
                 reopen(task)
@@ -196,33 +205,6 @@ class DeepenUseCase:
                 task, status, counters, estimate, tuple(children), error=error
             )
 
-    async def _survey(
-        self, request: DeepenRequest, stale_before: datetime
-    ) -> tuple[int, CostEstimate, int]:
-        """Who is owed, and what walking them would cost at the rate already observed."""
-        async with self._uow_factory() as uow:
-            candidates = await uow.queries.count_artists_to_deepen(
-                sources=request.sources,
-                scope=request.scope,
-                stale_before=stale_before,
-                profile=request.profile,
-            )
-            shape = await uow.queries.catalog_shape()
-            through_id = await uow.queries.max_artist_id()
-        return (
-            candidates,
-            CostEstimate(
-                artists=candidates,
-                albums_per_artist=shape.albums_per_artist,
-                requests_per_album=(
-                    REQUESTS_PER_ALBUM_WITH_TRACKS
-                    if request.fetch_full_tracks
-                    else REQUESTS_PER_ALBUM
-                ),
-            ),
-            through_id,
-        )
-
     async def _walk(
         self,
         task: ScrapeTask,
@@ -235,6 +217,7 @@ class DeepenUseCase:
     ) -> tuple[TaskStatus, str | None]:
         self._progress.set_total(int(task.params.get("candidates", 0)))
         after_id = 0
+        failures = 0
         while True:
             async with self._uow_factory() as uow:
                 page = await uow.queries.artists_to_deepen_page(
@@ -254,33 +237,78 @@ class DeepenUseCase:
                 if self._stop.check():
                     return TaskStatus.partial, None
                 try:
-                    report = await self._scrape_one(task, request, source_id)
+                    outcome, error = await self._attempt(
+                        task,
+                        request,
+                        source_id,
+                        fresh_since=stale_before,
+                        counters=counters,
+                        children=children,
+                    )
                 except QuotaExhaustedError as exc:
                     self._stop.request(StopReason.quota)
                     log.warning("deepen stopped on quota", artist=source_id.value)
-                    await remember(self._uow_factory, exc)
                     return TaskStatus.partial, str(exc)
-                except ScraperError as exc:
-                    log.exception("deepen failed", artist=source_id.value)
+                except NotAuthorizedError as exc:
                     return TaskStatus.failed, str(exc)
-                children.append(report.task_id)
-                counters["artists"] += 1
-                counters[report.status.value] += 1
-                async with self._uow_factory(task.id) as uow:
-                    await commit_progress(uow, task, counters)
+                failures = failures + 1 if outcome is TaskStatus.failed else 0
+                if failures == MAX_CONSECUTIVE_FAILURES:
+                    return TaskStatus.failed, f"{failures} artists in a row failed: {error}"
                 self._progress.advance()
                 self._stop.note_unit()
-        return (
-            TaskStatus.partial
-            if counters["partial"] or counters["failed"]
-            else TaskStatus.succeeded
-        ), None
+        return _overall(counters), None
+
+    async def _attempt(
+        self,
+        task: ScrapeTask,
+        request: DeepenRequest,
+        source_id: SourceId,
+        *,
+        fresh_since: datetime,
+        counters: Counter[str],
+        children: list[UUID],
+    ) -> tuple[TaskStatus, str | None]:
+        """Deepen one artist and count it. Raised is only what would stop the next artist too."""
+        error: str | None
+        try:
+            report = await self._scrape_one(task, request, source_id, fresh_since)
+        except (QuotaExhaustedError, NotAuthorizedError):
+            raise
+        except ArtistNotFoundError:
+            await self._record_missing(task, request, source_id, counters)
+            return TaskStatus.succeeded, None
+        except ScraperError as exc:
+            log.warning("could not deepen artist", artist=source_id.value, error=str(exc))
+            outcome, error = TaskStatus.failed, str(exc)
+        else:
+            children.append(report.task_id)
+            outcome, error = report.status, report.error
+        counters["artists"] += 1
+        counters[outcome.value] += 1
+        async with self._uow_factory(task.id) as uow:
+            await commit_progress(uow, task, counters)
+        return outcome, error
+
+    async def _record_missing(
+        self,
+        task: ScrapeTask,
+        request: DeepenRequest,
+        source_id: SourceId,
+        counters: Counter[str],
+    ) -> None:
+        """Settle an artist the source no longer has, so that no run asks until it is stale."""
+        log.warning("artist not found", artist=source_id.value)
+        counters["artists_missing"] += 1
+        async with self._uow_factory() as uow:
+            await uow.catalog.mark_catalog_completed(source_id, request.profile, self._clock())
+            await commit_progress(uow, task, counters)
 
     async def _scrape_one(
         self,
         task: ScrapeTask,
         request: DeepenRequest,
         source_id: SourceId,
+        fresh_since: datetime,
     ) -> ScrapeReport:
         return await self._scrape_artist.execute(
             ScrapeRequest(
@@ -292,7 +320,7 @@ class DeepenUseCase:
                 store_raw_payloads=request.store_raw_payloads,
             ),
             parent_id=task.id,
-            stop=self._stop,
+            fresh_since=fresh_since,
         )
 
     def _new_task(self, request: DeepenRequest, candidates: int) -> ScrapeTask:
@@ -359,8 +387,27 @@ class DeepenUseCase:
         )
 
 
-def _resume(task: ScrapeTask) -> None:
-    task.status = TaskStatus.running
-    task.finished_at = None
-    task.error = None
-    task.attempt_counters = {}
+async def survey(uow: UnitOfWork, request: DeepenRequest, stale_before: datetime) -> CostEstimate:
+    """Who is owed, and what walking them would cost at the rate already observed."""
+    candidates = await uow.queries.count_artists_to_deepen(
+        sources=request.sources,
+        scope=request.scope,
+        stale_before=stale_before,
+        profile=request.profile,
+    )
+    shape = await uow.queries.catalog_shape()
+    return CostEstimate(
+        artists=candidates,
+        albums_per_artist=shape.albums_per_artist,
+        requests_per_album=(
+            REQUESTS_PER_ALBUM_WITH_TRACKS if request.fetch_full_tracks else REQUESTS_PER_ALBUM
+        ),
+    )
+
+
+def _overall(counters: Counter[str]) -> TaskStatus:
+    if counters["failed"] and counters["failed"] == counters["artists"]:
+        return TaskStatus.failed
+    if counters["partial"] or counters["failed"]:
+        return TaskStatus.partial
+    return TaskStatus.succeeded

@@ -101,8 +101,10 @@ async def test_cli_scrape_resume_and_backfill(
     assert first["counters"]["albums"] == 1
     second = await cli("task", "resume", first["task_id"])
     assert second["task_id"] == first["task_id"]
-    assert second["counters"]["albums"] == 2
-    assert second["attempt_counters"]["albums"] == 1
+    # Only what is still missing was asked for again.
+    assert second["counters"]["albums"] == 1
+    assert second["attempt_counters"]["albums_skipped"] == 1
+    assert second["attempt_counters"]["albums_missing"] == 1
     await cli("show", "artist", ARTIST_ID)
     await cli("task", "show", first["task_id"])
     await cli("task", "list")

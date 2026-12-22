@@ -32,7 +32,8 @@ from uyecat.app.deepen import (
     kinds_for,
 )
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.app.stop import RunLimits, StopController, StopReason
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, RunLimits, StopController, StopReason
+from uyecat.domain.errors import ArtistNotFoundError, CatalogUnavailableError, NotAuthorizedError
 from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     AlbumGroup,
@@ -81,8 +82,10 @@ def make_use_case(
     gateway: FakeGateway, uow_factory: UnitOfWorkFactory
 ) -> Callable[..., DeepenUseCase]:
     def build(stop: StopController | None = None) -> DeepenUseCase:
+        # One controller for both, as the command wires them.
+        stop = stop or StopController()
         return DeepenUseCase(
-            ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref),
+            ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref, stop=stop),
             uow_factory,
             stop=stop,
             clock=lambda: NOW,
@@ -295,6 +298,140 @@ async def test_the_refusal_is_remembered(
     assert repository.limits["artists"].resets_at == QUOTA_RESETS_AT
 
 
+async def test_a_deleted_artist_does_not_block_the_ones_behind_it(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    gateway.artist_failures = {GUEST_ID: ArtistNotFoundError("gone")}
+    request = DeepenRequest(sources=(TaskKind.saved_albums,))
+
+    first = await make_use_case().execute(request)
+    second = await make_use_case().execute(request)
+
+    assert first.status is TaskStatus.succeeded
+    assert first.attempt_counters == {"artists_missing": 1, "artists": 1, "succeeded": 1}
+    assert second.candidates == 0
+
+
+async def test_one_failing_artist_is_counted_and_passed(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    gateway.artist_failures = {GUEST_ID: CatalogUnavailableError("503")}
+    request = DeepenRequest(sources=(TaskKind.saved_albums,))
+
+    first = await make_use_case().execute(request)
+    second = await make_use_case().execute(request)
+
+    assert first.status is TaskStatus.partial
+    assert first.attempt_counters == {"artists": 2, "failed": 1, "succeeded": 1}
+    assert second.candidates == 1  # still owed
+
+
+async def test_failures_in_a_row_end_the_run(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    for index in range(MAX_CONSECUTIVE_FAILURES + 2):
+        await seen_by(repository, TaskKind.saved_albums, f"{index:022d}")
+    gateway.artist_failure = CatalogUnavailableError("network is down")
+
+    report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert report.status is TaskStatus.failed
+    assert report.error is not None
+    assert "network is down" in report.error
+    assert gateway.artist_calls == MAX_CONSECUTIVE_FAILURES
+
+
+async def test_refused_credentials_end_the_run_at_once(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    """That is not about the artist: the next one would be refused too."""
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    gateway.artist_failure = NotAuthorizedError("not logged in")
+
+    report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert (report.status, report.error) == (TaskStatus.failed, "not logged in")
+    assert report.attempt_counters == {}
+    assert gateway.artist_calls == 1
+
+
+async def test_an_artist_with_a_withdrawn_release_is_not_owed_again(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    gateway.albums = {}
+    request = DeepenRequest(sources=(TaskKind.saved_albums,))
+
+    first = await make_use_case().execute(request)
+    second = await make_use_case().execute(request)
+
+    assert first.attempt_counters == {"artists": 1, "partial": 1}
+    assert second.candidates == 0
+
+
+async def test_a_release_two_artists_share_is_fetched_once(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    gateway.links.append(make_link(artist_source_id=sid(GUEST_ID)))
+
+    report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert report.attempt_counters == {"artists": 2, "succeeded": 2}
+    assert gateway.album_batches == [[ALBUM_ID]]
+    assert set(repository.links) == {(ARTIST_ID, ALBUM_ID), (GUEST_ID, ALBUM_ID)}
+
+
+async def test_a_budget_smaller_than_one_artist_still_gets_through_it(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    ids = [f"album-{index}" for index in range(45)]
+    gateway.links = [make_link(album_source_id=sid(value)) for value in ids]
+    gateway.albums = {value: make_album(source_id=sid(value)) for value in ids}
+
+    class Meter:
+        @property
+        def request_count(self) -> int:
+            return gateway.artist_calls - before
+
+    owed = 1
+    runs = 0
+    while owed:
+        before = gateway.artist_calls
+        stop = StopController(RunLimits(max_requests=1), meter=Meter())
+        await make_use_case(stop).execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+        dry = await make_use_case().execute(
+            DeepenRequest(sources=(TaskKind.saved_albums,), dry_run=True)
+        )
+        owed = dry.candidates
+        runs += 1
+        assert runs < 5
+
+    assert runs == 3
+    assert [len(batch) for batch in gateway.album_batches] == [20, 20, 5]
+
+
 async def test_a_dry_run_writes_nothing(
     repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
 ) -> None:
@@ -365,7 +502,7 @@ async def test_nothing_walked_yet_means_no_estimate(
     assert report.estimate.requests is None
 
 
-async def test_full_tracks_cost_twenty_times_more(
+async def test_full_tracks_cost_more(
     repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
 ) -> None:
     await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)

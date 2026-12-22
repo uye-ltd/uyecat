@@ -308,7 +308,12 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
             raise ValueError(f"only releases and masters are tracked as gone, not {entity_type}")
 
     async def unfetched_release_ids(
-        self, target_type: DiscogsTarget, target_id: int, *, limit: int | None = None
+        self,
+        target_type: DiscogsTarget,
+        target_id: int,
+        *,
+        after_id: int = 0,
+        limit: int | None = None,
     ) -> list[int]:
         statement = (
             select(DiscogsReleaseListingRow.release_id)
@@ -323,6 +328,7 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
             .where(
                 DiscogsReleaseListingRow.target_type == target_type.value,
                 DiscogsReleaseListingRow.target_id == target_id,
+                DiscogsReleaseListingRow.release_id > after_id,
                 DiscogsReleaseRow.gone_at.is_(None),
                 or_(
                     DiscogsReleaseRow.is_stub.is_(True),

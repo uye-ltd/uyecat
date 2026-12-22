@@ -19,6 +19,7 @@ from uyecat.cli.commands import (
     task_app,
 )
 from uyecat.utils.console import get_console
+from uyecat.utils.log import show_http_logs
 from uyecat.utils.output import OutputFormat
 
 app = Typer(help="Collect music catalogs from Spotify and Discogs into Postgres.")
@@ -86,3 +87,4 @@ def main(
         root.setLevel(logging.DEBUG)
         for handler in root.handlers:
             handler.setLevel(logging.DEBUG)
+        show_http_logs(shown=True)

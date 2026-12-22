@@ -29,6 +29,7 @@ from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     Album,
     AlbumGroup,
+    AlbumProfile,
     AlbumType,
     CatalogProfile,
     DeepScope,
@@ -40,6 +41,7 @@ from uyecat.domain.models import (
     RawCursor,
     TaskEntityRole,
     TaskKind,
+    TaskListFilter,
     TaskStatus,
 )
 from uyecat.domain.ports import UnitOfWorkFactory
@@ -203,6 +205,45 @@ async def test_find_artists_prefers_fully_scraped_rows(
     matches = await repository.queries.find_artists_by_name("Radio", limit=5)
 
     assert matches[0].source_id.value == ARTIST_ID
+
+
+async def test_find_artists_puts_the_exact_name_first(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    """`show artist Low` must not open whoever sorts before Low."""
+    await repository.catalog.upsert_artists(
+        [make_artist(name="Low"), make_artist(source_id=sid("other"), name="Flow")]
+    )
+
+    [found] = await repository.queries.find_artists_by_name("low", limit=1)
+
+    assert found.name == "Low"
+
+
+@pytest.mark.parametrize("name", ["100%", "a_b"])
+async def test_find_artists_takes_wildcards_literally(
+    repository: SqlAlchemyRepositories, name: str
+) -> None:
+    await repository.catalog.upsert_artists(
+        [make_artist(name="1000 axb"), make_artist(source_id=sid("other"), name=f"The {name}")]
+    )
+
+    found = await repository.queries.find_artists_by_name(name, limit=5)
+
+    assert [artist.name for artist in found] == [f"The {name}"]
+
+
+async def test_tasks_are_filtered_by_a_literal_target(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    for target in ("a_b", "axb"):
+        await repository.tasks.save_task(make_task(target=target))
+
+    found, total = await repository.tasks.list_tasks(
+        TaskListFilter(target="a_b"), limit=5, offset=0
+    )
+
+    assert ([task.target for task in found], total) == (["a_b"], 1)
 
 
 # --- albums ----------------------------------------------------------------
@@ -767,7 +808,7 @@ async def test_no_sources_selects_nobody(repository: SqlAlchemyRepositories) -> 
 # --- status -----------------------------------------------------------------
 
 
-async def test_status_counts_what_is_stored_and_what_is_owed(
+async def test_status_counts_what_is_stored(
     repository: SqlAlchemyRepositories,
 ) -> None:
     await repository.catalog.upsert_albums([make_album()])
@@ -783,16 +824,15 @@ async def test_status_counts_what_is_stored_and_what_is_owed(
     await repository.catalog.replace_playlist_tracks(sid(PLAYLIST_ID), [make_playlist_track()])
     await repository.catalog.mark_playlist_items_fetched(sid(PLAYLIST_ID), "snap-1", MARKED_AT)
 
-    status = await repository.queries.library_status(MARKED_AT)
+    status = await repository.queries.library_status()
 
     assert status.playlists == 2
     assert status.playlists_fresh == 1
     assert status.playlists_stale == 1
     assert status.playlist_tracks == 1
     assert status.albums == 1
-    # The album's credited artist is a stub, so it has never been fetched and is owed.
+    # The album's credited artist is a stub, so it has never been fetched.
     assert status.artists_never_fetched == 1
-    assert status.deepen_remaining == 1
 
 
 # --- remembered refusals ----------------------------------------------------
@@ -914,3 +954,26 @@ async def test_checkpoint_rolls_back_data_and_counters_together(
         assert stored is not None
         assert stored.counters == {}
         assert await uow.queries.get_artist(sid(ARTIST_ID)) is None
+
+
+async def test_an_album_counts_as_completed_for_what_was_stored(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    await repository.catalog.upsert_albums([make_album(label="Warp")])
+    albums = [sid(ALBUM_ID), sid("never-seen")]
+    tracks = AlbumProfile("US", fetch_tracks=True, fetch_full_tracks=False)
+    await repository.catalog.mark_albums_completed([sid(ALBUM_ID)], tracks, MARKED_AT)
+
+    async def found(profile: AlbumProfile, since: datetime = MARKED_AT) -> list[str | None]:
+        done = await repository.queries.completed_albums(albums, profile, since)
+        return [album.label for album in done]
+
+    assert await found(tracks) == ["Warp"]
+    assert await found(AlbumProfile("US", fetch_tracks=False)) == ["Warp"]
+    assert await found(AlbumProfile("US", fetch_full_tracks=True)) == []
+    assert await found(AlbumProfile("GB")) == []
+    assert await found(tracks, MARKED_AT + timedelta(seconds=1)) == []
+    await repository.catalog.mark_albums_completed(
+        [sid(ALBUM_ID)], tracks, MARKED_AT + timedelta(hours=1)
+    )
+    assert await found(tracks, MARKED_AT + timedelta(seconds=1)) == ["Warp"]

@@ -12,12 +12,14 @@ from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     Album,
     AlbumGroup,
+    AlbumProfile,
     Artist,
     ArtistAlbumLink,
     ArtistCandidate,
     ArtistCredit,
     CatalogProfile,
     CatalogShape,
+    CompletedAlbum,
     DataSource,
     DeepScope,
     EntityLink,
@@ -124,6 +126,10 @@ class CatalogRepository(Protocol):
         self, artist: SourceId, profile: CatalogProfile, completed_at: datetime
     ) -> None: ...
 
+    async def mark_albums_completed(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, completed_at: datetime
+    ) -> None: ...
+
 
 @runtime_checkable
 class TaskRepository(Protocol):
@@ -180,6 +186,10 @@ class ProvenanceRepository(Protocol):
         links: Sequence[EntityLink],
     ) -> None: ...
 
+    async def link_stored_albums(self, task_id: UUID, albums: Sequence[SourceId]) -> None:
+        """Link stored albums with their tracks and credits, as writing them again would."""
+        ...
+
     async def task_entity_counts(
         self, task_id: UUID, source: TaskSource = TaskSource.spotify
     ) -> dict[str, int]:
@@ -227,6 +237,12 @@ class CatalogQueries(Protocol):
         self, artist_id: int, source: DataSource = DataSource.spotify
     ) -> list[ReleaseSummary]: ...
 
+    async def completed_albums(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, since: datetime
+    ) -> list[CompletedAlbum]:
+        """Return those of *albums* stored as fully as *profile* asks, no earlier than *since*."""
+        ...
+
     async def artists_to_deepen(
         self,
         *,
@@ -261,7 +277,7 @@ class CatalogQueries(Protocol):
 
     async def max_artist_id(self) -> int: ...
 
-    async def library_status(self, stale_before: datetime) -> LibraryStatus: ...
+    async def library_status(self) -> LibraryStatus: ...
 
     async def table_counts(self) -> dict[str, int]: ...
 

@@ -2,20 +2,19 @@
 
 from datetime import datetime
 
+from rich.markup import escape
 from rich.table import Table
 
 from uyecat.app.deepen import (
     DeepenReport,
 )
-from uyecat.app.queries import (
-    CostEstimate,
-    LibraryView,
-)
+from uyecat.app.library_status import LibraryView
+from uyecat.app.queries import CostEstimate
 from uyecat.app.quota import QuotaView
 from uyecat.app.scan_library import (
     ScanReport,
 )
-from uyecat.app.stop import StopReason
+from uyecat.cli.presentation.stops import FROM_THE_START, RERUN, add_stop_row
 from uyecat.domain.models import LibraryStatus, RateLimit
 from uyecat.utils.console import get_console
 
@@ -31,9 +30,9 @@ def render(report: ScanReport) -> None:
         table.add_row(f"total {key}", str(value))
     for key, value in sorted(report.attempt_counters.items()):
         table.add_row(f"attempt {key}", str(value))
-    add_stop_row(table, report.stop_reason)
+    add_stop_row(table, report.stop_reason, RERUN if report.source.incremental else FROM_THE_START)
     if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
+        table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)
 
 
@@ -47,26 +46,21 @@ def render_deepen(report: DeepenReport) -> None:
         table.add_row(f"total {key}", str(value))
     for key, value in sorted(report.attempt_counters.items()):
         table.add_row(f"attempt {key}", str(value))
-    add_stop_row(table, report.stop_reason)
+    add_stop_row(table, report.stop_reason, RERUN)
     if report.error:
-        table.add_row("error", f"[danger]{report.error}[/danger]")
+        table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)
 
 
-def add_stop_row(table: Table, reason: StopReason | None) -> None:
-    if reason is not None:
-        table.add_row("stopped", f"[warning]{reason.value} — {reason.hint}[/warning]")
-
-
 def render_status(view: LibraryView, stale_after: int) -> None:
-    render_counts(view.status, stale_after)
-    render_cost(view.cost)
+    render_counts(view.status)
+    render_cost(view.cost, stale_after)
     render_quota(view.quota)
 
 
-def render_cost(cost: CostEstimate) -> None:
+def render_cost(cost: CostEstimate, stale_after: int) -> None:
     table = Table(title="deepen cost", show_header=False)
-    table.add_row("artists", str(cost.artists))
+    table.add_row(f"artists owed (stale-after {stale_after}d)", str(cost.artists))
     table.add_row("albums each", _round(cost.albums_per_artist))
     table.add_row("albums total", _round(cost.albums))
     table.add_row("requests", estimate_row(cost))
@@ -90,7 +84,7 @@ def render_quota(quota: QuotaView) -> None:
     console.print(table)
 
 
-def render_counts(view: LibraryStatus, stale_after: int) -> None:
+def render_counts(view: LibraryStatus) -> None:
     table = Table(title="library", show_header=False)
     table.add_row(
         "playlists",
@@ -104,7 +98,6 @@ def render_counts(view: LibraryStatus, stale_after: int) -> None:
     )
     table.add_row("albums", str(view.albums))
     table.add_row("tracks", str(view.tracks))
-    table.add_row(f"deepen owed (stale-after {stale_after}d)", f"{view.deepen_remaining} artists")
     console.print(table)
 
 

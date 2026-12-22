@@ -2,7 +2,6 @@
 
 from collections.abc import Iterable
 from datetime import date
-from typing import Any
 
 from uyecat.domain.models import (
     Album,
@@ -136,11 +135,6 @@ def to_artist_credits(schemas: Iterable[SimplifiedArtistSchema]) -> tuple[Artist
     """Map credited artists, dropping any the API could not identify."""
     mapped = (to_artist_credit(schema) for schema in schemas)
     return tuple(credit for credit in mapped if credit is not None)
-
-
-def artist_schema(payload: dict[str, Any]) -> ArtistSchema:
-    """Parse a raw artist payload; a small shim so callers need not import the schema."""
-    return ArtistSchema.model_validate(payload)
 
 
 def to_playlist(schema: PlaylistSchema) -> Playlist | None:

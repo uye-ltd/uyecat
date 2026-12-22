@@ -1,7 +1,9 @@
 from functools import cache
+from typing import Annotated
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy import URL
 
 from uyecat.domain.models import AlbumGroup
 
@@ -78,8 +80,15 @@ class DbSettings(BaseSettings):
         """Build a SQLAlchemy URL, honouring an explicit ``url`` override."""
         if self.url:
             return self.url
-        password = self.password.get_secret_value()
-        return f"{driver}://{self.user}:{password}@{self.host}:{self.port}/{self.name}"
+        url = URL.create(
+            driver,
+            username=self.user,
+            password=self.password.get_secret_value(),
+            host=self.host,
+            port=self.port,
+            database=self.name,
+        )
+        return url.render_as_string(hide_password=False)
 
 
 ANONYMOUS_DISCOGS_RATE = 25
@@ -154,7 +163,8 @@ class ScrapeSettings(BaseSettings):
     """Scrape behaviour settings (``UYECAT_*``)."""
 
     market: str | None = "US"
-    include_groups: tuple[str, ...] = DEFAULT_INCLUDE_GROUPS
+    # NoDecode: the variable is a comma-separated list, not the JSON pydantic-settings expects.
+    include_groups: Annotated[tuple[str, ...], NoDecode] = DEFAULT_INCLUDE_GROUPS
     fetch_tracks: bool = True
     fetch_full_tracks: bool = True
     store_raw_payloads: bool = True

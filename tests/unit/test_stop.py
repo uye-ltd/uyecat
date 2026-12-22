@@ -84,5 +84,20 @@ def test_counters_are_readable() -> None:
     assert stop.requests == 7
 
 
-def test_every_reason_offers_a_way_forward() -> None:
+def test_every_reason_is_explained() -> None:
     assert all(reason.hint for reason in StopReason)
+
+
+def test_a_budget_pays_for_one_step_before_it_stops_the_run() -> None:
+    stop = StopController(RunLimits(max_units=1))
+    stop.note_unit()
+
+    assert stop.check_after(progressed=False) is None
+    assert stop.check_after(progressed=True) is StopReason.budget
+
+
+def test_a_signal_stops_the_run_whether_or_not_it_got_anywhere() -> None:
+    stop = StopController()
+    stop.request(StopReason.interrupted)
+
+    assert stop.check_after(progressed=False) is StopReason.interrupted

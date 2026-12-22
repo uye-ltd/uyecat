@@ -2,16 +2,13 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from uyecat.app.quota import QuotaView
 from uyecat.domain.errors import ArtistNotFoundError, ScraperError
 from uyecat.domain.models import (
     Artist,
     ArtistReference,
     EntityType,
-    LibraryStatus,
     ReleaseSummary,
     ScrapeTask,
     SourceId,
@@ -128,11 +125,11 @@ class ShowTaskUseCase:
             )
 
 
-# What one album costs once its ids are known: a twentieth of a batched `/albums` read,
-# plus one track page when full tracks are asked for. Measured, not guessed — see
-# `docs/spotify_api.md`.
+# What one album costs once its ids are known: a twentieth of a batched `/albums` read, plus
+# a quarter of a `/tracks` read of 50 ids when full tracks are asked for, at about 12 tracks
+# an album. See `docs/spotify_api.md`.
 REQUESTS_PER_ALBUM = 0.05
-REQUESTS_PER_ALBUM_WITH_TRACKS = 1.05
+REQUESTS_PER_ALBUM_WITH_TRACKS = 0.30
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,38 +155,3 @@ class CostEstimate:
     def requests(self) -> int | None:
         albums = self.albums
         return None if albums is None else round(albums * self.requests_per_album)
-
-
-@dataclass(frozen=True, slots=True)
-class LibraryView:
-    """What is stored, what is owed, and what the allowance currently forbids."""
-
-    status: LibraryStatus
-    quota: QuotaView
-    cost: CostEstimate
-
-
-class LibraryStatusUseCase:
-    """How much of the library is stored, and what a sweep would still owe.
-
-    Reads only the database, so it answers with an exhausted quota and needs no scopes —
-    which is the point, since answering "when can I run again" must not need a request.
-    """
-
-    def __init__(self, uow_factory: UnitOfWorkFactory) -> None:
-        self._uow_factory = uow_factory
-
-    async def execute(self, stale_after: timedelta) -> LibraryView:
-        now = datetime.now(UTC)
-        async with self._uow_factory() as uow:
-            status = await uow.queries.library_status(now - stale_after)
-            shape = await uow.queries.catalog_shape()
-            return LibraryView(
-                status=status,
-                quota=QuotaView(limits=tuple(await uow.quotas.rate_limits()), now=now),
-                cost=CostEstimate(
-                    artists=status.deepen_remaining,
-                    albums_per_artist=shape.albums_per_artist,
-                    requests_per_album=REQUESTS_PER_ALBUM_WITH_TRACKS,
-                ),
-            )

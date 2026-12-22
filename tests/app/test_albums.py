@@ -9,6 +9,8 @@ from tests.db.factories import ALBUM_ID, GUEST_ID, TRACK_ID, make_album, make_tr
 from uyecat.app.albums import AlbumFetcher
 from uyecat.domain.models import Album
 
+OTHER_ALBUM_ID = "6dVIqQ8qmQ5GBnJ9shOYGF"
+
 
 def complete(tracks_total: int = 1) -> Album:
     """Build a full album payload whose single page of tracks is all of them."""
@@ -76,6 +78,22 @@ async def test_full_tracks_are_still_fetched_when_asked(gateway: FakeGateway) ->
 
     assert gateway.track_batches == [[TRACK_ID]]
     assert tracks == [TRACK_ID]
+
+
+async def test_the_tracks_of_a_whole_batch_are_asked_for_together(gateway: FakeGateway) -> None:
+    """The endpoint takes 50 ids, and one album rarely has that many."""
+    other = sid(OTHER_ALBUM_ID)
+    second = make_track(source_id=sid(GUEST_ID), album_source_id=other)
+    gateway.albums[OTHER_ALBUM_ID] = make_album(source_id=other, tracks=(second,), tracks_total=1)
+    gateway.full_tracks = {TRACK_ID: make_track(popularity=61), GUEST_ID: second}
+
+    batch = await AlbumFetcher(gateway).fetch([ALBUM_ID, OTHER_ALBUM_ID])
+
+    assert gateway.track_batches == [[TRACK_ID, GUEST_ID]]
+    assert [(track.source_id.value, track.album_source_id) for track in batch.tracks] == [
+        (TRACK_ID, sid(ALBUM_ID)),
+        (GUEST_ID, other),
+    ]
 
 
 async def test_a_track_the_full_fetch_drops_keeps_its_simplified_form(

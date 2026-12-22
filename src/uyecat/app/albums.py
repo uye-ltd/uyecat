@@ -14,7 +14,6 @@ from dataclasses import dataclass, field, replace
 from uyecat.domain.models import (
     Album,
     ArtistCredit,
-    Fetched,
     RawPayload,
     Track,
 )
@@ -65,34 +64,34 @@ class AlbumFetcher:
         counters["albums"] += len(albums)
         counters["albums_missing"] += len(album_ids) - len(albums)
 
-        for album in albums:
-            tracks, raw = await self._tracks_of(album, counters)
-            batch.tracks.extend(tracks)
-            batch.raw.extend(raw)
+        if self._fetch_tracks:
+            for album in albums:
+                tracks, raw = await self._simplified_tracks(album)
+                batch.tracks.extend(tracks)
+                batch.raw.extend(raw)
+        if self._fetch_full_tracks and batch.tracks:
+            await self._complete_tracks(batch)
         counters["tracks"] += len(batch.tracks)
         return batch
 
-    async def _tracks_of(
-        self, album: Album, counters: Counter[str]
-    ) -> tuple[list[Track], list[RawPayload]]:
-        if not self._fetch_tracks:
-            return [], []
-        simplified, raw = await self._simplified_tracks(album)
-        if not self._fetch_full_tracks or not simplified:
-            return simplified, raw
+    async def _complete_tracks(self, batch: AlbumBatch) -> None:
+        """Replace the simplified tracks of the whole batch with full ones.
 
-        full = await self._gateway.get_tracks([track.source_id.value for track in simplified])
-        counters["tracks_missing"] += len(simplified) - len(full)
-        by_id: dict[str, Fetched[Track]] = {item.value.source_id.value: item for item in full}
-        chosen = [by_id.get(track.source_id.value) for track in simplified]
+        Asked for together, because the endpoint takes 50 ids and few albums have that many.
+        A track the provider does not return is counted and keeps its simplified form.
+        """
+        ids = dict.fromkeys(track.source_id.value for track in batch.tracks)
+        full = {
+            item.value.source_id.value: item for item in await self._gateway.get_tracks(list(ids))
+        }
+        batch.raw.extend(item.raw for item in full.values())
+        found = [full.get(track.source_id.value) for track in batch.tracks]
+        batch.counters["tracks_missing"] += found.count(None)
         # Keep the album we walked: a compilation track resolves to the same release.
-        return (
-            [
-                replace(item.value, album_source_id=album.source_id) if item else track
-                for item, track in zip(chosen, simplified, strict=True)
-            ],
-            [item.raw for item in chosen if item],
-        )
+        batch.tracks[:] = [
+            replace(item.value, album_source_id=track.album_source_id) if item else track
+            for item, track in zip(found, batch.tracks, strict=True)
+        ]
 
     async def _simplified_tracks(self, album: Album) -> tuple[list[Track], list[RawPayload]]:
         """Take the album's own track page when it holds all of them.

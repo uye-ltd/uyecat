@@ -7,7 +7,9 @@ import httpx
 import structlog
 
 from uyecat.core.settings import ApiSettings
+from uyecat.infra.http.client import Sleep
 from uyecat.infra.spotify.errors import SpotifyAuthError
+from uyecat.infra.spotify.token_endpoint import request_token
 
 log = structlog.get_logger(__name__)
 
@@ -18,8 +20,8 @@ _EXPIRY_MARGIN_SECONDS = 30.0
 class ClientCredentialsTokenProvider:
     """Issues and caches app-only access tokens via the Client Credentials flow.
 
-    The catalog endpoints this scraper uses expose public data only, so no user
-    authorization (and therefore no scopes or refresh tokens) is involved.
+    Enough for the catalog endpoints, which expose public data: no user authorization, scopes
+    or refresh tokens. The `/me` endpoints need `UserTokenProvider`.
     """
 
     def __init__(
@@ -28,10 +30,12 @@ class ClientCredentialsTokenProvider:
         settings: ApiSettings,
         *,
         time_source: Callable[[], float] = monotonic,
+        sleep: Sleep = asyncio.sleep,
     ) -> None:
         self._http = http
         self._settings = settings
         self._time = time_source
+        self._sleep = sleep
         self._lock = asyncio.Lock()
         self._token: str | None = None
         self._expires_at = 0.0
@@ -54,24 +58,14 @@ class ClientCredentialsTokenProvider:
             )
         secret = self._settings.client_secret.get_secret_value()
         basic = base64.b64encode(f"{self._settings.client_id}:{secret}".encode()).decode()
-        try:
-            response = await self._http.post(
-                self._settings.token_url,
-                data={"grant_type": "client_credentials"},
-                headers={"Authorization": f"Basic {basic}"},
-            )
-        except httpx.HTTPError as exc:
-            raise SpotifyAuthError(f"token request failed: {exc}") from exc
-
-        if response.status_code != httpx.codes.OK:
-            raise SpotifyAuthError(f"token request rejected with {response.status_code}")
-
-        payload = response.json()
-        token = payload.get("access_token")
-        if not token:
-            raise SpotifyAuthError("token response contained no access_token")
-
+        payload = await request_token(
+            self._http,
+            self._settings,
+            {"grant_type": "client_credentials"},
+            headers={"Authorization": f"Basic {basic}"},
+            sleep=self._sleep,
+        )
         expires_in = float(payload.get("expires_in", 3600))
-        self._token = str(token)
+        self._token = str(payload["access_token"])
         self._expires_at = self._time() + max(0.0, expires_in - _EXPIRY_MARGIN_SECONDS)
         log.debug("spotify token acquired", expires_in=expires_in)

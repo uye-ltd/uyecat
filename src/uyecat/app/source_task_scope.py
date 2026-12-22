@@ -141,9 +141,16 @@ class TaskScopedDiscogsRepository:
         return await self._inner.pending_masters(target_type, target_id, limit=limit)
 
     async def unfetched_release_ids(
-        self, target_type: DiscogsTarget, target_id: int, *, limit: int | None = None
+        self,
+        target_type: DiscogsTarget,
+        target_id: int,
+        *,
+        after_id: int = 0,
+        limit: int | None = None,
     ) -> list[int]:
-        return await self._inner.unfetched_release_ids(target_type, target_id, limit=limit)
+        return await self._inner.unfetched_release_ids(
+            target_type, target_id, after_id=after_id, limit=limit
+        )
 
     async def get_sync_state(self, target_type: DiscogsTarget, target_id: int) -> SyncState | None:
         return await self._inner.get_sync_state(target_type, target_id)

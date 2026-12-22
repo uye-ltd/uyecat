@@ -1,7 +1,9 @@
 """Walks one source of the signed-in user's library into the catalog.
 
-The sweep is incremental: a playlist whose contents have not changed since they were last
-stored costs nothing, so an interrupted run is resumed by running the same command again.
+Playlists are incremental: one whose contents have not changed since they were last stored
+costs nothing, so an interrupted run is resumed by running the same command again. Followed
+artists, saved tracks and saved albums have no such marker and are read from the start; they
+are cheap.
 """
 
 from collections import Counter
@@ -63,6 +65,11 @@ class LibrarySource(StrEnum):
     def scopes(self) -> tuple[str, ...]:
         """The least authorization this source needs."""
         return _SCOPES[self]
+
+    @property
+    def incremental(self) -> bool:
+        """Whether a new run skips what an earlier one stored. The others start over."""
+        return self in {LibrarySource.my_playlists, LibrarySource.playlist}
 
 
 _SCOPES: dict[LibrarySource, tuple[str, ...]] = {
@@ -433,13 +440,6 @@ class ScanLibraryUseCase:
             stop_reason=reason,
             error=error,
         )
-
-
-def _resume(task: ScrapeTask) -> None:
-    task.status = TaskStatus.running
-    task.finished_at = None
-    task.error = None
-    task.attempt_counters = {}
 
 
 def _is_current(playlist: Playlist, stored: dict[str, str]) -> bool:

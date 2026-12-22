@@ -1,5 +1,3 @@
-from types import TracebackType
-from typing import Self
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -14,9 +12,10 @@ from uyecat.domain.ports import (
     TaskRepository,
 )
 from uyecat.infra.db.repository_set import SqlAlchemyRepositories
+from uyecat.infra.db.uow_base import SqlUnitOfWorkBase
 
 
-class SqlAlchemyUnitOfWork:
+class SqlAlchemyUnitOfWork(SqlUnitOfWorkBase):
     """Owns one session per ``async with`` block and rolls back anything left uncommitted.
 
     Given a ``task_id`` the repository is wrapped so that every entity written inside the
@@ -36,13 +35,11 @@ class SqlAlchemyUnitOfWork:
         *,
         task_id: UUID | None = None,
     ) -> None:
-        self._session_factory = session_factory
+        super().__init__(session_factory)
         self._task_id = task_id
-        self._session: AsyncSession | None = None
 
-    async def __aenter__(self) -> Self:
-        self._session = self._session_factory()
-        repositories = SqlAlchemyRepositories(self._session)
+    def _open(self, session: AsyncSession) -> None:
+        repositories = SqlAlchemyRepositories(session)
         self.tasks = repositories.tasks
         self.provenance = repositories.provenance
         self.payloads = repositories.payloads
@@ -54,26 +51,3 @@ class SqlAlchemyUnitOfWork:
             if self._task_id is not None
             else base
         )
-        return self
-
-    async def __aexit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        tb: TracebackType | None,
-    ) -> None:
-        if self._session is None:
-            return
-        try:
-            await self._session.rollback()
-        finally:
-            await self._session.close()
-            self._session = None
-
-    async def commit(self) -> None:
-        if self._session is not None:
-            await self._session.commit()
-
-    async def rollback(self) -> None:
-        if self._session is not None:
-            await self._session.rollback()

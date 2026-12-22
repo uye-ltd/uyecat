@@ -1,12 +1,18 @@
 """The `library` and `auth` commands, against the in-memory doubles."""
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from typer.testing import CliRunner
 
-from tests.app.fakes import FakeCatalogRepository, FakeLibraryGateway, FakeTokenStore
+from tests.app.fakes import (
+    FakeCatalogRepository,
+    FakeLibraryGateway,
+    FakeTokenStore,
+    FakeUnitOfWork,
+)
 from tests.db.factories import (
     ALBUM_ID,
     ARTIST_ID,
@@ -18,6 +24,8 @@ from tests.db.factories import (
     make_track,
     sid,
 )
+from uyecat.app.deepen import DeepenRequest
+from uyecat.app.library_status import LibraryStatusUseCase
 from uyecat.cli.app import app
 from uyecat.domain.models import Playlist, RateLimit, TaskStatus
 from uyecat.infra.spotify.user_auth import UserToken
@@ -397,7 +405,7 @@ def test_status_renders_a_table(runner: CliRunner) -> None:
     result = runner.invoke(app, ["library", "status"])
 
     assert result.exit_code == 0
-    assert "deepen owed" in result.output
+    assert "artists owed" in result.output
 
 
 # --- quota ------------------------------------------------------------------
@@ -495,3 +503,43 @@ def test_status_estimates_from_walks_already_done(
 
     assert json.loads(result.output)["deepen_remaining"] >= 0
     assert "deepen cost" not in result.output
+
+
+def test_status_owes_what_deepen_would_walk(
+    runner: CliRunner, token_store: FakeTokenStore, library: FakeLibraryGateway
+) -> None:
+    """With the default settings, which name a market and four release groups."""
+    authorize(token_store, "user-follow-read")
+    library.followed = [make_artist()]
+    runner.invoke(app, ["library", "followed"])
+
+    def status(*options: str) -> dict[str, object]:
+        result = runner.invoke(app, ["--output-format", "json", "library", "status", *options])
+        payload: dict[str, object] = json.loads(result.output)
+        return payload
+
+    assert status()["deepen_remaining"] == 1
+
+    result = runner.invoke(app, ["library", "deepen"])
+
+    assert result.exit_code == 0, result.output
+    assert status()["deepen_remaining"] == 0
+    # Walked without full tracks, so with them it is still owed, at a higher price.
+    assert status("--full-tracks")["deepen_remaining"] == 1
+    assert status("--include-groups", "album")["deepen_remaining"] == 1
+
+
+def test_status_prices_the_run_deepen_would_make(repository: FakeCatalogRepository) -> None:
+    async def seed() -> None:
+        for index in range(100):
+            await repository.upsert_artist_album_links(
+                [make_link(album_source_id=sid(f"album-{index}"))]
+            )
+
+    asyncio.run(seed())
+    view = LibraryStatusUseCase(lambda task_id=None: FakeUnitOfWork(repository, task_id=task_id))
+
+    cheap = asyncio.run(view.execute(DeepenRequest()))
+    dear = asyncio.run(view.execute(DeepenRequest(fetch_full_tracks=True)))
+
+    assert cheap.cost.requests_per_album < dear.cost.requests_per_album

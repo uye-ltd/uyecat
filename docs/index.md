@@ -15,9 +15,12 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 ## Start here
 
 - [Getting Started](getting_started.md) — credentials, first scrape, inspecting the result.
+- [Authorization](auth.md) — signing in, for the `library` commands.
 - [Data Model](data_model.md) — what lands in PostgreSQL and how re-runs stay idempotent.
 - [Catalog](catalog.md) — linking artists, labels and releases across sources.
 - [Spotify API Notes](spotify_api.md) — deprecations, rate limits, market behaviour.
+- [Discogs API Notes](discogs_api.md) — limits, terms, how a walk resumes.
+- [Bandcamp](bandcamp.md) — why it is only a scaffold.
 - [Configuration](configuration.md) — every environment variable.
 - [API Reference](reference/index.md) — generated from the source.
 
@@ -33,9 +36,12 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 | `library playlists` | Your playlists and their contents (`--owned-only` to skip followed ones) |
 | `library playlist <ref>` | One playlist, yours or anyone's |
 | `library deepen` | Walk the full catalog of artists your library already pointed at |
-| `library status` | What is stored and what a sweep still owes; no API calls |
+| `library status` | What is stored and what `library deepen` with the same options still owes; no API calls |
 | `auth login` / `status` / `logout` | Authorize this machine (PKCE) |
 | `search artist <query>` | Look up artists in the Spotify catalog; writes nothing |
+| `discogs artist <id>` / `discogs label <id>` | Releases of an artist or a label from Discogs |
+| `discogs search artist\|label <query>` | Live Discogs search, IDs only; writes nothing |
+| `bandcamp account <url>` / `bandcamp release <url>` | Scaffold only: exits 1 and sends no request ([why](bandcamp.md)) |
 | `show artist <id\|name>` | Print a stored artist, its releases and the tasks that found it |
 | `task list` | Task history of every source, paginated; filter with `--source`, `--kind`, `--status`, … |
 | `task show <uuid>` | One task: its parameters, counters and the entities it found |
@@ -54,7 +60,9 @@ since its items were stored is skipped, so re-running the same command after an 
 sweep continues where it stopped instead of paying for the library again; `--force` re-reads
 everything. `--max-playlists`, `--max-artists` and `--max-requests` cut a run down to a slice,
 and Ctrl-C or an exhausted quota ends the task as `partial` with its counters recorded rather
-than killing it mid-playlist. Re-running is how you resume — there is no cursor to manage.
+than killing it mid-playlist. Re-running continues `library playlists` and `library deepen`;
+`scrape artist` and `scrape label` continue with `task resume <id>`, which skips the albums the
+task has already stored. The other library sweeps are cheap and start over.
 
 Walking each artist's full catalog is `library deepen`, a separate command because it is the
 slow half: tens of thousands of requests for a large library. It picks its artists by querying
@@ -69,10 +77,13 @@ Global options: `--output-format text|json`, `--verbose`, `--version`, `--author
 ```
 src/uyecat/
   cli/             Typer commands, Rich rendering, async bridge
-  app/     Use cases: scrape_artist, queries
+  app/             Use cases: scraping, library sweeps, catalog build, queries
   domain/          Entities, ports (Protocols), errors — no I/O, no frameworks
   infra/
-    spotify/       Auth, HTTP client, rate limiting, pagination, schemas, gateway
+    http/          Pacing and retries shared by the API clients
+    spotify/       Auth, client, pagination, schemas, gateways
+    discogs/       Client, schemas, gateway
+    bandcamp/      Scaffold that refuses to run
     db/            SQLAlchemy models, repositories, unit of work
   core/            Settings and the composition root
   utils/           Console, logging, output formatting

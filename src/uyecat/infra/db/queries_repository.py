@@ -7,14 +7,15 @@ from sqlalchemy import CompoundSelect, Select, and_, func, select
 
 from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
-    TASK_KINDS,
     AlbumGroup,
+    AlbumProfile,
     AlbumType,
     Artist,
     ArtistAlbumLink,
     ArtistCandidate,
     CatalogProfile,
     CatalogShape,
+    CompletedAlbum,
     DataSource,
     DeepScope,
     EntityType,
@@ -27,8 +28,10 @@ from uyecat.domain.models import (
     TaskSource,
 )
 from uyecat.infra.db import mappers
+from uyecat.infra.db.chunks import chunked
 from uyecat.infra.db.models import (
     AlbumArtistRow,
+    AlbumCompletionRow,
     AlbumExternalIdRow,
     AlbumRow,
     ArtistAlbumRow,
@@ -92,9 +95,14 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
             select(ArtistRow)
             .join(ArtistExternalIdRow, ArtistExternalIdRow.artist_id == ArtistRow.id)
             .where(
-                ArtistRow.name.ilike(f"%{name}%"), ArtistExternalIdRow.source == DataSource.spotify
+                ArtistRow.name.icontains(name, autoescape=True),
+                ArtistExternalIdRow.source == DataSource.spotify,
             )
-            .order_by(ArtistRow.is_stub, ArtistRow.name)
+            .order_by(
+                (func.lower(ArtistRow.name) == func.lower(name)).desc(),
+                ArtistRow.is_stub,
+                ArtistRow.name,
+            )
             .limit(limit)
         )
         rows = (await self._session.execute(stmt)).scalars().all()
@@ -126,10 +134,9 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         self, artist_id: int, source: DataSource = DataSource.spotify
     ) -> list[ReleaseSummary]:
         """One row per stored release, with how many of its tracks are already persisted."""
-        track_count = (
-            select(TrackRow.album_id, func.count().label("stored"))
-            .group_by(TrackRow.album_id)
-            .subquery()
+        # Correlated, so only this artist's albums are counted and not every track there is.
+        tracks_stored = (
+            select(func.count()).where(TrackRow.album_id == AlbumRow.id).scalar_subquery()
         )
         stmt = (
             select(
@@ -140,12 +147,11 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
                 ArtistAlbumRow.album_group,
                 AlbumRow.release_date,
                 AlbumRow.total_tracks,
-                func.coalesce(track_count.c.stored, 0),
+                tracks_stored,
             )
             .join(ArtistAlbumRow, ArtistAlbumRow.album_id == AlbumRow.id)
             .join(AlbumExternalIdRow, AlbumExternalIdRow.album_id == AlbumRow.id)
             .join(ArtistExternalIdRow, ArtistExternalIdRow.artist_id == ArtistAlbumRow.artist_id)
-            .outerjoin(track_count, track_count.c.album_id == AlbumRow.id)
             .where(
                 ArtistAlbumRow.artist_id == artist_id,
                 ArtistExternalIdRow.source == source,
@@ -166,6 +172,28 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
                 source=source,
             )
             for row in (await self._session.execute(stmt)).all()
+        ]
+
+    async def completed_albums(
+        self, albums: Sequence[SourceId], profile: AlbumProfile, since: datetime
+    ) -> list[CompletedAlbum]:
+        keys = await self._identity.resolve(EntityType.album, albums, create=False)
+        labels: dict[int, str | None] = {}
+        for chunk in chunked(list(keys.values())):
+            stmt = (
+                select(AlbumRow.id, AlbumRow.label)
+                .join(AlbumCompletionRow, AlbumCompletionRow.album_id == AlbumRow.id)
+                .where(
+                    AlbumRow.id.in_(chunk),
+                    AlbumCompletionRow.profile.in_(profile.satisfied_by),
+                    AlbumCompletionRow.completed_at >= since,
+                )
+            )
+            labels.update((row.id, row.label) for row in (await self._session.execute(stmt)).all())
+        return [
+            CompletedAlbum(source_id=album, label=labels[keys[album.key]])
+            for album in albums
+            if keys.get(album.key) in labels
         ]
 
     def _owed_stmt(
@@ -319,7 +347,7 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         artists, edges = (await self._session.execute(stmt)).one()
         return CatalogShape(walked_artists=artists, album_edges=edges)
 
-    async def library_status(self, stale_before: datetime) -> LibraryStatus:
+    async def library_status(self) -> LibraryStatus:
         """One row of headline numbers, so a sweep can be sized before it is started."""
         counts = await self.table_counts()
         fresh = await self._scalar(
@@ -330,11 +358,6 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         fetched = await self._scalar(
             select(func.count()).select_from(ArtistRow).where(ArtistRow.fetched_at.is_not(None))
         )
-        # The same selection `deepen` makes, so the two numbers cannot disagree: an artist
-        # no task ever credited has nothing to walk from and is not owed.
-        owed = await self.count_artists_to_deepen(
-            sources=TASK_KINDS[TaskSource.spotify], scope=DeepScope.all, stale_before=stale_before
-        )
         return LibraryStatus(
             playlists=counts["playlists"],
             playlists_fresh=fresh,
@@ -343,7 +366,6 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
             artists_fetched=fetched,
             albums=counts["albums"],
             tracks=counts["tracks"],
-            deepen_remaining=owed,
         )
 
     async def _scalar(self, stmt: Select[tuple[int]]) -> int:

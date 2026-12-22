@@ -1,5 +1,6 @@
 import pytest
 from pydantic import SecretStr, ValidationError
+from sqlalchemy import make_url
 
 from tests.conftest import make_api_settings
 from uyecat.core.settings import (
@@ -73,6 +74,12 @@ def test_dsn_is_assembled_from_the_parts() -> None:
     assert dsn == "postgresql+asyncpg://u:p@db:6543/n"
 
 
+def test_reserved_characters_in_the_password_survive_the_dsn() -> None:
+    url = make_url(db_settings(host="db", password=SecretStr("p@ss/w%rd:#")).dsn())
+
+    assert (url.host, url.password) == ("db", "p@ss/w%rd:#")
+
+
 def test_an_explicit_url_wins() -> None:
     override = "postgresql+asyncpg://other/db"
 
@@ -94,6 +101,14 @@ def test_the_driver_can_be_swapped() -> None:
 
 def test_include_groups_accept_a_comma_separated_string() -> None:
     assert scrape_settings(include_groups="album, single").include_groups == ("album", "single")
+
+
+def test_include_groups_are_comma_separated_in_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("UYECAT_INCLUDE_GROUPS", "album,single")
+
+    assert scrape_settings().include_groups == ("album", "single")
 
 
 def test_include_groups_default_to_every_release_kind() -> None:
