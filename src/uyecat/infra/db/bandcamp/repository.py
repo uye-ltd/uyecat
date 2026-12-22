@@ -8,6 +8,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from uyecat.domain.bandcamp import (
     BandcampAccount,
+    BandcampDocument,
+    BandcampEntityType,
     BandcampItemType,
     BandcampRawPayload,
     BandcampRelease,
@@ -305,6 +307,25 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
                     },
                 )
             )
+
+    async def raw_payloads(self) -> list[BandcampRawPayload]:
+        statement = select(BandcampRawPayloadRow).order_by(
+            BandcampRawPayloadRow.entity_type, BandcampRawPayloadRow.entity_id
+        )
+        rows = (await self._session.scalars(statement)).all()
+        return [
+            BandcampRawPayload(
+                entity_type=BandcampEntityType(row.entity_type),
+                entity_id=row.entity_id,
+                document=BandcampDocument(
+                    url=row.url,
+                    body=row.body,
+                    content_type=row.content_type,
+                    fetched_at=row.fetched_at,
+                ),
+            )
+            for row in rows
+        ]
 
     async def get_account(self, account_id: int) -> BandcampAccount | None:
         row = await self._session.get(BandcampAccountRow, account_id)

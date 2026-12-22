@@ -89,7 +89,7 @@ uv run uyecat scrape artist "Radiohead"
 | `task show <uuid>` | One task: its parameters, counters and the entities it found |
 | `task resume <uuid>` | Continue an incomplete task with the same UUID; needs only its own source's credentials |
 | `show stats` | Row counts per table and the most recent scrape tasks |
-| `backfill` | Replay stored API responses through the current mappers; no API calls |
+| `backfill` | Replay stored API responses through the current mappers (`--source spotify|bandcamp`); no API calls |
 | `catalog build` | Link the same artists, labels and releases across the sources; offline, prints counters |
 | `catalog review` | Suggested matches awaiting your word (`--kind`, `--limit`); Discogs as ids and links only |
 | `catalog link\|reject <kind> <source:key> <source:key>` | Say that two records are the same, or are not; applied by the next build |

@@ -255,6 +255,9 @@ class TaskScopedBandcampRepository:
     async def upsert_raw_payloads(self, payloads: Sequence[BandcampRawPayload]) -> None:
         await self._inner.upsert_raw_payloads(payloads)
 
+    async def raw_payloads(self) -> list[BandcampRawPayload]:
+        return await self._inner.raw_payloads()
+
     async def get_account(self, account_id: int) -> BandcampAccount | None:
         return await self._inner.get_account(account_id)
 

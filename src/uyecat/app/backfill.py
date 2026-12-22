@@ -4,6 +4,14 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 
+from uyecat.domain.bandcamp import (
+    BandcampAccount,
+    BandcampEntityType,
+    BandcampItemType,
+    BandcampRawPayload,
+    BandcampRelease,
+)
+from uyecat.domain.bandcamp_ports import BandcampParser, BandcampUnitOfWorkFactory
 from uyecat.domain.harvest import Derived
 from uyecat.domain.models import RawCursor
 from uyecat.domain.ports import PayloadDecoder, UnitOfWork, UnitOfWorkFactory
@@ -116,3 +124,64 @@ def _stamp(derived: Derived, fetched_at: datetime) -> Derived:
         playlists=[replace(item, fetched_at=fetched_at) for item in derived.playlists],
         credits=derived.credits,
     )
+
+
+class BandcampBackfillUseCase:
+    """Replay stored Bandcamp documents through the current parser.
+
+    Bandcamp ``raw_payloads`` holds the newest account and release documents verbatim, so a
+    parser fix can be applied without hitting the network. The original fetch timestamp is
+    kept, and no task or provenance links are written, exactly like the Spotify backfill.
+    """
+
+    def __init__(
+        self,
+        uow_factory: BandcampUnitOfWorkFactory,
+        parser: BandcampParser,
+        *,
+        batch_size: int = 500,
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._parser = parser
+        self._batch_size = max(1, batch_size)
+
+    async def execute(self, *, dry_run: bool = False) -> BackfillReport:
+        async with self._uow_factory() as uow:
+            payloads = await uow.bandcamp.raw_payloads()
+        counters: Counter[str] = Counter()
+        skipped = 0
+        for start in range(0, len(payloads), self._batch_size):
+            batch = payloads[start : start + self._batch_size]
+            async with self._uow_factory() as uow:
+                for payload in batch:
+                    parsed = self._parse(payload)
+                    if parsed is None:
+                        skipped += 1
+                        continue
+                    if isinstance(parsed, BandcampAccount):
+                        counters["accounts"] += 1
+                        if not dry_run:
+                            await uow.bandcamp.upsert_accounts([parsed])
+                    else:
+                        counters["releases"] += 1
+                        if not dry_run:
+                            await uow.bandcamp.upsert_release(parsed)
+                if not dry_run:
+                    await uow.commit()
+        return BackfillReport(
+            payloads_read=len(payloads),
+            payloads_skipped=skipped,
+            counters=dict(counters),
+            dry_run=dry_run,
+        )
+
+    def _parse(self, payload: BandcampRawPayload) -> BandcampAccount | BandcampRelease | None:
+        if payload.entity_type is BandcampEntityType.account:
+            return self._parser.parse_account(payload.document)
+        release = self._parser.parse_release(payload.document)
+        expected_type = BandcampItemType(payload.entity_type.value)
+        if release is None or release.item_type is not expected_type:
+            return None
+        if release.id != payload.entity_id:
+            return None
+        return release

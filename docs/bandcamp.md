@@ -26,6 +26,8 @@
   turns locators into account, listing and release URLs, `parser.py` reads the JSON data
   attributes and JSON-LD embedded in Bandcamp pages, and `factory.py` wires them.
 - `UYECAT_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads).
+- `uyecat backfill --source bandcamp` replays stored account and release documents through
+  the current parser, preserving the original fetch times and writing no task or provenance.
 
 ## The two extension points
 

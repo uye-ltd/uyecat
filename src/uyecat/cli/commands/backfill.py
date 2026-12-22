@@ -1,12 +1,13 @@
 from typing import Annotated
 
 import structlog
+import typer
 from rich.table import Table
 from typer import Context, Option, Typer
 
-from uyecat.app.backfill import BackfillReport, BackfillUseCase
-from uyecat.cli.runner import resolve_format, run_with_context
-from uyecat.core.container import AppContext
+from uyecat.app.backfill import BackfillReport, BackfillUseCase, BandcampBackfillUseCase
+from uyecat.cli.runner import resolve_format, run_with_bandcamp, run_with_context
+from uyecat.core.container import AppContext, BandcampContext
 from uyecat.utils.console import get_console
 from uyecat.utils.output import render_output
 
@@ -18,9 +19,13 @@ log = structlog.get_logger(__name__)
 @app.callback(invoke_without_command=True)
 def backfill(
     ctx: Context,
+    source: Annotated[
+        str,
+        Option("--source", help="Which stored source to replay: spotify (default) or bandcamp."),
+    ] = "spotify",
     endpoint: Annotated[
         str | None,
-        Option("--endpoint", "-e", help="Only replay this endpoint, e.g. /me/tracks."),
+        Option("--endpoint", "-e", help="Only replay this Spotify endpoint, e.g. /me/tracks."),
     ] = None,
     dry_run: Annotated[
         bool,
@@ -34,14 +39,28 @@ def backfill(
     """
     if ctx.invoked_subcommand is not None:
         return
+    if source not in ("spotify", "bandcamp"):
+        raise typer.BadParameter("source must be 'spotify' or 'bandcamp'")
+    if source == "bandcamp" and endpoint is not None:
+        raise typer.BadParameter("--endpoint applies to the Spotify backfill only")
     fmt = resolve_format(ctx)
 
-    async def handler(context: AppContext) -> BackfillReport:
-        return await BackfillUseCase(context.uow_factory, decoder=context.decoder).execute(
-            endpoint=endpoint, dry_run=dry_run
-        )
+    if source == "bandcamp":
 
-    report = run_with_context(handler)
+        async def bandcamp_handler(context: BandcampContext) -> BackfillReport:
+            return await BandcampBackfillUseCase(context.uow_factory, context.parser).execute(
+                dry_run=dry_run
+            )
+
+        report = run_with_bandcamp(bandcamp_handler)
+    else:
+
+        async def handler(context: AppContext) -> BackfillReport:
+            return await BackfillUseCase(context.uow_factory, decoder=context.decoder).execute(
+                endpoint=endpoint, dry_run=dry_run
+            )
+
+        report = run_with_context(handler)
     render_output(report.as_dict(), fmt, text_render=lambda: _render(report))
 
 
