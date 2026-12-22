@@ -19,7 +19,7 @@ RESTARTED = "listing_restarted"
 
 
 def is_record_count(key: str) -> bool:
-    return not key.endswith("_missing") and key not in {
+    return not key.endswith(("_missing", "_failed")) and key not in {
         "releases_found",
         "playlists_skipped",
         "failed",

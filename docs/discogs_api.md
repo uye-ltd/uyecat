@@ -23,6 +23,8 @@ Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
   needs `--force`, because the listing is not walked again otherwise.
 - A 404 on a listed release or master means deleted or merged: it is recorded as gone, counted,
   and not requested again until `--force`.
+- A release that fails otherwise (a 5xx, an unexpected answer) is counted in `releases_failed` and
+  stepped over; the run ends `partial` and the next one tries it again. Five in a row end the run.
 - Names keep their disambiguation suffix (`Artist (2)`).
 
 ## Task history

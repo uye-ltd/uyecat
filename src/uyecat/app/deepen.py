@@ -28,7 +28,7 @@ from uyecat.app.queries import (
 )
 from uyecat.app.quota import remember
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.app.stop import StopController, StopReason
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
 from uyecat.app.tasks import commit_progress, finish, guard_task, reopen
 from uyecat.domain.errors import ArtistNotFoundError, QuotaExhaustedError, ScraperError
 from uyecat.domain.models import (
@@ -45,9 +45,6 @@ from uyecat.domain.ports import ProgressReporter, UnitOfWorkFactory
 log = structlog.get_logger(__name__)
 
 DEFAULT_STALE_AFTER = timedelta(days=30)
-
-# One bad artist is skipped; this many in a row means the network or the login is what failed.
-MAX_CONSECUTIVE_FAILURES = 5
 
 # Every task kind that can put an artist in front of us.
 ALL_SOURCES: tuple[TaskKind, ...] = (

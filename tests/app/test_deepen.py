@@ -26,14 +26,13 @@ from tests.db.factories import (
 )
 from uyecat.app.deepen import (
     ALL_SOURCES,
-    MAX_CONSECUTIVE_FAILURES,
     DeepenRequest,
     DeepenSource,
     DeepenUseCase,
     kinds_for,
 )
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.app.stop import RunLimits, StopController, StopReason
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, RunLimits, StopController, StopReason
 from uyecat.domain.errors import ArtistNotFoundError, CatalogUnavailableError
 from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,

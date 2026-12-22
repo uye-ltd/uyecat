@@ -262,13 +262,14 @@ async def test_discogs_continues_in_the_same_task_and_counts_nothing_twice(
     assert await roles(session_factory, DiscogsTaskEntityRow, found[-1].id) == DISCOGS_ROLES
 
 
-async def test_a_failed_discogs_run_keeps_its_error_and_resumes(
+async def test_a_discogs_run_that_missed_a_release_says_so_and_resumes(
     session_factory: Factory, gateway: FakeDiscogsGateway
 ) -> None:
     gateway.failures["release:22"] = ScraperError("boom")
     await discogs(session_factory, gateway)
     failed = await only_task(session_factory)
-    assert (failed.status, failed.error) == (TaskStatus.failed, "boom")
+    assert failed.status is TaskStatus.partial
+    assert failed.error == "releases not fetched: 1; the next run tries them again"
     assert failed.counters["releases_fetched"] == 3
     gateway.failures.clear()
 

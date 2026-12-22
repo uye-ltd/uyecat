@@ -19,6 +19,9 @@ from uyecat.domain.ports import RequestMeter
 
 log = structlog.get_logger(__name__)
 
+# One bad item is stepped over; this many in a row means the network or the login failed.
+MAX_CONSECUTIVE_FAILURES = 5
+
 
 class StopReason(StrEnum):
     """Why a run ended before it ran out of work."""

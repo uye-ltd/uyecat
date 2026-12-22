@@ -92,9 +92,14 @@ class DiscogsRepository(Protocol):
         ...
 
     async def unfetched_release_ids(
-        self, target_type: DiscogsTarget, target_id: int, *, limit: int | None = None
+        self,
+        target_type: DiscogsTarget,
+        target_id: int,
+        *,
+        after_id: int = 0,
+        limit: int | None = None,
     ) -> list[int]:
-        """Return the listed releases still to fetch, lowest id first.
+        """Return the listed releases still to fetch above ``after_id``, lowest id first.
 
         That is stubs, and after ``reset_sync_state`` also releases fetched before the reset.
         Releases recorded as gone are never returned.
