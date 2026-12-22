@@ -19,7 +19,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install dependencies
-        run: uv sync --all-extras
+        run: uv sync --locked --all-extras
 
       - name: Check formatting
         run: uv run ruff format --check .
@@ -38,16 +38,19 @@ jobs:
         run: uv run pytest
 
       - name: Security audit
-        # Audit the project's own locked dependencies, not the whole ephemeral
-        # environment: `uv run --with pip-audit` would otherwise also pull in
-        # pip-audit's own deps (requests/urllib3/idna) and fail on advisories
-        # that are not part of this project.
-        run: |
-          uv export --format requirements-txt --all-extras \
-            --no-emit-project --no-hashes --output-file requirements-audit.txt
-          uv run --with pip-audit pip-audit --requirement requirements-audit.txt --no-deps
+        run: uv run task audit
+
+      - name: Build docs
+        run: uv run --locked --group docs mkdocs build
 
       - name: Scan for vulnerabilities (trivy)
+        # Pinned by checksum: a tag or an install script can be replaced upstream.
+        env:
+          TRIVY_VERSION: "0.77.0"
+          TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
         run: |
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl -sSfL -o "$archive" "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  ${archive}" | sha256sum --check
+          sudo tar -xzf "$archive" -C /usr/local/bin trivy
           trivy fs --exit-code 1 --severity CRITICAL,HIGH --skip-dirs .venv .
