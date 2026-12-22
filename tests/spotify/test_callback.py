@@ -82,3 +82,36 @@ async def test_the_state_is_checked_before_the_code_is_read() -> None:
     result, _ = await drive("code=attacker-code&state=wrong")
 
     assert isinstance(result, SpotifyAuthError)
+
+
+async def test_other_requests_do_not_end_the_login() -> None:
+    port = free_port()
+    waiting = asyncio.create_task(wait_for_code(HOST, port, STATE, timeout_seconds=5))
+    await asyncio.sleep(0.05)
+    async with httpx.AsyncClient(timeout=5.0) as client:
+        icon = await client.get(f"http://{HOST}:{port}/favicon.ico")
+    await redirect(port, f"code=abc123&state={STATE}")
+
+    assert icon.status_code == httpx.codes.NOT_FOUND
+    assert await waiting == "abc123"
+
+
+async def test_an_idle_connection_does_not_hold_the_login_up() -> None:
+    """Browsers open spare connections; the server used to wait for them forever."""
+    port = free_port()
+    waiting = asyncio.create_task(wait_for_code(HOST, port, STATE, timeout_seconds=5))
+    await asyncio.sleep(0.05)
+    _, spare = await asyncio.open_connection(HOST, port)
+    try:
+        await redirect(port, f"code=abc123&state={STATE}")
+
+        assert await asyncio.wait_for(waiting, timeout=2) == "abc123"
+    finally:
+        spare.close()
+
+
+async def test_the_error_is_shown_as_text() -> None:
+    _, response = await drive(f"error=%3Cscript%3E&state={STATE}")
+
+    assert "<script>" not in response.text
+    assert "&lt;script&gt;" in response.text
