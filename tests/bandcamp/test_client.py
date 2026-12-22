@@ -116,6 +116,37 @@ async def test_a_short_retry_after_is_waited_out_then_retried() -> None:
 
 
 @respx.mock
+async def test_repeated_short_retry_after_is_waited_out_beyond_the_retry_count() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper, max_retry_after=300)
+    route = respx.get(URL).mock(
+        side_effect=[
+            *[httpx.Response(429, headers={"Retry-After": "1"}) for _ in range(5)],
+            httpx.Response(200, text="ok"),
+        ]
+    )
+
+    document = await client.get(URL, endpoint="listing")
+
+    assert document.body == "ok"
+    assert route.call_count == 6
+    assert sleeper.delays == [1.0] * 5
+
+
+@respx.mock
+async def test_rate_limit_wait_budget_is_bounded_by_max_retry_after() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper, max_retry_after=3)
+    route = respx.get(URL).mock(return_value=httpx.Response(429, headers={"Retry-After": "2"}))
+
+    with pytest.raises(BandcampRateLimitError):
+        await client.get(URL, endpoint="listing")
+
+    assert route.call_count == 2
+    assert sleeper.delays == [2.0]
+
+
+@respx.mock
 async def test_a_long_retry_after_stops_as_quota_exhausted() -> None:
     sleeper = Sleeper()
     client = make_client(sleeper, max_retry_after=300)

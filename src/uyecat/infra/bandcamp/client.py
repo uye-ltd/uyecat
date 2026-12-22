@@ -103,6 +103,7 @@ class BandcampHttpClient:
         endpoint: str,
     ) -> BandcampDocument:
         attempt = 0
+        rate_waited = 0.0
         while True:
             last = attempt >= MAX_RETRIES
             try:
@@ -118,6 +119,15 @@ class BandcampHttpClient:
 
             if response.is_success:
                 return self._document(response, endpoint)
+            if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
+                retry_after = _retry_after(response, self._now())
+                if retry_after is None:
+                    retry_after = self._backoff_delay(attempt)
+                    if last:
+                        raise self._rate_limit_error(retry_after, endpoint or url)
+                    attempt += 1
+                rate_waited = await self._wait_rate_limit(retry_after, rate_waited, endpoint or url)
+                continue
             await self._handle_error(response, attempt, endpoint or url, last=last)
             attempt += 1
 
@@ -147,9 +157,6 @@ class BandcampHttpClient:
             raise BandcampNotFoundError(f"{status} {endpoint}")
         if status in _BLOCKED_STATUS:
             raise BandcampBlockedError(f"Bandcamp refused access ({status}) for {endpoint}")
-        if status == httpx.codes.TOO_MANY_REQUESTS:
-            await self._wait_rate_limit(response, attempt, endpoint, last=last)
-            return
         if status in _RETRIABLE_STATUS:
             if last:
                 raise BandcampHttpError(status, response.reason_phrase, endpoint)
@@ -157,22 +164,22 @@ class BandcampHttpClient:
             return
         raise BandcampHttpError(status, response.reason_phrase, endpoint)
 
-    async def _wait_rate_limit(
-        self, response: httpx.Response, attempt: int, endpoint: str, *, last: bool
-    ) -> None:
-        retry_after = _retry_after(response, self._now())
-        if retry_after is None:
-            retry_after = self._backoff_delay(attempt)
-        if last or retry_after > self._settings.max_retry_after:
-            resets_at = self._now() + timedelta(seconds=retry_after)
-            raise BandcampRateLimitError(
-                f"Bandcamp rate limited until {resets_at:%H:%M UTC}; re-run then, "
-                f"committed work is kept",
-                endpoint,
-                resets_at,
-            )
+    async def _wait_rate_limit(self, retry_after: float, waited: float, endpoint: str) -> float:
+        total = waited + retry_after
+        if retry_after > self._settings.max_retry_after or total > self._settings.max_retry_after:
+            raise self._rate_limit_error(retry_after, endpoint)
         log.warning("bandcamp rate limited", endpoint=endpoint, retry_after=retry_after)
         await self._sleep(retry_after)
+        return total
+
+    def _rate_limit_error(self, retry_after: float, endpoint: str) -> BandcampRateLimitError:
+        resets_at = self._now() + timedelta(seconds=retry_after)
+        return BandcampRateLimitError(
+            f"Bandcamp rate limited until {resets_at:%H:%M UTC}; re-run then, "
+            f"committed work is kept",
+            endpoint,
+            resets_at,
+        )
 
     def _check_challenge(self, response: httpx.Response, endpoint: str) -> None:
         head = response.text[:2000].lower()
