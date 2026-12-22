@@ -74,6 +74,7 @@ uv run uyecat scrape artist "Radiohead"
 | `discogs search artist\|label <query>` | Live Discogs search, IDs only; needs `UYECAT_DISCOGS_TOKEN`, writes nothing |
 | `bandcamp account <url>` / `bandcamp release <url>` | A band or label's listing and releases, or one album or track URL |
 | `bandcamp artist <name>` / `bandcamp label <name>` | Search Bandcamp by name and collect the account plus an artist's releases across other accounts |
+| `bandcamp search artist\|label <query>` | Search Bandcamp accounts live; prints ids and URLs, writes nothing |
 | `library followed` | Artists you follow |
 | `library saved-tracks` | Your Liked Songs, with their albums and artists |
 | `library saved-albums` | Your saved albums |

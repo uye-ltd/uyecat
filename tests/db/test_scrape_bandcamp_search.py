@@ -18,13 +18,15 @@ from tests.app.fakes_bandcamp import (
     release_url,
 )
 from tests.db import test_scrape_bandcamp as account_case
+from uyecat.app.dto import ScrapeRequest
+from uyecat.app.resume import BandcampResumeSpec, prepare_resume
 from uyecat.app.scrape_bandcamp import (
     BandcampArtistRequest,
     BandcampLabelRequest,
     BandcampReport,
     ScrapeBandcampUseCase,
 )
-from uyecat.app.stop import NO_LIMITS, StopController
+from uyecat.app.stop import NO_LIMITS, RunLimits, StopController
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampEntityType,
@@ -39,6 +41,7 @@ from uyecat.infra.db.bandcamp.models import (
 )
 from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
 from uyecat.infra.db.models import TaskRow
+from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -289,3 +292,115 @@ async def test_artist_resume_dispatch_knows_the_new_request(
     assert task.status is TaskStatus.succeeded
     assert task.counters["releases_fetched"] == 3
     assert task.counters["requests"] == 8
+
+
+async def test_preview_search_returns_only_account_hits(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    world = artist_world()
+    use_case = ScrapeBandcampUseCase(
+        world,
+        world,
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+        stop=StopController(NO_LIMITS, meter=account_case.RunMeter(world)),
+    )
+
+    hits = await use_case.search_accounts("Artist Name")
+
+    assert [(hit.kind, hit.id) for hit in hits] == [(BandcampEntityType.account, LABEL_ID)]
+    assert await release_keys(session_factory) == []
+
+
+async def test_search_resolution_and_hits_are_saved_in_task_params(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await run_artist(artist_world())  # type: ignore[misc]
+
+    async with session_factory() as session:
+        task = (await session.scalars(select(TaskRow))).one()
+    assert task.params["resolved_account_id"] == LABEL_ID
+    assert task.params["resolved_account_url"] == ACCOUNT_URL
+    assert [item["id"] for item in task.params["artist_releases"]] == [20, 30]
+
+
+async def test_exact_name_match_can_be_required(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    world = artist_world()
+    world.search_hits["Artist Name"].insert(
+        0,
+        BandcampSearchHit(
+            BandcampEntityType.account,
+            999,
+            "Artist Name Tribute",
+            "https://tribute.example.com",
+        ),
+    )
+    use_case = ScrapeBandcampUseCase(
+        world,
+        world,
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+        stop=StopController(NO_LIMITS, meter=account_case.RunMeter(world)),
+    )
+
+    report = await use_case.execute_artist(BandcampArtistRequest("Artist Name", exact=True))
+
+    assert report.status is TaskStatus.succeeded
+    assert report.account_id == LABEL_ID
+
+
+async def test_unknown_exact_name_fails_before_storing(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    world = artist_world()
+    use_case = ScrapeBandcampUseCase(
+        world,
+        world,
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+        stop=StopController(NO_LIMITS, meter=account_case.RunMeter(world)),
+    )
+
+    report = await use_case.execute_artist(BandcampArtistRequest("Artist", exact=True))
+
+    assert report.status is TaskStatus.failed
+    assert "no Bandcamp artist named" in (report.error or "")
+    assert await release_keys(session_factory) == []
+
+
+async def test_resume_reuses_the_saved_account_resolution_without_searching_again(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    world = artist_world()
+
+    def use_case(limits: RunLimits) -> ScrapeBandcampUseCase:
+        return ScrapeBandcampUseCase(
+            world,
+            world,
+            lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+            stop=StopController(limits, meter=account_case.RunMeter(world)),
+        )
+
+    first = await use_case(RunLimits(max_requests=2)).execute_artist(
+        BandcampArtistRequest("Artist Name")
+    )
+    assert first.status is TaskStatus.partial
+    assert first.task_id is not None
+    spec = await prepare_resume(
+        lambda _=None: SqlAlchemyUnitOfWork(session_factory),
+        first.task_id,
+        False,
+        ScrapeRequest(reference=""),
+    )
+    assert isinstance(spec, BandcampResumeSpec)
+    assert isinstance(spec.request, BandcampArtistRequest)
+
+    second = await use_case(NO_LIMITS).execute_artist(spec.request, existing_task=spec.task)
+
+    assert second.status is TaskStatus.succeeded
+    assert world.count("search:Artist Name:account") == 1
+    assert world.count("search:Artist Name:album") == 1
+    assert await release_keys(session_factory) == [
+        ("album", 5, "Own album", LABEL_ID),
+        ("album", 20, "External album", BAND_ID),
+        ("track", 30, "External track", BAND_ID),
+    ]

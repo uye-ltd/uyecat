@@ -211,12 +211,18 @@ def _bandcamp_request(
     raw = _boolean(task.params, "store_raw_payloads", True)
     if task.kind is TaskKind.release:
         return BandcampReleaseRequest(target, store_raw_payloads=raw)
+    exact = _boolean(task.params, "exact", False)
+    account_url = _optional_string(task.params, "account_url", None)
+    account_id = _optional_int(task.params, "account_id")
     if task.kind is TaskKind.artist:
         return BandcampArtistRequest(
             target,
             force=_restart_pending(task),
             refresh=_refresh_pending(task),
             store_raw_payloads=raw,
+            exact=exact,
+            account_url=account_url,
+            account_id=account_id,
         )
     if task.kind is TaskKind.label:
         return BandcampLabelRequest(
@@ -224,6 +230,9 @@ def _bandcamp_request(
             force=_restart_pending(task),
             refresh=_refresh_pending(task),
             store_raw_payloads=raw,
+            exact=exact,
+            account_url=account_url,
+            account_id=account_id,
         )
     return BandcampAccountRequest(
         target,
@@ -320,6 +329,15 @@ def _string(params: dict[str, Any], name: str, fallback: str | None) -> str:
 def _optional_string(params: dict[str, Any], name: str, fallback: str | None) -> str | None:
     value = params.get(name, fallback)
     if value is not None and not isinstance(value, str):
+        raise TaskResumeError(f"task has invalid {name}")
+    return value
+
+
+def _optional_int(params: dict[str, Any], name: str) -> int | None:
+    value = params.get(name)
+    if value is None:
+        return None
+    if not isinstance(value, int) or isinstance(value, bool):
         raise TaskResumeError(f"task has invalid {name}")
     return value
 

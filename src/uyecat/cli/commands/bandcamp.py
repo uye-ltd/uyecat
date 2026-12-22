@@ -12,9 +12,10 @@ from uyecat.app.scrape_bandcamp import (
     ScrapeBandcampUseCase,
 )
 from uyecat.app.stop import RunLimits
-from uyecat.cli.presentation.bandcamp import render_report
+from uyecat.cli.presentation.bandcamp import render_report, render_search_hits
 from uyecat.cli.runner import resolve_format, run_with_bandcamp
 from uyecat.core.container import BandcampContext
+from uyecat.domain.bandcamp import BandcampSearchHit
 from uyecat.domain.models import TaskStatus
 from uyecat.utils.output import OutputFormat, render_output
 
@@ -25,6 +26,9 @@ app = Typer(
         "a release run reads one album or track URL."
     )
 )
+
+search_app = Typer(help="Search Bandcamp live; nothing is stored.")
+app.add_typer(search_app, name="search")
 
 ForceOption = Annotated[
     bool,
@@ -45,6 +49,60 @@ MaxReleasesOption = Annotated[
     int | None,
     Option("--max-releases", min=1, help="Stop after fetching this many releases this run."),
 ]
+ExactOption = Annotated[
+    bool,
+    Option("--exact", help="Require the searched account name to match exactly."),
+]
+AccountUrlOption = Annotated[
+    str | None,
+    Option("--account-url", help="Use this account URL instead of resolving a name."),
+]
+AccountIdOption = Annotated[
+    int | None,
+    Option("--account-id", min=1, help="Pick this account id from the name search."),
+]
+
+
+@search_app.command("artist")
+def search_artist(
+    ctx: Context,
+    query: Annotated[str, Argument(help="Artist name to search for.")],
+    limit: Annotated[int, Option("--limit", "-n", min=1, max=50)] = 10,
+) -> None:
+    """Search Bandcamp for artist accounts; prints ids and URLs only."""
+    _search(ctx, query, limit)
+
+
+@search_app.command("label")
+def search_label(
+    ctx: Context,
+    query: Annotated[str, Argument(help="Label name to search for.")],
+    limit: Annotated[int, Option("--limit", "-n", min=1, max=50)] = 10,
+) -> None:
+    """Search Bandcamp for label accounts; prints ids and URLs only."""
+    _search(ctx, query, limit)
+
+
+def _search(ctx: Context, query: str, limit: int) -> None:
+    fmt = resolve_format(ctx)
+
+    async def handler(context: BandcampContext) -> tuple[BandcampSearchHit, ...]:
+        hits = await _use_case(context).search_accounts(query)
+        return hits[:limit]
+
+    hits = run_with_bandcamp(handler)
+    payload = [
+        {
+            "kind": hit.kind.value,
+            "id": hit.id,
+            "name": hit.name,
+            "url": hit.url,
+            "location": hit.location,
+            "is_label": hit.is_label,
+        }
+        for hit in hits
+    ]
+    render_output(payload, fmt, text_render=lambda: render_search_hits(hits))
 
 
 @app.command("account")
@@ -83,6 +141,9 @@ def collect_artist(
     name: Annotated[str, Argument(help="Artist name to search for on Bandcamp.")],
     force: ForceOption = False,
     refresh: RefreshOption = False,
+    exact: ExactOption = False,
+    account_url: AccountUrlOption = None,
+    account_id: AccountIdOption = None,
     max_requests: MaxRequestsOption = None,
     max_releases: MaxReleasesOption = None,
 ) -> None:
@@ -98,6 +159,9 @@ def collect_artist(
             force=force,
             refresh=refresh,
             store_raw_payloads=context.settings.bandcamp.store_raw_payloads,
+            exact=exact,
+            account_url=account_url,
+            account_id=account_id,
         )
         return await _use_case(context).execute_artist(request)
 
@@ -113,6 +177,9 @@ def collect_label(
     name: Annotated[str, Argument(help="Label name to search for on Bandcamp.")],
     force: ForceOption = False,
     refresh: RefreshOption = False,
+    exact: ExactOption = False,
+    account_url: AccountUrlOption = None,
+    account_id: AccountIdOption = None,
     max_requests: MaxRequestsOption = None,
     max_releases: MaxReleasesOption = None,
 ) -> None:
@@ -125,6 +192,9 @@ def collect_label(
             force=force,
             refresh=refresh,
             store_raw_payloads=context.settings.bandcamp.store_raw_payloads,
+            exact=exact,
+            account_url=account_url,
+            account_id=account_id,
         )
         return await _use_case(context).execute_label(request)
 

@@ -83,6 +83,10 @@ from uyecat.domain.normalization import normalize_name
 
 log = structlog.get_logger(__name__)
 
+# The public search endpoint returns at most this many results per filter; reaching it may
+# mean some releases were left out, so the run logs a warning rather than pretending otherwise.
+SEARCH_RESULT_CAP = 50
+
 
 @dataclass(frozen=True, slots=True)
 class BandcampAccountRequest:
@@ -106,6 +110,9 @@ class BandcampArtistRequest:
     force: bool = False
     refresh: bool = False
     store_raw_payloads: bool = True
+    exact: bool = False
+    account_url: str | None = None
+    account_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +123,9 @@ class BandcampLabelRequest:
     force: bool = False
     refresh: bool = False
     store_raw_payloads: bool = True
+    exact: bool = False
+    account_url: str | None = None
+    account_id: int | None = None
 
 
 @dataclass(slots=True)
@@ -168,16 +178,59 @@ def _entity_type(item_type: BandcampItemType) -> BandcampEntityType:
     return BandcampEntityType(item_type.value)
 
 
-def _pick_account(name: str, hits: Sequence[BandcampSearchHit]) -> BandcampSearchHit | None:
+def _pick_account(
+    name: str, hits: Sequence[BandcampSearchHit], *, exact: bool = False
+) -> BandcampSearchHit | None:
     accounts = [hit for hit in hits if hit.kind is BandcampEntityType.account]
     if not accounts:
         return None
     key = normalize_name(name)
+    if exact:
+        return next((hit for hit in accounts if key and normalize_name(hit.name) == key), None)
     for hit in accounts:
         candidate = normalize_name(hit.name)
         if key and (key in candidate or candidate in key):
             return hit
     return accounts[0]
+
+
+def _search_hit_dict(hit: BandcampSearchHit) -> dict[str, Any]:
+    return {
+        "kind": hit.kind.value,
+        "id": hit.id,
+        "name": hit.name,
+        "url": hit.url,
+        "account_id": hit.account_id,
+        "account_name": hit.account_name,
+        "album_id": hit.album_id,
+        "album_name": hit.album_name,
+        "is_label": hit.is_label,
+        "location": hit.location,
+    }
+
+
+def _search_hit_from_dict(raw: object) -> BandcampSearchHit | None:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        kind = BandcampEntityType(str(raw["kind"]))
+        hit_id = int(raw["id"])
+    except (KeyError, ValueError, TypeError):
+        return None
+    account_id = raw.get("account_id")
+    album_id = raw.get("album_id")
+    return BandcampSearchHit(
+        kind=kind,
+        id=hit_id,
+        name=str(raw.get("name") or ""),
+        url=str(raw.get("url") or ""),
+        account_id=int(account_id) if isinstance(account_id, int) else None,
+        account_name=str(raw.get("account_name") or ""),
+        album_id=int(album_id) if isinstance(album_id, int) else None,
+        album_name=str(raw.get("album_name") or ""),
+        is_label=bool(raw.get("is_label")),
+        location=str(raw.get("location") or ""),
+    )
 
 
 def _artist_hit(name: str, hit: BandcampSearchHit) -> bool:
@@ -261,6 +314,9 @@ class ScrapeBandcampUseCase:
             "force": request.force,
             "refresh": request.refresh,
             "store_raw_payloads": request.store_raw_payloads,
+            "exact": request.exact,
+            "account_url": request.account_url,
+            "account_id": request.account_id,
         }
         task = existing_task or self._new_task(TaskKind.artist, request.name, params)
         report = BandcampReport("artist", request.name, TaskStatus.succeeded)
@@ -279,6 +335,9 @@ class ScrapeBandcampUseCase:
             "force": request.force,
             "refresh": request.refresh,
             "store_raw_payloads": request.store_raw_payloads,
+            "exact": request.exact,
+            "account_url": request.account_url,
+            "account_id": request.account_id,
         }
         task = existing_task or self._new_task(TaskKind.label, request.name, params)
         report = BandcampReport("label", request.name, TaskStatus.succeeded)
@@ -388,23 +447,97 @@ class ScrapeBandcampUseCase:
 
     # -- search by name ------------------------------------------------------------------
 
+    async def search_accounts(self, name: str) -> tuple[BandcampSearchHit, ...]:
+        """Search Bandcamp accounts live without storing anything."""
+        if not name.strip():
+            raise BandcampError("Bandcamp search needs a non-empty name")
+        document = await self._fetcher.search(name, kind=BandcampEntityType.account)
+        return tuple(
+            hit
+            for hit in self._parser.parse_search(document)
+            if hit.kind is BandcampEntityType.account
+        )
+
     async def _search(
         self, query: str, kind: BandcampEntityType | None = None
     ) -> tuple[BandcampSearchHit, ...]:
         document = await self._fetcher.search(query, kind=kind)
-        return self._parser.parse_search(document)
+        hits = self._parser.parse_search(document)
+        if len(hits) >= SEARCH_RESULT_CAP:
+            log.warning(
+                "bandcamp search reached the result cap; some matches may be omitted",
+                query=query,
+                kind=kind.value if kind is not None else "all",
+                cap=SEARCH_RESULT_CAP,
+            )
+        return hits
+
+    async def _persist_task_params(self, run: TaskRun) -> None:
+        async with self._uow_factory(run.task.id) as uow:
+            await uow.tasks.save_task(run.task)
+            await uow.commit()
+
+    async def _resolve_account(
+        self,
+        name: str,
+        kind_word: str,
+        *,
+        exact: bool,
+        account_url: str | None,
+        account_id: int | None,
+        run: TaskRun,
+    ) -> BandcampSearchHit:
+        resolved_url = run.task.params.get("resolved_account_url")
+        resolved_id = run.task.params.get("resolved_account_id")
+        if isinstance(resolved_url, str) and resolved_url and isinstance(resolved_id, int):
+            host_of(resolved_url)
+            return BandcampSearchHit(
+                BandcampEntityType.account,
+                resolved_id,
+                name=name,
+                url=resolved_url,
+            )
+        hit: BandcampSearchHit | None
+        if account_url is not None:
+            host_of(account_url)
+            hit = BandcampSearchHit(
+                BandcampEntityType.account,
+                account_id or 0,
+                name=name,
+                url=account_url,
+            )
+        else:
+            hits = await self._search(name, BandcampEntityType.account)
+            if account_id is not None:
+                hit = next((candidate for candidate in hits if candidate.id == account_id), None)
+            else:
+                hit = _pick_account(name, hits, exact=exact)
+            if hit is None or not hit.url:
+                suffix = " exactly" if exact else ""
+                raise BandcampNotFoundError(
+                    f"no Bandcamp {kind_word} named {name!r}{suffix} (use --account-url to choose)"
+                )
+        assert hit is not None
+        run.task.params["resolved_account_url"] = hit.url
+        if hit.id:
+            run.task.params["resolved_account_id"] = hit.id
+        await self._persist_task_params(run)
+        return hit
 
     async def _run_label(
         self, request: BandcampLabelRequest, report: BandcampReport, run: TaskRun
     ) -> None:
         if self._stopped():
             return
-        account = _pick_account(
-            request.name, await self._search(request.name, BandcampEntityType.account)
+        account = await self._resolve_account(
+            request.name,
+            "label",
+            exact=request.exact,
+            account_url=request.account_url,
+            account_id=request.account_id,
+            run=run,
         )
-        if account is None or not account.url:
-            raise BandcampNotFoundError(f"no Bandcamp label named {request.name!r}")
-        report.account_id = account.id
+        report.account_id = account.id or None
         await self._run_account(
             BandcampAccountRequest(
                 url=account.url,
@@ -421,12 +554,15 @@ class ScrapeBandcampUseCase:
     ) -> None:
         if self._stopped():
             return
-        account = _pick_account(
-            request.name, await self._search(request.name, BandcampEntityType.account)
+        account = await self._resolve_account(
+            request.name,
+            "artist",
+            exact=request.exact,
+            account_url=request.account_url,
+            account_id=request.account_id,
+            run=run,
         )
-        if account is None or not account.url:
-            raise BandcampNotFoundError(f"no Bandcamp artist named {request.name!r}")
-        report.account_id = account.id
+        report.account_id = account.id or None
         await self._run_account(
             BandcampAccountRequest(
                 url=account.url,
@@ -439,26 +575,43 @@ class ScrapeBandcampUseCase:
         )
         if self._stopped():
             return
-        await self._search_external_releases(request, run, account.id)
+        await self._search_external_releases(request, run, report.account_id or account.id)
+
+    async def _external_hits(
+        self, request: BandcampArtistRequest, run: TaskRun, own_account_id: int
+    ) -> tuple[BandcampSearchHit, ...] | None:
+        cached = run.task.params.get("artist_releases")
+        if isinstance(cached, list):
+            parsed = [hit for raw in cached if (hit := _search_hit_from_dict(raw)) is not None]
+            return tuple(parsed)
+        found: list[BandcampSearchHit] = []
+        seen: set[tuple[BandcampItemType, int]] = set()
+        for entity_kind in (BandcampEntityType.album, BandcampEntityType.track):
+            if self._stopped():
+                return None
+            for hit in await self._search(request.name, entity_kind):
+                if not _external_hit(request.name, entity_kind, hit, own_account_id):
+                    continue
+                key = (BandcampItemType(entity_kind.value), hit.id)
+                if key in seen:
+                    continue
+                seen.add(key)
+                found.append(hit)
+        run.task.params["artist_releases"] = [_search_hit_dict(hit) for hit in found]
+        await self._persist_task_params(run)
+        return tuple(found)
 
     async def _search_external_releases(
         self, request: BandcampArtistRequest, run: TaskRun, own_account_id: int
     ) -> None:
-        seen: set[tuple[BandcampItemType, int]] = set()
-        for entity_kind in (BandcampEntityType.album, BandcampEntityType.track):
+        hits = await self._external_hits(request, run, own_account_id)
+        if hits is None:
+            return
+        for hit in hits:
             if self._stopped():
                 return
-            for hit in await self._search(request.name, entity_kind):
-                if self._stopped():
-                    return
-                if not _external_hit(request.name, entity_kind, hit, own_account_id):
-                    continue
-                item_type = BandcampItemType(entity_kind.value)
-                key = (item_type, hit.id)
-                if key in seen:
-                    continue
-                seen.add(key)
-                await self._fetch_search_release(hit, item_type, request, run, own_account_id)
+            item_type = BandcampItemType(hit.kind.value)
+            await self._fetch_search_release(hit, item_type, request, run, own_account_id)
 
     async def _fetch_search_release(
         self,

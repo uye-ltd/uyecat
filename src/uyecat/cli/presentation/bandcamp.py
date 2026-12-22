@@ -5,6 +5,7 @@ from rich.table import Table
 
 from uyecat.app.scrape_bandcamp import BandcampReport
 from uyecat.app.stop import StopReason
+from uyecat.domain.bandcamp import BandcampSearchHit
 from uyecat.utils.console import get_console
 
 console = get_console()
@@ -37,4 +38,24 @@ def render_report(report: BandcampReport) -> None:
         )
     if report.error:
         table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
+    console.print(table)
+
+
+def render_search_hits(hits: tuple[BandcampSearchHit, ...]) -> None:
+    """Search results are fetched live, so showing them is not showing stored data."""
+    if not hits:
+        console.print("[warning]No matches.[/warning]")
+        return
+    table = Table(title="Bandcamp search")
+    for column in ("id", "kind", "name", "location", "url"):
+        table.add_column(column)
+    for hit in hits:
+        kind = "label" if hit.is_label else "artist"
+        table.add_row(
+            str(hit.id),
+            kind,
+            escape(hit.name),
+            escape(hit.location),
+            escape(hit.url),
+        )
     console.print(table)

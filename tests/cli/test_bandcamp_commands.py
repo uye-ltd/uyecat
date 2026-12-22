@@ -22,7 +22,7 @@ from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
 from uyecat.cli.app import app
 from uyecat.core.container import BandcampContext
 from uyecat.core.settings import Settings
-from uyecat.domain.bandcamp import BandcampItemType
+from uyecat.domain.bandcamp import BandcampEntityType, BandcampItemType, BandcampSearchHit
 from uyecat.domain.bandcamp_ports import BandcampUnitOfWork
 from uyecat.domain.models import TaskStatus
 
@@ -32,6 +32,7 @@ class Seen:
     release: BandcampReleaseRequest | None = None
     artist: BandcampArtistRequest | None = None
     label: BandcampLabelRequest | None = None
+    search_hits: list[BandcampSearchHit] | None = None
     limits: RunLimits = NO_LIMITS
     report: BandcampReport
 
@@ -91,6 +92,10 @@ def patched(monkeypatch: pytest.MonkeyPatch, seen: Seen) -> Settings:
         async def execute_label(self, request: BandcampLabelRequest) -> BandcampReport:
             seen.label = request
             return seen.report
+
+        async def search_accounts(self, name: str) -> tuple[BandcampSearchHit, ...]:
+            del name
+            return tuple(seen.search_hits or [])
 
     monkeypatch.setattr("uyecat.cli.runner.bandcamp_context", fake_context)
     monkeypatch.setattr("uyecat.cli.commands.bandcamp.ScrapeBandcampUseCase", FakeUseCase)
@@ -201,6 +206,11 @@ def test_artist_command_passes_name_options_and_budget(runner: CliRunner, seen: 
             "Benedict Drew",
             "--force",
             "--refresh",
+            "--exact",
+            "--account-url",
+            "https://benedictdrew.bandcamp.com",
+            "--account-id",
+            "2101456831",
             "--max-requests",
             "5",
             "--max-releases",
@@ -213,6 +223,9 @@ def test_artist_command_passes_name_options_and_budget(runner: CliRunner, seen: 
     assert seen.artist.name == "Benedict Drew"
     assert seen.artist.force
     assert seen.artist.refresh
+    assert seen.artist.exact
+    assert seen.artist.account_url == "https://benedictdrew.bandcamp.com"
+    assert seen.artist.account_id == 2101456831
     assert seen.limits == RunLimits(max_units=2, max_requests=5)
     assert "bandcamp artist" in result.output
 
@@ -221,12 +234,79 @@ def test_label_command_passes_name_and_options(runner: CliRunner, seen: Seen) ->
     seen.report = replace(seen.report, kind="label", url="AMPLIFY 2020", account_id=1274823136)
 
     result = runner.invoke(
-        app, ["bandcamp", "label", "AMPLIFY 2020", "--refresh", "--max-releases", "3"]
+        app,
+        [
+            "bandcamp",
+            "label",
+            "AMPLIFY 2020",
+            "--refresh",
+            "--exact",
+            "--account-id",
+            "1274823136",
+            "--max-releases",
+            "3",
+        ],
     )
 
     assert result.exit_code == 0
     assert seen.label is not None
     assert seen.label.name == "AMPLIFY 2020"
     assert seen.label.refresh
+    assert seen.label.exact
+    assert seen.label.account_id == 1274823136
     assert seen.limits == RunLimits(max_units=3)
     assert "bandcamp label" in result.output
+
+
+def test_search_command_prints_account_candidates_without_storing(
+    runner: CliRunner, seen: Seen
+) -> None:
+    seen.search_hits = [
+        BandcampSearchHit(
+            BandcampEntityType.account,
+            1274823136,
+            "AMPLIFY 2020",
+            "https://amplify2020.bandcamp.com",
+            is_label=True,
+            location="Antarctica",
+        ),
+        BandcampSearchHit(
+            BandcampEntityType.account,
+            2126898141,
+            "Amplify",
+            "https://amplify.bandcamp.com",
+        ),
+    ]
+
+    result = runner.invoke(app, ["bandcamp", "search", "label", "amplify"])
+
+    assert result.exit_code == 0
+    assert "1274823136" in result.output
+    assert "AMPLIFY 2020" in result.output
+    assert "Bandcamp search" in result.output
+
+
+def test_search_command_json_output(runner: CliRunner, seen: Seen) -> None:
+    seen.search_hits = [
+        BandcampSearchHit(
+            BandcampEntityType.account,
+            1,
+            "One",
+            "https://one.bandcamp.com",
+            location="UK",
+        )
+    ]
+
+    result = runner.invoke(app, ["--output-format", "json", "bandcamp", "search", "artist", "One"])
+
+    payload = json.loads(result.output)
+    assert payload == [
+        {
+            "kind": "account",
+            "id": 1,
+            "name": "One",
+            "url": "https://one.bandcamp.com",
+            "location": "UK",
+            "is_label": False,
+        }
+    ]

@@ -83,7 +83,14 @@ async def test_bandcamp_tasks_decode_to_their_request(
         kind=kind,
         target=target,
         status=TaskStatus.partial,
-        params={"force": True, "refresh": True, "store_raw_payloads": False},
+        params={
+            "force": True,
+            "refresh": True,
+            "store_raw_payloads": False,
+            "exact": True,
+            "account_url": "https://label.example.com",
+            "account_id": 7,
+        },
     )
     await store.save_task(task)
 
@@ -104,5 +111,8 @@ async def test_bandcamp_tasks_decode_to_their_request(
         assert spec.request.refresh is True
     if isinstance(spec.request, (BandcampArtistRequest, BandcampLabelRequest)):
         assert spec.request.name == target
+        assert spec.request.exact is True
+        assert spec.request.account_url == "https://label.example.com"
+        assert spec.request.account_id == 7
     else:
         assert spec.request.url == target
