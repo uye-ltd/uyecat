@@ -44,7 +44,9 @@ Enumerations are native PostgreSQL types.
 
 The tables of the next section live in the PostgreSQL schema `spotify` (`spotify.artists`, …). The enum types,
 `alembic_version` and the `blue_tracks` view stay in `public`; the view reads the `spotify`
-tables and keeps its columns, because another project queries it.
+tables and keeps its columns, because another project queries it. Its `versions` list the Spotify
+releases of a track, each with its explicit flag, and its ISRC when it is known. Artists are listed
+by position, then by id, so `catalog_id` stays the same between queries.
 
 ## Tables
 

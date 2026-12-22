@@ -16,6 +16,10 @@ pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
 _PREVIOUS = "ab1200000003"
 _REVISION = "ab1200000004"
+_BEFORE_ISRC = "ab1200000012"
+_ISRC = "ab1200000013"
+_EXPLICIT = "ab1200000014"
+_ARTIST_ORDER = "ab1200000015"
 _COLUMNS = ["artists", "track", "album", "year"]
 
 
@@ -144,7 +148,7 @@ async def test_blue_tracks_survives_the_move_into_the_spotify_schema(scratch_dsn
         async with engine.connect() as connection:
             before = await read_catalog(connection)
 
-        await run_alembic("upgrade", scratch_dsn, "head")
+        await run_alembic("upgrade", scratch_dsn, _BEFORE_ISRC)
         async with engine.connect() as connection:
             assert await read_catalog(connection) == before
             owner = await connection.execute(
@@ -160,7 +164,99 @@ async def test_blue_tracks_survives_the_move_into_the_spotify_schema(scratch_dsn
         await run_alembic("downgrade", scratch_dsn, _REVISION)
         async with engine.connect() as connection:
             assert await read_catalog(connection) == before
-        await run_alembic("upgrade", scratch_dsn, "head")
+        await run_alembic("upgrade", scratch_dsn, _BEFORE_ISRC)
+        async with engine.connect() as connection:
+            assert await read_catalog(connection) == before
+    finally:
+        await engine.dispose()
+
+
+async def test_blue_tracks_exposes_the_isrc_of_each_version(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, _REVISION)
+    await seed_catalog(scratch_dsn)
+    await run_alembic("upgrade", scratch_dsn, _BEFORE_ISRC)
+    engine = create_async_engine(scratch_dsn, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("UPDATE spotify.tracks SET isrc = 'GBAAA2000001' WHERE id = 10")
+            )
+            await connection.execute(text("UPDATE spotify.tracks SET isrc = '' WHERE id = 11"))
+            before = await read_catalog(connection)
+
+        await run_alembic("upgrade", scratch_dsn, _ISRC)
+        async with engine.connect() as connection:
+            columns, rows = await read_catalog(connection)
+        isrcs = {
+            version["spotify_id"]: version.pop("isrc")
+            for row in rows
+            for version in row["versions"]
+        }
+        assert isrcs.pop("b") == "GBAAA2000001"
+        assert isrcs
+        assert set(isrcs.values()) == {None}
+        assert (columns, rows) == before
+
+        await run_alembic("downgrade", scratch_dsn, _BEFORE_ISRC)
+        async with engine.connect() as connection:
+            assert await read_catalog(connection) == before
+    finally:
+        await engine.dispose()
+
+
+async def test_blue_tracks_exposes_the_explicit_flag_of_each_version(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, _REVISION)
+    await seed_catalog(scratch_dsn)
+    await run_alembic("upgrade", scratch_dsn, _ISRC)
+    engine = create_async_engine(scratch_dsn, poolclass=NullPool)
+    try:
+        async with engine.begin() as connection:
+            await connection.execute(
+                text("UPDATE spotify.tracks SET explicit = true WHERE id = 10")
+            )
+            before = await read_catalog(connection)
+
+        await run_alembic("upgrade", scratch_dsn, _EXPLICIT)
+        async with engine.connect() as connection:
+            columns, rows = await read_catalog(connection)
+        flags = {
+            version["spotify_id"]: version.pop("explicit")
+            for row in rows
+            for version in row["versions"]
+        }
+        assert flags.pop("b") is True
+        assert set(flags.values()) == {False}
+        assert (columns, rows) == before
+
+        await run_alembic("downgrade", scratch_dsn, _ISRC)
+        async with engine.connect() as connection:
+            assert await read_catalog(connection) == before
+    finally:
+        await engine.dispose()
+
+
+async def test_blue_tracks_orders_artists_that_share_a_position_by_id(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, _REVISION)
+    await seed_catalog(scratch_dsn)
+    await run_alembic("upgrade", scratch_dsn, _EXPLICIT)
+    engine = create_async_engine(scratch_dsn, poolclass=NullPool)
+    try:
+        async with engine.connect() as connection:
+            before = await read_catalog(connection)
+
+        await run_alembic("upgrade", scratch_dsn, _ARTIST_ORDER)
+        async with engine.connect() as connection:
+            assert await read_catalog(connection) == before
+            await connection.execute(text("UPDATE spotify.track_artists SET position = 0"))
+            assert await read_catalog(connection) == before
+            await connection.execute(
+                text("UPDATE spotify.track_artists SET position = 1 WHERE artist_id = 10")
+            )
+            _, rows = await read_catalog(connection)
+            assert {row["artists"] for row in rows if row["track"] == "Deep Blue"} == {"Doe, Jane"}
+            await connection.rollback()
+
+        await run_alembic("downgrade", scratch_dsn, _EXPLICIT)
         async with engine.connect() as connection:
             assert await read_catalog(connection) == before
     finally:
