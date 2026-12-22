@@ -3,6 +3,7 @@ from typing import Annotated
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy import URL
 
 from uyecat.domain.models import AlbumGroup
 
@@ -79,8 +80,15 @@ class DbSettings(BaseSettings):
         """Build a SQLAlchemy URL, honouring an explicit ``url`` override."""
         if self.url:
             return self.url
-        password = self.password.get_secret_value()
-        return f"{driver}://{self.user}:{password}@{self.host}:{self.port}/{self.name}"
+        url = URL.create(
+            driver,
+            username=self.user,
+            password=self.password.get_secret_value(),
+            host=self.host,
+            port=self.port,
+            database=self.name,
+        )
+        return url.render_as_string(hide_password=False)
 
 
 ANONYMOUS_DISCOGS_RATE = 25
