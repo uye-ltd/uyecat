@@ -30,6 +30,8 @@ _CHALLENGE_MARKERS = (
     "just a moment...",
     "attention required! | cloudflare",
     "cf-chl-",
+    "client challenge",
+    "_fs-ch-",
 )
 _HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
