@@ -30,7 +30,7 @@ from uyecat.app.quota import remember
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
 from uyecat.app.stop import StopController, StopReason
 from uyecat.app.tasks import commit_progress, finish, guard_task, reopen
-from uyecat.domain.errors import QuotaExhaustedError, ScraperError
+from uyecat.domain.errors import ArtistNotFoundError, QuotaExhaustedError, ScraperError
 from uyecat.domain.models import (
     AlbumGroup,
     CatalogProfile,
@@ -45,6 +45,9 @@ from uyecat.domain.ports import ProgressReporter, UnitOfWorkFactory
 log = structlog.get_logger(__name__)
 
 DEFAULT_STALE_AFTER = timedelta(days=30)
+
+# One bad artist is skipped; this many in a row means the network or the login is what failed.
+MAX_CONSECUTIVE_FAILURES = 5
 
 # Every task kind that can put an artist in front of us.
 ALL_SOURCES: tuple[TaskKind, ...] = (
@@ -235,6 +238,7 @@ class DeepenUseCase:
     ) -> tuple[TaskStatus, str | None]:
         self._progress.set_total(int(task.params.get("candidates", 0)))
         after_id = 0
+        failures = 0
         while True:
             async with self._uow_factory() as uow:
                 page = await uow.queries.artists_to_deepen_page(
@@ -254,27 +258,64 @@ class DeepenUseCase:
                 if self._stop.check():
                     return TaskStatus.partial, None
                 try:
-                    report = await self._scrape_one(task, request, source_id)
+                    outcome, error = await self._attempt(
+                        task, request, source_id, counters=counters, children=children
+                    )
                 except QuotaExhaustedError as exc:
                     self._stop.request(StopReason.quota)
                     log.warning("deepen stopped on quota", artist=source_id.value)
                     await remember(self._uow_factory, exc)
                     return TaskStatus.partial, str(exc)
-                except ScraperError as exc:
-                    log.exception("deepen failed", artist=source_id.value)
-                    return TaskStatus.failed, str(exc)
-                children.append(report.task_id)
-                counters["artists"] += 1
-                counters[report.status.value] += 1
-                async with self._uow_factory(task.id) as uow:
-                    await commit_progress(uow, task, counters)
+                failures = failures + 1 if outcome is TaskStatus.failed else 0
+                if failures == MAX_CONSECUTIVE_FAILURES:
+                    return TaskStatus.failed, f"{failures} artists in a row failed: {error}"
                 self._progress.advance()
                 self._stop.note_unit()
-        return (
-            TaskStatus.partial
-            if counters["partial"] or counters["failed"]
-            else TaskStatus.succeeded
-        ), None
+        return _overall(counters), None
+
+    async def _attempt(
+        self,
+        task: ScrapeTask,
+        request: DeepenRequest,
+        source_id: SourceId,
+        *,
+        counters: Counter[str],
+        children: list[UUID],
+    ) -> tuple[TaskStatus, str | None]:
+        """Deepen one artist and count it. Only a spent quota is raised: it ends the run."""
+        error: str | None
+        try:
+            report = await self._scrape_one(task, request, source_id)
+        except QuotaExhaustedError:
+            raise
+        except ArtistNotFoundError:
+            await self._record_missing(task, request, source_id, counters)
+            return TaskStatus.succeeded, None
+        except ScraperError as exc:
+            log.exception("could not deepen artist", artist=source_id.value)
+            outcome, error = TaskStatus.failed, str(exc)
+        else:
+            children.append(report.task_id)
+            outcome, error = report.status, report.error
+        counters["artists"] += 1
+        counters[outcome.value] += 1
+        async with self._uow_factory(task.id) as uow:
+            await commit_progress(uow, task, counters)
+        return outcome, error
+
+    async def _record_missing(
+        self,
+        task: ScrapeTask,
+        request: DeepenRequest,
+        source_id: SourceId,
+        counters: Counter[str],
+    ) -> None:
+        """Settle an artist the source no longer has, so that no run asks until it is stale."""
+        log.warning("artist not found", artist=source_id.value)
+        counters["artists_missing"] += 1
+        async with self._uow_factory() as uow:
+            await uow.catalog.mark_catalog_completed(source_id, request.profile, self._clock())
+            await commit_progress(uow, task, counters)
 
     async def _scrape_one(
         self,
@@ -359,8 +400,9 @@ class DeepenUseCase:
         )
 
 
-def _resume(task: ScrapeTask) -> None:
-    task.status = TaskStatus.running
-    task.finished_at = None
-    task.error = None
-    task.attempt_counters = {}
+def _overall(counters: Counter[str]) -> TaskStatus:
+    if counters["failed"] and counters["failed"] == counters["artists"]:
+        return TaskStatus.failed
+    if counters["partial"] or counters["failed"]:
+        return TaskStatus.partial
+    return TaskStatus.succeeded

@@ -154,7 +154,10 @@ class SpotifyCatalogGateway:
 
     async def get_artist(self, artist_id: str) -> Fetched[Artist]:
         endpoint = f"/artists/{artist_id}"
-        payload = await self._client.get(endpoint, {"market": self._market})
+        try:
+            payload = await self._client.get(endpoint, {"market": self._market})
+        except SpotifyNotFoundError as exc:
+            raise ArtistNotFoundError(f"no artist with id {artist_id}") from exc
         artist = mappers.to_artist(ArtistSchema.model_validate(payload))
         if artist is None:
             raise ArtistNotFoundError(f"artist {artist_id} came back without an id")

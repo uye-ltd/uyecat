@@ -519,6 +519,7 @@ class FakeGateway:
     fail_on_album: str | None = None
     # Raised instead of serving the entity, to stand in for an upstream refusal.
     artist_failure: Exception | None = None
+    artist_failures: dict[str, Exception] = field(default_factory=dict)
     album_failure: Exception | None = None
     label_search_failure: Exception | None = None
 
@@ -530,7 +531,10 @@ class FakeGateway:
         self.artist_calls += 1
         if self.artist_failure is not None:
             raise self.artist_failure
-        return wrap(self.artist, EntityType.artist, SourceId(value=artist_id))
+        if artist_id in self.artist_failures:
+            raise self.artist_failures[artist_id]
+        asked_for = SourceId(value=artist_id)
+        return wrap(replace(self.artist, source_id=asked_for), EntityType.artist, asked_for)
 
     async def iter_artist_albums(
         self, artist_id: str, include_groups: Sequence[AlbumGroup]

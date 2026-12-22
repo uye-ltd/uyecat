@@ -96,9 +96,13 @@ class ScrapeArtistUseCase:
                 return self._report(task, artist, TaskStatus.succeeded, counters, dry_run=True)
 
             status, error = await self._scrape_releases(task, request, links, counters)
+            # Walked to the end, even if some releases are gone: asking again changes nothing.
+            walked = status is TaskStatus.succeeded
+            if walked and (counters["albums_missing"] or counters["tracks_missing"]):
+                status = TaskStatus.partial
             report = self._report(task, artist, status, counters, error=error)
             async with self._uow_factory(task.id) as uow:
-                if status is TaskStatus.succeeded:
+                if walked:
                     await uow.catalog.mark_catalog_completed(
                         artist.source_id, request.profile, self._clock()
                     )
@@ -155,8 +159,6 @@ class ScrapeArtistUseCase:
         except ScraperError as exc:
             log.exception("scrape failed", error=str(exc))
             return TaskStatus.failed, str(exc)
-        if counters["albums_missing"] or counters["tracks_missing"]:
-            return TaskStatus.partial, None
         return TaskStatus.succeeded, None
 
     async def _process_album_batch(

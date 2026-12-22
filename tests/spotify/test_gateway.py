@@ -6,6 +6,7 @@ import pytest
 import respx
 
 from tests.spotify.conftest import BASE_URL
+from uyecat.domain.errors import ArtistNotFoundError
 from uyecat.domain.models import AlbumGroup, EntityType
 from uyecat.infra.spotify.client import SpotifyHttpClient
 from uyecat.infra.spotify.gateway import SpotifyCatalogGateway
@@ -293,3 +294,11 @@ async def test_a_single_id_never_uses_the_batch_endpoint(
     await batching_gateway.get_albums([ALBUM_ID])
 
     assert single.called
+
+
+@respx.mock
+async def test_an_unknown_artist_is_a_domain_error(gateway: SpotifyCatalogGateway) -> None:
+    respx.get(f"{BASE_URL}/artists/gone").mock(return_value=httpx.Response(404, json={}))
+
+    with pytest.raises(ArtistNotFoundError, match="gone"):
+        await gateway.get_artist("gone")

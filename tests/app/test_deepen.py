@@ -26,6 +26,7 @@ from tests.db.factories import (
 )
 from uyecat.app.deepen import (
     ALL_SOURCES,
+    MAX_CONSECUTIVE_FAILURES,
     DeepenRequest,
     DeepenSource,
     DeepenUseCase,
@@ -33,6 +34,7 @@ from uyecat.app.deepen import (
 )
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
 from uyecat.app.stop import RunLimits, StopController, StopReason
+from uyecat.domain.errors import ArtistNotFoundError, CatalogUnavailableError
 from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     AlbumGroup,
@@ -293,6 +295,75 @@ async def test_the_refusal_is_remembered(
     await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
 
     assert repository.limits["artists"].resets_at == QUOTA_RESETS_AT
+
+
+async def test_a_deleted_artist_does_not_block_the_ones_behind_it(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    gateway.artist_failures = {GUEST_ID: ArtistNotFoundError("gone")}
+    request = DeepenRequest(sources=(TaskKind.saved_albums,))
+
+    first = await make_use_case().execute(request)
+    second = await make_use_case().execute(request)
+
+    assert first.status is TaskStatus.succeeded
+    assert first.attempt_counters == {"artists_missing": 1, "artists": 1, "succeeded": 1}
+    assert second.candidates == 0
+
+
+async def test_one_failing_artist_is_counted_and_passed(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    gateway.artist_failures = {GUEST_ID: CatalogUnavailableError("503")}
+    request = DeepenRequest(sources=(TaskKind.saved_albums,))
+
+    first = await make_use_case().execute(request)
+    second = await make_use_case().execute(request)
+
+    assert first.status is TaskStatus.partial
+    assert first.attempt_counters == {"artists": 2, "failed": 1, "succeeded": 1}
+    assert second.candidates == 1  # still owed
+
+
+async def test_failures_in_a_row_end_the_run(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    for index in range(MAX_CONSECUTIVE_FAILURES + 2):
+        await seen_by(repository, TaskKind.saved_albums, f"{index:022d}")
+    gateway.artist_failure = CatalogUnavailableError("network is down")
+
+    report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert report.status is TaskStatus.failed
+    assert report.error is not None
+    assert "network is down" in report.error
+    assert gateway.artist_calls == MAX_CONSECUTIVE_FAILURES
+
+
+async def test_an_artist_with_a_withdrawn_release_is_not_owed_again(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    gateway.albums = {}
+    request = DeepenRequest(sources=(TaskKind.saved_albums,))
+
+    first = await make_use_case().execute(request)
+    second = await make_use_case().execute(request)
+
+    assert first.attempt_counters == {"artists": 1, "partial": 1}
+    assert second.candidates == 0
 
 
 async def test_a_dry_run_writes_nothing(
