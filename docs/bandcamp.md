@@ -7,8 +7,9 @@
   tracks, tags, listings, raw payloads, sync state. See `docs/data_model.md`.
 - `app/scrape_bandcamp.py`: the use cases. Account run: the account, its listing page by page,
   then unfetched releases in small commits. Re-running the same command resumes; `--force`
-  restarts; `--max-requests` / `--max-releases` and Ctrl-C stop cleanly; releases that are gone
-  are remembered. A refused access (`BandcampBlockedError`) ends the run as `failed`, keeping what
+  restarts and refetches everything; `--refresh` re-walks the listing and fetches only new or
+  unfinished releases; `--max-requests` / `--max-releases` and Ctrl-C stop cleanly; releases
+  that are gone are remembered. A refused access (`BandcampBlockedError`) ends the run as `failed`, keeping what
   was committed, and is never retried.
 - `bandcamp artist <name>` resolves the account through Bandcamp's public search, walks that
   account, then searches albums and standalone tracks (tracks with no parent album) and fetches

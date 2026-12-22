@@ -239,6 +239,38 @@ async def test_a_finished_run_rerun_costs_nothing(
     assert report.counters == {}
 
 
+async def test_refresh_rewalks_listing_and_fetches_only_new_releases(
+    run: Callable[..., object],
+    world: FakeBandcamp,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await run()  # type: ignore[misc]
+    world.pages[0] = BandcampListingPage(
+        releases=(*world.pages[0].releases, listed(ALBUM, 9)),
+        has_more=True,
+        total_pages=2,
+    )
+    world.releases[(ALBUM, 9)] = full(ALBUM, 9)
+    spent = world.request_count
+
+    report: BandcampReport = await run(  # type: ignore[misc]
+        BandcampAccountRequest(ACCOUNT_URL, refresh=True)
+    )
+
+    assert report.status is TaskStatus.succeeded
+    assert report.counters == {
+        "listing_refreshed": 1,
+        "listing_pages": 2,
+        "releases_listed": 7,
+        "releases_fetched": 1,
+    }
+    # Two listing pages and the one new release; old releases and gone ones are not fetched.
+    assert world.request_count - spent == 3
+    state = await stored(session_factory)
+    assert ("album", 9) in state["fetched"]  # type: ignore[operator]
+    assert state["gone"] == EXPECTED_GONE
+
+
 async def test_a_gone_release_is_not_requested_again(
     run: Callable[..., object], world: FakeBandcamp
 ) -> None:

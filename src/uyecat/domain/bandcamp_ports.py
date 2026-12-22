@@ -196,6 +196,14 @@ class BandcampRepository(Protocol):
         """
         ...
 
+    async def refresh_listing(self, account_id: int) -> None:
+        """Re-open the listing (``--refresh``) without making fetched releases due again.
+
+        Page 1, not completed, but full releases stay current; a re-walk only adds stubs for
+        releases that are new to the listing and fetches those.
+        """
+        ...
+
     async def upsert_raw_payloads(self, payloads: Sequence[BandcampRawPayload]) -> None: ...
 
     async def get_account(self, account_id: int) -> BandcampAccount | None: ...

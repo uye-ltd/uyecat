@@ -115,6 +115,7 @@ def test_account_options_reach_the_request_and_the_budget(runner: CliRunner, see
             "account",
             "https://label.example.com",
             "--force",
+            "--refresh",
             "--max-requests",
             "5",
             "--max-releases",
@@ -125,6 +126,7 @@ def test_account_options_reach_the_request_and_the_budget(runner: CliRunner, see
     assert result.exit_code == 0
     assert seen.account is not None
     assert seen.account.force
+    assert seen.account.refresh
     assert seen.limits == RunLimits(max_units=2, max_requests=5)
 
 
@@ -198,6 +200,7 @@ def test_artist_command_passes_name_options_and_budget(runner: CliRunner, seen: 
             "artist",
             "Benedict Drew",
             "--force",
+            "--refresh",
             "--max-requests",
             "5",
             "--max-releases",
@@ -209,6 +212,7 @@ def test_artist_command_passes_name_options_and_budget(runner: CliRunner, seen: 
     assert seen.artist is not None
     assert seen.artist.name == "Benedict Drew"
     assert seen.artist.force
+    assert seen.artist.refresh
     assert seen.limits == RunLimits(max_units=2, max_requests=5)
     assert "bandcamp artist" in result.output
 
@@ -216,10 +220,13 @@ def test_artist_command_passes_name_options_and_budget(runner: CliRunner, seen: 
 def test_label_command_passes_name_and_options(runner: CliRunner, seen: Seen) -> None:
     seen.report = replace(seen.report, kind="label", url="AMPLIFY 2020", account_id=1274823136)
 
-    result = runner.invoke(app, ["bandcamp", "label", "AMPLIFY 2020", "--max-releases", "3"])
+    result = runner.invoke(
+        app, ["bandcamp", "label", "AMPLIFY 2020", "--refresh", "--max-releases", "3"]
+    )
 
     assert result.exit_code == 0
     assert seen.label is not None
     assert seen.label.name == "AMPLIFY 2020"
+    assert seen.label.refresh
     assert seen.limits == RunLimits(max_units=3)
     assert "bandcamp label" in result.output

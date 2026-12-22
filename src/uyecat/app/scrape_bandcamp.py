@@ -37,6 +37,7 @@ import structlog
 from uyecat.app.source_task_scope import bandcamp_account, bandcamp_release
 from uyecat.app.stop import StopController, StopReason
 from uyecat.app.tasks import (
+    REFRESHED,
     RESTARTED,
     TaskRun,
     describe_safely,
@@ -87,6 +88,7 @@ log = structlog.get_logger(__name__)
 class BandcampAccountRequest:
     url: str
     force: bool = False
+    refresh: bool = False
     store_raw_payloads: bool = True
 
 
@@ -102,6 +104,7 @@ class BandcampArtistRequest:
 
     name: str
     force: bool = False
+    refresh: bool = False
     store_raw_payloads: bool = True
 
 
@@ -111,6 +114,7 @@ class BandcampLabelRequest:
 
     name: str
     force: bool = False
+    refresh: bool = False
     store_raw_payloads: bool = True
 
 
@@ -223,7 +227,11 @@ class ScrapeBandcampUseCase:
     async def execute_account(
         self, request: BandcampAccountRequest, *, existing_task: ScrapeTask | None = None
     ) -> BandcampReport:
-        params = {"force": request.force, "store_raw_payloads": request.store_raw_payloads}
+        params = {
+            "force": request.force,
+            "refresh": request.refresh,
+            "store_raw_payloads": request.store_raw_payloads,
+        }
         task = existing_task or self._new_task(TaskKind.account, request.url, params)
         report = BandcampReport("account", request.url, TaskStatus.succeeded)
         return await self._recorded(
@@ -249,7 +257,11 @@ class ScrapeBandcampUseCase:
     async def execute_artist(
         self, request: BandcampArtistRequest, *, existing_task: ScrapeTask | None = None
     ) -> BandcampReport:
-        params = {"force": request.force, "store_raw_payloads": request.store_raw_payloads}
+        params = {
+            "force": request.force,
+            "refresh": request.refresh,
+            "store_raw_payloads": request.store_raw_payloads,
+        }
         task = existing_task or self._new_task(TaskKind.artist, request.name, params)
         report = BandcampReport("artist", request.name, TaskStatus.succeeded)
         return await self._recorded(
@@ -263,7 +275,11 @@ class ScrapeBandcampUseCase:
     async def execute_label(
         self, request: BandcampLabelRequest, *, existing_task: ScrapeTask | None = None
     ) -> BandcampReport:
-        params = {"force": request.force, "store_raw_payloads": request.store_raw_payloads}
+        params = {
+            "force": request.force,
+            "refresh": request.refresh,
+            "store_raw_payloads": request.store_raw_payloads,
+        }
         task = existing_task or self._new_task(TaskKind.label, request.name, params)
         report = BandcampReport("label", request.name, TaskStatus.succeeded)
         return await self._recorded(
@@ -393,6 +409,7 @@ class ScrapeBandcampUseCase:
             BandcampAccountRequest(
                 url=account.url,
                 force=request.force,
+                refresh=request.refresh,
                 store_raw_payloads=request.store_raw_payloads,
             ),
             report,
@@ -414,6 +431,7 @@ class ScrapeBandcampUseCase:
             BandcampAccountRequest(
                 url=account.url,
                 force=request.force,
+                refresh=request.refresh,
                 store_raw_payloads=request.store_raw_payloads,
             ),
             report,
@@ -530,6 +548,11 @@ class ScrapeBandcampUseCase:
             async with self._uow_factory(run.task.id) as uow:
                 await uow.bandcamp.reset_sync_state(account.id)
                 run.counters[RESTARTED] += 1
+                await run.commit(uow)
+        elif request.refresh:
+            async with self._uow_factory(run.task.id) as uow:
+                await uow.bandcamp.refresh_listing(account.id)
+                run.counters[REFRESHED] += 1
                 await run.commit(uow)
         if not await self._walk_listing(request, account.id, run):
             return

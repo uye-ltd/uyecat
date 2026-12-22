@@ -31,7 +31,7 @@ from uyecat.app.scrape_discogs import (
 )
 from uyecat.app.scrape_label import LabelReport, LabelRequest, ScrapeLabelUseCase
 from uyecat.app.stop import StopController
-from uyecat.app.tasks import RESTARTED
+from uyecat.app.tasks import REFRESHED, RESTARTED
 from uyecat.domain.errors import ScraperError
 from uyecat.domain.models import (
     AlbumGroup,
@@ -212,15 +212,35 @@ def _bandcamp_request(
     if task.kind is TaskKind.release:
         return BandcampReleaseRequest(target, store_raw_payloads=raw)
     if task.kind is TaskKind.artist:
-        return BandcampArtistRequest(target, force=_restart_pending(task), store_raw_payloads=raw)
+        return BandcampArtistRequest(
+            target,
+            force=_restart_pending(task),
+            refresh=_refresh_pending(task),
+            store_raw_payloads=raw,
+        )
     if task.kind is TaskKind.label:
-        return BandcampLabelRequest(target, force=_restart_pending(task), store_raw_payloads=raw)
-    return BandcampAccountRequest(target, force=_restart_pending(task), store_raw_payloads=raw)
+        return BandcampLabelRequest(
+            target,
+            force=_restart_pending(task),
+            refresh=_refresh_pending(task),
+            store_raw_payloads=raw,
+        )
+    return BandcampAccountRequest(
+        target,
+        force=_restart_pending(task),
+        refresh=_refresh_pending(task),
+        store_raw_payloads=raw,
+    )
 
 
 def _restart_pending(task: ScrapeTask) -> bool:
     """Whether ``--force`` still has to restart the listing: once per task, not per attempt."""
     return _boolean(task.params, "force", False) and not task.counters.get(RESTARTED)
+
+
+def _refresh_pending(task: ScrapeTask) -> bool:
+    """Whether ``--refresh`` still has to re-open the listing: once per task."""
+    return _boolean(task.params, "refresh", False) and not task.counters.get(REFRESHED)
 
 
 def _artist_request(task: ScrapeTask, defaults: ScrapeRequest) -> ScrapeRequest:

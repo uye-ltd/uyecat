@@ -16,6 +16,8 @@ from uyecat.domain.ports import TaskUnitOfWork, TaskUnitOfWorkFactory
 REQUESTS = "requests"
 # Counted when `--force` has restarted the listing, so that resuming the task does not again.
 RESTARTED = "listing_restarted"
+# Counted when `--refresh` has re-opened a listing, so resuming does not walk it again.
+REFRESHED = "listing_refreshed"
 
 
 def is_record_count(key: str) -> bool:

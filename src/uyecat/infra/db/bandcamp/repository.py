@@ -252,6 +252,29 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
             .values(gone_at=None)
         )
 
+    async def refresh_listing(self, account_id: int) -> None:
+        now = self._clock()
+        statement = pg_insert(BandcampSyncStateRow).values(
+            account_id=account_id,
+            next_page=1,
+            started_at=now,
+            updated_at=now,
+            refetch_before=None,
+        )
+        await self._session.execute(
+            statement.on_conflict_do_update(
+                index_elements=["account_id"],
+                set_={
+                    "next_page": 1,
+                    "total_pages": None,
+                    "started_at": now,
+                    "updated_at": now,
+                    "completed_at": None,
+                    "refetch_before": None,
+                },
+            )
+        )
+
     async def upsert_raw_payloads(self, payloads: Sequence[BandcampRawPayload]) -> None:
         now = self._clock()
         rows = _dedupe(

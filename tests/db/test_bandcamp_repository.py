@@ -284,6 +284,35 @@ async def test_gone_releases_are_not_due_until_the_state_is_reset(
     assert [r.id for r in await repo.unfetched_releases(1)] == [1, 2]
 
 
+async def test_refresh_reopens_the_listing_without_making_fetched_releases_due(
+    repo: SqlAlchemyBandcampRepository, session: AsyncSession
+) -> None:
+    await repo.record_listing_page(
+        1,
+        [ListedRelease(item_type=ALBUM, id=1), ListedRelease(item_type=ALBUM, id=2)],
+        page=1,
+        total_pages=1,
+        has_more=False,
+    )
+    await repo.upsert_release(release(ALBUM, 1, account_id=1))
+    await repo.mark_gone(ALBUM, 2)
+    await session.commit()
+
+    await SqlAlchemyBandcampRepository(session, clock=lambda: T1).refresh_listing(1)
+    await session.commit()
+
+    state = await repo.get_sync_state(1)
+    assert state is not None
+    assert (state.next_page, state.completed_at) == (1, None)
+    # Only the still-stubbed release is due; gone ones stay gone until --force.
+    assert await repo.unfetched_releases(1) == []
+    await repo.record_listing_page(
+        1, [ListedRelease(item_type=ALBUM, id=3)], page=1, total_pages=1, has_more=False
+    )
+    await session.commit()
+    assert [r.id for r in await repo.unfetched_releases(1)] == [3]
+
+
 async def test_a_refetch_clears_gone(
     repo: SqlAlchemyBandcampRepository, session: AsyncSession
 ) -> None:

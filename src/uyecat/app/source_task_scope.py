@@ -249,6 +249,9 @@ class TaskScopedBandcampRepository:
     async def reset_sync_state(self, account_id: int) -> None:
         await self._inner.reset_sync_state(account_id)
 
+    async def refresh_listing(self, account_id: int) -> None:
+        await self._inner.refresh_listing(account_id)
+
     async def upsert_raw_payloads(self, payloads: Sequence[BandcampRawPayload]) -> None:
         await self._inner.upsert_raw_payloads(payloads)
 

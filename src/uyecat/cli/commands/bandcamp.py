@@ -30,6 +30,13 @@ ForceOption = Annotated[
     bool,
     Option("--force", help="Restart the listing and refetch every listed release."),
 ]
+RefreshOption = Annotated[
+    bool,
+    Option(
+        "--refresh",
+        help="Re-walk the listing and fetch new releases without refetching stored ones.",
+    ),
+]
 MaxRequestsOption = Annotated[
     int | None,
     Option("--max-requests", min=1, help="Stop once this run has spent that many requests."),
@@ -45,6 +52,7 @@ def collect_account(
     ctx: Context,
     url: Annotated[str, Argument(help="URL of the band or label account.")],
     force: ForceOption = False,
+    refresh: RefreshOption = False,
     max_requests: MaxRequestsOption = None,
     max_releases: MaxReleasesOption = None,
 ) -> None:
@@ -58,6 +66,7 @@ def collect_account(
         request = BandcampAccountRequest(
             url=url,
             force=force,
+            refresh=refresh,
             store_raw_payloads=context.settings.bandcamp.store_raw_payloads,
         )
         return await _use_case(context).execute_account(request)
@@ -73,6 +82,7 @@ def collect_artist(
     ctx: Context,
     name: Annotated[str, Argument(help="Artist name to search for on Bandcamp.")],
     force: ForceOption = False,
+    refresh: RefreshOption = False,
     max_requests: MaxRequestsOption = None,
     max_releases: MaxReleasesOption = None,
 ) -> None:
@@ -86,6 +96,7 @@ def collect_artist(
         request = BandcampArtistRequest(
             name=name,
             force=force,
+            refresh=refresh,
             store_raw_payloads=context.settings.bandcamp.store_raw_payloads,
         )
         return await _use_case(context).execute_artist(request)
@@ -101,6 +112,7 @@ def collect_label(
     ctx: Context,
     name: Annotated[str, Argument(help="Label name to search for on Bandcamp.")],
     force: ForceOption = False,
+    refresh: RefreshOption = False,
     max_requests: MaxRequestsOption = None,
     max_releases: MaxReleasesOption = None,
 ) -> None:
@@ -111,6 +123,7 @@ def collect_label(
         request = BandcampLabelRequest(
             name=name,
             force=force,
+            refresh=refresh,
             store_raw_payloads=context.settings.bandcamp.store_raw_payloads,
         )
         return await _use_case(context).execute_label(request)
