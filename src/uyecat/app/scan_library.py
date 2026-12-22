@@ -442,13 +442,6 @@ class ScanLibraryUseCase:
         )
 
 
-def _resume(task: ScrapeTask) -> None:
-    task.status = TaskStatus.running
-    task.finished_at = None
-    task.error = None
-    task.attempt_counters = {}
-
-
 def _is_current(playlist: Playlist, stored: dict[str, str]) -> bool:
     """Say whether the stored items came from the snapshot the provider now reports."""
     snapshot = playlist.snapshot_id

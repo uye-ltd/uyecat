@@ -34,11 +34,3 @@ class Derived:
         # dropped them can hand them back from here without touching the network.
         for track in album.tracks:
             self.add_track(track)
-
-    def extend(self, other: "Derived") -> None:
-        self.artists.extend(other.artists)
-        self.albums.extend(other.albums)
-        self.album_stubs.extend(other.album_stubs)
-        self.tracks.extend(other.tracks)
-        self.playlists.extend(other.playlists)
-        self.credits.extend(other.credits)

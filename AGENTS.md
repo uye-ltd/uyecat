@@ -123,7 +123,7 @@ src/uyecat/
   core/
     settings.py                  ApiSettings | DbSettings | ScrapeSettings | DiscogsSettings | BandcampSettings
     container.py                 Composition root: app_context(), discogs_/bandcamp_/catalog_context()
-  utils/                         console, log, output, stdin, meta, format, emoji, progress, misc
+  utils/                         console, log, output, meta, format, emoji, progress, misc
 migrations/                      Alembic (async env.py)
 docker/Dockerfile, compose.yaml
 ```
