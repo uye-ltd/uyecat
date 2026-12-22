@@ -4,7 +4,8 @@ from typing import Any
 import httpx
 import structlog
 
-from uyecat.infra.spotify.client import QueryParams, SpotifyHttpClient
+from uyecat.infra.http.client import QueryParams
+from uyecat.infra.spotify.client import SpotifyHttpClient
 from uyecat.infra.spotify.errors import SpotifyApiError
 
 log = structlog.get_logger(__name__)

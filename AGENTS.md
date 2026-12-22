@@ -109,7 +109,7 @@ src/uyecat/
     spotify/                     auth (app-only), user_auth + pkce + callback (PKCE),
                                  client, pagination, schemas, mappers,
                                  gateway (catalog), library_gateway (/me/*), refs
-    http/                        ratelimit: AsyncTokenBucket, shared by every source
+    http/                        shared by every source: RetryingHttpClient, AsyncTokenBucket
     discogs/                     client (token, 429/5xx), schemas, mappers, gateway, errors
     bandcamp/                    placeholder fetcher/parser (refuse); factory.open_bandcamp plugs in
     db/                          engine, models, identity, mappers, per-capability repositories,
@@ -177,8 +177,9 @@ automatic fallback to the singular endpoints on the first 403/410. Set it to `fa
 mode; the stored result is identical. Deprecated *fields* are always stored when present. See
 `docs/spotify_api.md` before touching `infra/spotify/`.
 
-All HTTP goes through `SpotifyHttpClient`, which owns auth, the token bucket, the concurrency
-semaphore, retries (429 `Retry-After`, 5xx backoff, one 401 refresh) and error mapping.
+All HTTP goes through `SpotifyHttpClient`. It shares `RetryingHttpClient` (`infra/http/client.py`)
+with Discogs: the token bucket, the concurrency limit and retries (429 `Retry-After`, 5xx backoff,
+one 401 refresh) live there, authorization and the error classes in the subclass.
 
 ### Incremental sweeps and stopping
 
