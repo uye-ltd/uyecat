@@ -57,10 +57,14 @@
 Redirects are followed by hand. Each one is paced and counted as a request. There are at most
 five.
 
-Accounts on their own domain currently cannot be collected. They answer with a redirect loop
-between that domain and `*.bandcamp.com`. The run says so. This is an observed limitation; its
-cause is not established. Such a release in a label's listing is counted in `releases_failed`.
-It does not end the run and does not count towards the five failures in a row.
+Accounts on their own domain currently cannot be collected, and the run says so. Their domain
+redirects everybody to `*.bandcamp.com`. There a browser gets the page, but any other client is
+redirected back to the domain, so it goes round in a loop. Checked in December 2026: cookies, the
+HTTP version and a truthful `User-Agent` make no difference. The client does not pretend to be a
+browser, so this stays a limitation.
+
+Such a release in a label's listing is counted in `releases_failed`. It does not end the run and
+does not count towards the five failures in a row.
 
 ## When a release is gone
 
