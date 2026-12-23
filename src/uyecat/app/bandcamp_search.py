@@ -7,6 +7,9 @@ from typing import Any, Final
 from uyecat.domain.bandcamp import BandcampEntityType, BandcampSearchHit
 from uyecat.domain.normalization import normalize_name
 
+# The task param that caches the hits of an artist search, as `search_hit_dict` writes them.
+ARTIST_RELEASES_PARAM: Final = "artist_releases"
+
 _BRACKETED_FEATURING: Final = re.compile(
     r"[(\[]\s*((?:feat\.?|ft\.?|featuring)\s[^()\[\]]*)[)\]]", re.IGNORECASE
 )

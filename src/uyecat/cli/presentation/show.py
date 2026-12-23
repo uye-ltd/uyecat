@@ -5,6 +5,7 @@ from typing import Any
 from rich.markup import escape
 from rich.table import Table
 
+from uyecat.app.bandcamp_search import ARTIST_RELEASES_PARAM
 from uyecat.app.queries import (
     ArtistView,
     StatsView,
@@ -16,13 +17,22 @@ console = get_console()
 DASH = "—"
 
 
+def shown_params(task: ScrapeTask) -> dict[str, Any]:
+    """Return the params to print: cached search hits are only counted, not listed."""
+    params = dict(task.params)
+    hits = params.get(ARTIST_RELEASES_PARAM)
+    if isinstance(hits, list):
+        params[ARTIST_RELEASES_PARAM] = len(hits)
+    return params
+
+
 def task_payload(task: ScrapeTask) -> dict[str, Any]:
     return {
         "id": str(task.id),
         "source": task.source.value,
         "kind": task.kind.value,
         "target": task.target,
-        "params": task.params,
+        "params": shown_params(task),
         "parent_id": str(task.parent_id) if task.parent_id else None,
         "status": task.status.value,
         "started_at": task.started_at.isoformat(),
@@ -118,7 +128,7 @@ def render_task(summary: TaskSummary) -> None:
         "finished",
         task.finished_at.isoformat(timespec="seconds") if task.finished_at else DASH,
     )
-    for key, value in sorted(task.params.items()):
+    for key, value in sorted(shown_params(task).items()):
         header.add_row(f"param.{key}", escape(blank(value)))
     for key, value in sorted(task.counters.items()):
         header.add_row(f"counter.{key}", str(value))

@@ -44,6 +44,7 @@ from uuid import UUID, uuid4
 import structlog
 
 from uyecat.app.bandcamp_search import (
+    ARTIST_RELEASES_PARAM,
     artist_match,
     external_hit,
     pick_account,
@@ -624,7 +625,7 @@ class ScrapeBandcampUseCase:
         own_account_id: int,
         own_account_host: str = "",
     ) -> tuple[BandcampSearchHit, ...] | None:
-        cached = run.task.params.get("artist_releases")
+        cached = run.task.params.get(ARTIST_RELEASES_PARAM)
         if isinstance(cached, list):
             parsed = [hit for raw in cached if (hit := search_hit_from_dict(raw)) is not None]
             return tuple(parsed)
@@ -653,7 +654,7 @@ class ScrapeBandcampUseCase:
                     continue
                 seen.add(key)
                 found.append(hit)
-        run.task.params["artist_releases"] = [search_hit_dict(hit) for hit in found]
+        run.task.params[ARTIST_RELEASES_PARAM] = [search_hit_dict(hit) for hit in found]
         await self._persist_task_params(run)
         return tuple(found)
 
