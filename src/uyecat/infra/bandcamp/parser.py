@@ -48,8 +48,9 @@ _VOID_TAGS = frozenset(
         "wbr",
     }
 )
-_ITEM_ID = re.compile(r"^(album|track)-(\d+)$")
+_ITEM_ID = re.compile(r"^(album|track|a|t)-(\d+)$")
 _DURATION_COLON = re.compile(r"^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$")
+_ITEM_TYPES = {"a": BandcampItemType.album, "t": BandcampItemType.track}
 
 
 @dataclass(slots=True)
@@ -66,6 +67,7 @@ class _ListingItem:
 class _Link:
     href: str
     rel: frozenset[str] = frozenset()
+    is_anchor: bool = False
 
 
 @dataclass(slots=True)
@@ -203,25 +205,22 @@ class _BandcampHtmlScanner(HTMLParser):
         if not href:
             return
         rel = frozenset((values.get("rel") or "").lower().split())
-        self.data.links.append(_Link(href=href, rel=rel))
+        self.data.links.append(_Link(href=href, rel=rel, is_anchor=tag == "a"))
 
     def _start_item(self, tag: str, values: dict[str, str | None]) -> None:
         raw_id = values.get("data-item-id")
+        own_url = _clean(values.get("href") or values.get("data-url"))
         if raw_id and raw_id.strip():
             item = _ListingItem(
                 raw_id=raw_id.strip(),
                 tag=tag,
                 band_id=_as_int(values.get("data-band-id")),
+                url=own_url,
             )
             self.data.items.append(item)
             self._current_item = item
-        elif (
-            self._current_item is not None
-            and tag == "a"
-            and not self._current_item.url
-            and values.get("href")
-        ):
-            self._current_item.url = (values.get("href") or "").strip()
+        elif self._current_item is not None and not self._current_item.url and own_url:
+            self._current_item.url = own_url
 
     def _close_captures(self, tag: str) -> None:
         if tag not in _VOID_TAGS:
@@ -476,6 +475,18 @@ def parse_account(document: BandcampDocument) -> BandcampAccount | None:
     )
 
 
+def _item_type(value: object) -> BandcampItemType | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip().lower()
+    if text in _ITEM_TYPES:
+        return _ITEM_TYPES[text]
+    try:
+        return BandcampItemType(text)
+    except ValueError:
+        return None
+
+
 def _listed_from_parts(
     raw_id: str | None,
     item_type: object,
@@ -488,18 +499,13 @@ def _listed_from_parts(
     base_url: str,
 ) -> ListedRelease | None:
     parsed_id = _as_int(release_id)
-    parsed_type: BandcampItemType | None = None
-    if isinstance(item_type, str):
-        try:
-            parsed_type = BandcampItemType(item_type.strip().lower())
-        except ValueError:
-            parsed_type = None
+    parsed_type = _item_type(item_type)
     if raw_id:
         match = _ITEM_ID.match(raw_id.strip())
         if match is not None:
             raw_type, raw_number = match.groups()
             if parsed_type is None:
-                parsed_type = BandcampItemType(raw_type)
+                parsed_type = _item_type(raw_type)
             if parsed_id is None:
                 parsed_id = int(raw_number)
     if parsed_type is None or parsed_id is None:
@@ -553,12 +559,30 @@ def _listing_pagination(scan: _PageData, document: BandcampDocument) -> tuple[bo
     return True, None
 
 
-def parse_listing(document: BandcampDocument) -> BandcampListingPage:
-    """Read an account's listing page."""
-    scan = _scan(document)
-    _require_bandcamp_page(scan, has_items=bool(scan.client_items or scan.items))
-    releases: dict[tuple[BandcampItemType, int], ListedRelease] = {}
+def _has_release_links(scan: _PageData, document: BandcampDocument) -> bool:
+    """Whether the page links to releases even though no structured item was readable."""
+    host = _url_host(document.url)
+    for link in scan.links:
+        if not link.is_anchor:
+            continue
+        try:
+            resolved = urljoin(document.url, link.href)
+            parts = urlsplit(resolved)
+        except ValueError:
+            continue
+        if host and _url_host(resolved) != host:
+            continue
+        segments = [part for part in parts.path.split("/") if part]
+        if len(segments) > 1 and segments[0] in ("album", "track"):
+            return True
+    return False
 
+
+def _add_client_listing_items(
+    releases: dict[tuple[BandcampItemType, int], ListedRelease],
+    scan: _PageData,
+    document: BandcampDocument,
+) -> None:
     for raw in scan.client_items:
         value = _json_value(raw, "data-client-items")
         if not isinstance(value, list):
@@ -579,6 +603,12 @@ def parse_listing(document: BandcampDocument) -> BandcampListingPage:
             if listed is not None:
                 releases.setdefault(listed.key, listed)
 
+
+def _add_rendered_listing_items(
+    releases: dict[tuple[BandcampItemType, int], ListedRelease],
+    scan: _PageData,
+    document: BandcampDocument,
+) -> None:
     for item in scan.items:
         listed = _listed_from_parts(
             item.raw_id,
@@ -593,19 +623,36 @@ def parse_listing(document: BandcampDocument) -> BandcampListingPage:
         if listed is not None:
             releases.setdefault(listed.key, listed)
 
-    if not releases:
-        # The /music page of an account with a single release redirects to that release.
-        only = _page_release(scan, document)
-        if only is not None:
-            releases[(only.item_type, only.id)] = ListedRelease(
-                item_type=only.item_type,
-                id=only.id,
-                url=only.url,
-                title=only.title,
-                artist=only.artist,
-                account_id=only.account_id,
-            )
 
+def _listing_releases(
+    scan: _PageData, document: BandcampDocument
+) -> dict[tuple[BandcampItemType, int], ListedRelease]:
+    releases: dict[tuple[BandcampItemType, int], ListedRelease] = {}
+    _add_client_listing_items(releases, scan, document)
+    _add_rendered_listing_items(releases, scan, document)
+    if releases:
+        return releases
+    # The /music page of an account with a single release redirects to that release.
+    only = _page_release(scan, document)
+    if only is not None:
+        releases[(only.item_type, only.id)] = ListedRelease(
+            item_type=only.item_type,
+            id=only.id,
+            url=only.url,
+            title=only.title,
+            artist=only.artist,
+            account_id=only.account_id,
+        )
+    elif _has_release_links(scan, document):
+        raise BandcampParseError("listing links to releases but carries no readable item data")
+    return releases
+
+
+def parse_listing(document: BandcampDocument) -> BandcampListingPage:
+    """Read an account's listing page."""
+    scan = _scan(document)
+    _require_bandcamp_page(scan, has_items=bool(scan.client_items or scan.items))
+    releases = _listing_releases(scan, document)
     has_more, total_pages = _listing_pagination(scan, document)
     return BandcampListingPage(
         releases=tuple(releases.values()),
@@ -700,14 +747,7 @@ def _release_type(
         path_parts = [part for part in urlsplit(document.url).path.split("/") if part]
         if path_parts and path_parts[0] in ("album", "track"):
             raw_type = path_parts[0]
-    if not isinstance(raw_type, str):
-        return None
-    text = raw_type.strip().lower()
-    text = {"a": "album", "t": "track"}.get(text, text)
-    try:
-        return BandcampItemType(text)
-    except ValueError:
-        return None
+    return _item_type(raw_type)
 
 
 def _release_id(

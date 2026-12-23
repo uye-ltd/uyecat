@@ -46,7 +46,10 @@
   `task resume` continues one.
 - `infra/bandcamp/`: `client.py` owns HTTP pacing, retries and refusal/quota mapping, `fetcher.py`
   turns locators into account, listing and release URLs, `parser.py` reads the JSON data
-  attributes and JSON-LD embedded in Bandcamp pages, and `factory.py` wires them.
+  attributes and JSON-LD embedded in Bandcamp pages, and `factory.py` wires them. The listing
+  parser merges `data-client-items` with rendered `data-item-id` items, reads next-page links
+  when a listing is paginated, and refuses a page that links to releases without readable item
+  data instead of recording an empty listing.
 - `UYECAT_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads, `user_agent`,
   `cookies`). An empty `user_agent` uses a browser-like default, because Bandcamp redirects a
   plain client back and forth between an account's own domain and `*.bandcamp.com`; `cookies`

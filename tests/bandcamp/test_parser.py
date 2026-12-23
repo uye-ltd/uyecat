@@ -196,6 +196,38 @@ def test_listing_without_a_next_link_on_a_later_page_has_no_more() -> None:
     assert (page.has_more, page.total_pages) == (False, 2)
 
 
+def test_listing_accepts_short_types_and_links_on_the_item_element() -> None:
+    page = parse_listing(
+        BandcampDocument(
+            url="https://label.example.com/music",
+            body="<ol data-client-items='["
+            '{"type": "a", "id": 10, "title": "Ten"},'
+            '{"type": "t", "id": 11, "title": "Eleven"}]\'></ol>'
+            '<a data-item-id="album-12" data-band-id="100" href="/album/twelve">'
+            '<p class="title">Twelve</p></a>'
+            '<li data-item-id="track-13" data-band-id="100" data-url="/track/thirteen">'
+            '<p class="title">Thirteen</p></li>',
+        )
+    )
+
+    assert [(release.item_type, release.id, release.url) for release in page.releases] == [
+        (BandcampItemType.album, 10, ""),
+        (BandcampItemType.track, 11, ""),
+        (BandcampItemType.album, 12, "https://label.example.com/album/twelve"),
+        (BandcampItemType.track, 13, "https://label.example.com/track/thirteen"),
+    ]
+
+
+def test_listing_with_release_links_but_no_readable_items_is_a_parse_error() -> None:
+    document = BandcampDocument(
+        url="https://label.example.com/music",
+        body='<div data-band=\'{"id": 100}\'></div><a href="/album/five">Five</a>',
+    )
+
+    with pytest.raises(BandcampParseError, match="links to releases"):
+        parse_listing(document)
+
+
 def test_a_listing_answered_with_the_only_release_lists_it() -> None:
     page = parse_listing(document("single_release", "https://label.example.com/album/only"))
 
