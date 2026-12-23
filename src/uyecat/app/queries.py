@@ -1,5 +1,6 @@
 """Read-only use cases: catalog search and local database inspection."""
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
@@ -130,6 +131,13 @@ class ShowTaskUseCase:
 # an album. See `docs/spotify_api.md`.
 REQUESTS_PER_ALBUM = 0.05
 REQUESTS_PER_ALBUM_WITH_TRACKS = 0.30
+
+
+def estimate_label_requests(candidates: int, *, search_requests: int, full_tracks: bool) -> int:
+    """Price a label scrape: the searches it walked, then every candidate read as an album."""
+    rate = REQUESTS_PER_ALBUM_WITH_TRACKS if full_tracks else REQUESTS_PER_ALBUM
+    # Rounded first, or float noise on an exact product would add a request.
+    return search_requests + math.ceil(round(candidates * rate, 6))
 
 
 @dataclass(frozen=True, slots=True)

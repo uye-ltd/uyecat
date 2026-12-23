@@ -326,3 +326,38 @@ async def test_the_total_grows_with_the_candidates(
     await use_case.execute(LabelRequest(label=LABEL))
 
     assert progress.calls == [("total", 2), ("advance", 2), ("total", 3), ("advance", 1)]
+
+
+# --- the estimate ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fetch_full_tracks", "expected"),
+    # Three search requests (two pages and the empty one), then 40 albums at 0.30 or 0.05.
+    [(True, 15), (False, 5)],
+)
+async def test_a_dry_run_estimates_from_the_pages_walked_and_the_rate_per_album(
+    gateway: FakeGateway,
+    make_use_case: Callable[..., ScrapeLabelUseCase],
+    fetch_full_tracks: bool,
+    expected: int,
+) -> None:
+    gateway.label_hits[LABEL] = [
+        SearchPage(source_ids=tuple(sid(f"{page}-{i}") for i in range(20))) for page in range(2)
+    ]
+    request = LabelRequest(label=LABEL, fetch_full_tracks=fetch_full_tracks, dry_run=True)
+
+    report = await make_use_case().execute(request)
+
+    assert report.estimated_requests == expected
+
+
+async def test_a_capped_search_has_no_empty_page_to_count(
+    gateway: FakeGateway, make_use_case: Callable[..., ScrapeLabelUseCase]
+) -> None:
+    offer(gateway, ALBUM_ID, truncated=True)
+
+    report = await make_use_case().execute(LabelRequest(label=LABEL, dry_run=True))
+
+    # One search page and a fraction of an album request, rounded up.
+    assert report.estimated_requests == 2

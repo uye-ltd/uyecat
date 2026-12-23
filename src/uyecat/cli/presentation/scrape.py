@@ -3,13 +3,11 @@
 from rich.markup import escape
 from rich.table import Table
 
-from uyecat.app.albums import DEFAULT_ALBUM_BATCH as ALBUM_BATCH
 from uyecat.app.dto import ScrapeReport
 from uyecat.app.scrape_label import (
     LabelReport,
 )
 from uyecat.cli.presentation.stops import add_stop_row, resume
-from uyecat.infra.spotify.pagination import SAFE_PAGE_LIMIT as SEARCH_PAGE
 from uyecat.utils.console import get_console
 
 console = get_console()
@@ -21,7 +19,7 @@ def render_label(report: LabelReport) -> None:
     table.add_row("task id", str(report.task_id))
     table.add_row("candidates", str(report.candidates))
     if report.dry_run:
-        table.add_row("estimated requests", f"~{estimate(report.candidates)}")
+        table.add_row("estimated requests", f"~{report.estimated_requests}")
     for key, value in sorted(report.counters.items()):
         table.add_row(f"total {key}", str(value))
     for key, value in sorted(report.attempt_counters.items()):
@@ -35,11 +33,6 @@ def render_label(report: LabelReport) -> None:
     if report.error:
         table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)
-
-
-def estimate(candidates: int) -> int:
-    """Roughly: a search page per 10 hits, an album batch per 20, a track page each."""
-    return candidates // SEARCH_PAGE + candidates // ALBUM_BATCH + candidates
 
 
 def render_report(report: ScrapeReport) -> None:

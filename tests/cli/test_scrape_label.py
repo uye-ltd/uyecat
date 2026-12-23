@@ -82,6 +82,8 @@ def test_a_dry_run_prints_the_estimate(runner: CliRunner, gateway: FakeGateway) 
     assert result.exit_code == 0
     assert "dry run" in result.output
     assert "estimated requests" in result.output
+    # Two searches (the hits and the empty page) and one for the album.
+    assert "~3" in result.output
 
 
 def test_exact_reaches_the_use_case(runner: CliRunner, gateway: FakeGateway) -> None:

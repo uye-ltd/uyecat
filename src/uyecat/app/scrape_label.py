@@ -12,7 +12,7 @@ stays exactly the set that was confirmed.
 
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -21,6 +21,7 @@ import structlog
 
 from uyecat.app.albums import DEFAULT_ALBUM_BATCH, AlbumBatch, AlbumFetcher
 from uyecat.app.progress import NullProgressReporter
+from uyecat.app.queries import estimate_label_requests
 from uyecat.app.quota import remember
 from uyecat.app.stop import StopController, StopReason
 from uyecat.app.tasks import commit_progress, finish, guard_task, reopen
@@ -80,6 +81,8 @@ class LabelReport:
     stop_reason: StopReason | None = None
     error: str | None = None
     dry_run: bool = False
+    # Only a dry run prices the job; a real one has spent it.
+    estimated_requests: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -95,6 +98,7 @@ class LabelReport:
             "stop_reason": self.stop_reason.value if self.stop_reason else None,
             "error": self.error,
             "dry_run": self.dry_run,
+            "estimated_requests": self.estimated_requests,
         }
 
 
@@ -103,6 +107,7 @@ class _Progress:
     """What the walk has learned so far, across every batch."""
 
     candidates: int = 0
+    pages: int = 0
     truncated: bool = False
 
 
@@ -142,7 +147,8 @@ class ScrapeLabelUseCase:
 
             if request.dry_run:
                 await self._count_only(request, seen)
-                return self._report(task, TaskStatus.succeeded, counters, seen)
+                report = self._report(task, TaskStatus.succeeded, counters, seen)
+                return replace(report, estimated_requests=_estimate(request, seen))
 
             async with self._uow_factory(task.id) as uow:
                 await uow.tasks.save_task(task)
@@ -174,6 +180,7 @@ class ScrapeLabelUseCase:
         """Size the job from the search totals alone, without fetching any album."""
         async for page in self._gateway.iter_label_albums(request.label, years=request.years):
             seen.candidates += len(page.source_ids)
+            seen.pages += 1
             seen.truncated |= page.truncated
 
     async def _walk(
@@ -348,6 +355,16 @@ class ScrapeLabelUseCase:
             error=error,
             dry_run=bool(task.params.get("dry_run")),
         )
+
+
+def _estimate(request: LabelRequest, seen: _Progress) -> int:
+    return estimate_label_requests(
+        seen.candidates,
+        # A walk ends on an empty page, except where the search cap ends it first.
+        search_requests=seen.pages + (0 if seen.truncated else 1),
+        # Without track lists there are no tracks to read in full.
+        full_tracks=request.fetch_tracks and request.fetch_full_tracks,
+    )
 
 
 def _confirmed(albums: Sequence[Album | CompletedAlbum], request: LabelRequest) -> list[SourceId]:
