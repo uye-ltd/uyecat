@@ -1,6 +1,7 @@
 """HTTP transport for Bandcamp pages: pacing, retries and refusal mapping."""
 
 import asyncio
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -33,12 +34,13 @@ MAX_REDIRECTS = 5
 
 _POLICY = RetryPolicy(max_retries=3, backoff_base=0.5, backoff_max=30.0)
 _CHALLENGE_MARKERS = (
-    "just a moment...",
     "attention required! | cloudflare",
     "cf-chl-",
-    "client challenge",
     "_fs-ch-",
 )
+# A release may be named like a challenge, so these count only as the whole page title.
+_CHALLENGE_TITLES = frozenset({"just a moment...", "client challenge"})
+_TITLE = re.compile(r"<title[^>]*>([^<]*)</title>")
 _HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
 }
@@ -225,7 +227,10 @@ class BandcampHttpClient:
     def _unchallenged(document: BandcampDocument, endpoint: str) -> BandcampDocument:
         """Refuse a challenge: it comes with a success status, from TRAWL and Bandcamp alike."""
         head = document.body[:2000].lower()
-        if any(marker in head for marker in _CHALLENGE_MARKERS):
+        title = _TITLE.search(head)
+        if any(marker in head for marker in _CHALLENGE_MARKERS) or (
+            title is not None and " ".join(title[1].split()) in _CHALLENGE_TITLES
+        ):
             raise BandcampBlockedError(
                 f"Bandcamp presented a challenge for {endpoint or document.url}"
             )

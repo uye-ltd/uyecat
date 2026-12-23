@@ -125,6 +125,7 @@ async def test_refused_access_is_a_block_and_is_not_retried(status: int) -> None
         "<title>Just a moment...</title>",
         "<title>Client Challenge</title><script src='/_fs-ch-1T1w/script.js'></script>",
         "Attention Required! | Cloudflare",
+        '<html><head><TITLE lang="en">\n  just a  moment...\n</TITLE>',
     ],
 )
 async def test_a_challenge_page_is_a_block(body: str) -> None:
@@ -134,6 +135,22 @@ async def test_a_challenge_page_is_a_block(body: str) -> None:
 
     with pytest.raises(BandcampBlockedError, match="challenge"):
         await client.get(URL)
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<title>Just a Moment... | Some Band</title>",
+        "<title>Client Challenge, by Some Band</title>",
+        '<title>Five | Band</title><meta property="og:title" content="Just a moment...">',
+    ],
+)
+async def test_a_page_that_merely_names_a_challenge_is_not_a_block(body: str) -> None:
+    client = make_client(Sleeper())
+    respx.get(URL).mock(return_value=httpx.Response(200, text=body))
+
+    assert (await client.get(URL)).body == body
 
 
 @respx.mock
