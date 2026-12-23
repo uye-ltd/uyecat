@@ -193,7 +193,8 @@ class _BandcampHtmlScanner(HTMLParser):
             value = values.get(name)
             if value and value.strip():
                 target.append(value)
-        if data.band_id_attr is None:
+        # A grid item's ``data-band-id`` is its artist's, on a label's page not the account's.
+        if data.band_id_attr is None and "data-item-id" not in values:
             data.band_id_attr = _as_int(values.get("data-band-id"))
         property_name = (values.get("property") or values.get("name") or "").lower()
         content = values.get("content")

@@ -104,6 +104,16 @@ def test_a_page_without_account_markers_returns_none() -> None:
     )
 
 
+def test_an_account_does_not_take_the_id_of_an_artist_in_its_grid() -> None:
+    page = BandcampDocument(
+        url="https://label.example.com/music",
+        body='<title>Music | Label</title><meta property="og:title" content="Label">'
+        '<li data-item-id="album-6" data-band-id="200"><a href="/album/six">Six</a></li>',
+    )
+
+    assert HtmlBandcampParser().parse_account(page) is None
+
+
 def test_malformed_account_json_is_a_parse_error() -> None:
     broken = BandcampDocument(
         url="https://label.example.com", body='<div data-band="{not json}"></div>'
