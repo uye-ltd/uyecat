@@ -1,7 +1,5 @@
 """The Bandcamp fetcher: locator to URL, and the factory wiring."""
 
-import json
-
 import httpx
 import pytest
 import respx
@@ -17,11 +15,7 @@ from uyecat.domain.bandcamp_ports import BandcampFetcher, BandcampParser
 from uyecat.domain.errors import BandcampError, InvalidBandcampUrlError
 from uyecat.infra.bandcamp.client import BandcampHttpClient
 from uyecat.infra.bandcamp.factory import open_bandcamp
-from uyecat.infra.bandcamp.fetcher import (
-    SEARCH_URL,
-    HttpBandcampFetcher,
-    listing_url,
-)
+from uyecat.infra.bandcamp.fetcher import HttpBandcampFetcher, listing_url
 from uyecat.infra.bandcamp.parser import HtmlBandcampParser
 from uyecat.infra.http.ratelimit import AsyncTokenBucket
 
@@ -110,35 +104,44 @@ async def test_listing_locator_requests_the_music_page_with_page_number() -> Non
 @pytest.mark.parametrize(
     ("kind", "expected_filter"),
     [
-        (None, ""),
+        (None, None),
         (BandcampEntityType.account, "b"),
         (BandcampEntityType.album, "a"),
         (BandcampEntityType.track, "t"),
     ],
 )
-async def test_search_posts_the_query_and_filter(
-    kind: BandcampEntityType | None, expected_filter: str
+async def test_search_reads_the_filtered_html_page_with_the_identity_cookie(
+    kind: BandcampEntityType | None, expected_filter: str | None
 ) -> None:
-    route = respx.post(SEARCH_URL).mock(
+    route = respx.get(host="bandcamp.com", path="/search").mock(
         return_value=httpx.Response(
             200,
-            text='{"auto":{"results":[]}}',
-            headers={"Content-Type": "application/json; charset=utf-8"},
+            text="<html>results</html>",
+            headers={"Content-Type": "text/html; charset=utf-8"},
         )
     )
     fetch = fetcher()
 
     document = await fetch.search("Benedict Drew", kind=kind)
 
-    assert document.content_type == "application/json"
+    assert document.content_type == "text/html"
     request = route.calls.last.request
-    payload = json.loads(request.content)
-    assert payload == {
-        "search_text": "Benedict Drew",
-        "search_filter": expected_filter,
-        "full_page": True,
-        "fan_id": None,
-    }
+    assert request.url.params["q"] == "Benedict Drew"
+    assert request.url.params.get("item_type") == expected_filter
+    assert "page" not in request.url.params
+    assert request.headers["Cookie"] == "identity"
+
+
+@respx.mock
+async def test_search_requests_the_page_number() -> None:
+    route = respx.get(host="bandcamp.com", path="/search").mock(
+        return_value=httpx.Response(200, text="<html></html>")
+    )
+    fetch = fetcher()
+
+    await fetch.search("Benedict Drew", kind=BandcampEntityType.album, page=3)
+
+    assert route.calls.last.request.url.params["page"] == "3"
 
 
 async def test_empty_search_query_is_refused() -> None:

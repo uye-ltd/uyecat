@@ -213,9 +213,13 @@ def test_only_a_standalone_track_is_followed() -> None:
     track = BandcampEntityType.track
     alone = release(kind=track, account_name="Autechre")
     on_album = release(kind=track, account_name="Autechre", album_id=5)
+    on_album_without_id = release(
+        kind=track, account_name="Autechre", album_name="Album"
+    )
 
     assert followed(alone, kind=track)
     assert not followed(on_album, kind=track)
+    assert not followed(on_album_without_id, kind=track)
 
 
 def test_a_hit_survives_being_stored_with_its_task() -> None:

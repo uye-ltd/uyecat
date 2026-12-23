@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests.bandcamp.conftest import FROZEN_NOW, document, load_json
+from tests.bandcamp.conftest import FROZEN_NOW, document, load, load_json
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampDocument,
@@ -421,6 +421,83 @@ def test_search_results_are_mapped_to_accounts_albums_and_tracks() -> None:
             album_name="Album Five",
         ),
     )
+
+
+def test_html_search_page_is_parsed_with_credits_and_pagination() -> None:
+    page = HtmlBandcampParser().parse_search_page(
+        BandcampDocument(
+            url="https://bandcamp.com/search?q=Four+Tet&item_type=a",
+            body=load("search_html"),
+            content_type="text/html",
+        )
+    )
+
+    assert (page.has_more, page.total_pages) == (True, 6)
+    assert page.hits == (
+        BandcampSearchHit(
+            kind=BandcampEntityType.album,
+            id=5,
+            name="Five",
+            url="https://label.example.com/album/five",
+            account_name="Band",
+        ),
+        BandcampSearchHit(
+            kind=BandcampEntityType.track,
+            id=30,
+            name="Song",
+            url="https://label.example.com/track/song",
+            account_name="Band",
+            album_name="Album Five",
+        ),
+        BandcampSearchHit(
+            kind=BandcampEntityType.track,
+            id=31,
+            name="Alone",
+            url="https://label.example.com/track/alone",
+            account_name="Band",
+        ),
+        BandcampSearchHit(
+            kind=BandcampEntityType.account,
+            id=100,
+            name="Example Label",
+            url="https://label.example.com",
+            is_label=True,
+            location="Oslo",
+        ),
+        BandcampSearchHit(
+            kind=BandcampEntityType.account,
+            id=101,
+            name="Example Band",
+            url="https://band.example.com",
+            location="London",
+        ),
+    )
+
+
+def test_html_search_page_on_the_last_page_has_no_more() -> None:
+    page = HtmlBandcampParser().parse_search_page(
+        BandcampDocument(
+            url="https://bandcamp.com/search?q=Four+Tet&item_type=a&page=6",
+            body=load("search_html"),
+            content_type="text/html",
+        )
+    )
+
+    assert (page.has_more, page.total_pages) == (False, 6)
+
+
+def test_json_search_page_reports_one_page() -> None:
+    page = HtmlBandcampParser().parse_search_page(
+        BandcampDocument(
+            url="https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
+            body=load_json("search"),
+            content_type="application/json",
+        )
+    )
+
+    assert page.has_more is False
+    assert page.total_pages == 1
+    assert len(page.hits) == 4
 
 
 def test_search_errors_and_malformed_results_are_parse_errors() -> None:

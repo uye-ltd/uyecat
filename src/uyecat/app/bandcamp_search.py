@@ -127,7 +127,10 @@ def external_hit(
 ) -> bool:
     if (
         hit.kind is not entity_kind
-        or (entity_kind is BandcampEntityType.track and hit.album_id is not None)
+        or (
+            entity_kind is BandcampEntityType.track
+            and (hit.album_id is not None or bool(hit.album_name))
+        )
         or hit.account_id == own_account_id
         or not hit.url
     ):

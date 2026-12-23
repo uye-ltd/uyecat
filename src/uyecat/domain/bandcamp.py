@@ -171,6 +171,15 @@ class BandcampSearchHit:
 
 
 @dataclass(frozen=True, slots=True)
+class BandcampSearchPage:
+    """One page of search hits, with whether the source has another page."""
+
+    hits: tuple[BandcampSearchHit, ...] = ()
+    has_more: bool = False
+    total_pages: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class BandcampLocator:
     """What to fetch, deliberately not tied to any transport.
 

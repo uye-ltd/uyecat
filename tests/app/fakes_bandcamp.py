@@ -18,6 +18,7 @@ from uyecat.domain.bandcamp import (
     BandcampLocator,
     BandcampRelease,
     BandcampSearchHit,
+    BandcampSearchPage,
     BandcampTrack,
     ListedRelease,
 )
@@ -80,6 +81,9 @@ class FakeBandcamp:
     failures: dict[str, Exception] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
     search_hits: dict[str, list[BandcampSearchHit]] = field(default_factory=dict)
+    search_pages: dict[tuple[str, str], tuple[BandcampSearchPage, ...]] = field(
+        default_factory=dict
+    )
     not_ready: Exception | None = None
 
     @property
@@ -115,16 +119,26 @@ class FakeBandcamp:
         )
 
     async def search(
-        self, query: str, *, kind: BandcampEntityType | None = None
+        self,
+        query: str,
+        *,
+        kind: BandcampEntityType | None = None,
+        page: int = 1,
     ) -> BandcampDocument:
         key = f"search:{query}"
         detailed = f"{key}:{kind.value}" if kind is not None else key
-        self.calls.append(detailed)
+        self.calls.append(detailed if page == 1 else f"{detailed}:page={page}")
         if key in self.failures:
             raise self.failures[key]
         if detailed in self.failures:
             raise self.failures[detailed]
-        body = json.dumps({"query": query, "kind": kind.value if kind is not None else None})
+        body = json.dumps(
+            {
+                "query": query,
+                "kind": kind.value if kind is not None else None,
+                "page": page,
+            }
+        )
         return BandcampDocument(
             url=key, body=body, content_type="application/json", fetched_at=datetime.now(UTC)
         )
@@ -156,3 +170,15 @@ class FakeBandcamp:
         return tuple(
             hit for hit in self.search_hits.get(query, []) if kind is None or hit.kind.value == kind
         )
+
+    def parse_search_page(self, document: BandcampDocument) -> BandcampSearchPage:
+        payload = json.loads(document.body)
+        query = payload["query"]
+        kind = payload.get("kind") or ""
+        page = int(payload.get("page", 1))
+        pages = self.search_pages.get((query, kind))
+        if pages is not None:
+            if 1 <= page <= len(pages):
+                return pages[page - 1]
+            return BandcampSearchPage()
+        return BandcampSearchPage(hits=self.parse_search(document), has_more=False, total_pages=1)

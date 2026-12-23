@@ -33,6 +33,7 @@ from uyecat.domain.bandcamp import (
     BandcampRawPayload,
     BandcampRelease,
     BandcampSearchHit,
+    BandcampSearchPage,
     ListedRelease,
     SyncState,
 )
@@ -76,13 +77,17 @@ class BandcampFetcher(Protocol):
         ...
 
     async def search(
-        self, query: str, *, kind: BandcampEntityType | None = None
+        self,
+        query: str,
+        *,
+        kind: BandcampEntityType | None = None,
+        page: int = 1,
     ) -> BandcampDocument:
         """Search Bandcamp for an account, an album, a track, or every kind.
 
-        The document body is JSON in whatever shape the source's search returns; the parser
-        gives it meaning with ``parse_search``. ``kind`` narrows the search when the caller
-        knows what it is looking for and is only a hint to the source.
+        ``page`` counts from 1. The document body is whatever shape the source's search returns
+        (JSON or HTML); the parser gives it meaning with ``parse_search_page``. ``kind`` narrows
+        the search when the caller knows what it is looking for and is only a hint to the source.
         """
         ...
 
@@ -137,11 +142,23 @@ class BandcampParser(Protocol):
         ...
 
     def parse_search(self, document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
-        """Read a search result document.
+        """Read the hits of one search result document.
 
         Hits may be accounts (with ``is_label`` and ``location``), albums, or tracks. A
-        track hit whose ``album_id`` is set belongs to an album rather than being a standalone
-        release; callers use that to avoid turning every album track into another release.
+        track hit whose ``album_id`` or ``album_name`` is set belongs to an album rather than
+        being a standalone release; callers use that to avoid turning every album track into
+        another release.
+
+        Raises:
+            BandcampParseError: the document is not readable at all.
+        """
+        ...
+
+    def parse_search_page(self, document: BandcampDocument) -> BandcampSearchPage:
+        """Read one page of search results, including whether another page follows.
+
+        ``None`` ``total_pages`` means the source did not say; ``has_more`` is what callers
+        follow. An empty page ends the search whatever ``has_more`` says.
 
         Raises:
             BandcampParseError: the document is not readable at all.

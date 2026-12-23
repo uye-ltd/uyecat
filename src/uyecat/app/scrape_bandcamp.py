@@ -421,12 +421,8 @@ class ScrapeBandcampUseCase:
         """Search Bandcamp accounts live without storing anything."""
         if not name.strip():
             raise BandcampError("Bandcamp search needs a non-empty name")
-        document = await self._fetcher.search(name, kind=BandcampEntityType.account)
-        return tuple(
-            hit
-            for hit in self._parser.parse_search(document)
-            if hit.kind is BandcampEntityType.account
-        )
+        hits = await self._search(name, BandcampEntityType.account)
+        return tuple(hit for hit in hits if hit.kind is BandcampEntityType.account)
 
     async def _search(
         self,
@@ -435,11 +431,23 @@ class ScrapeBandcampUseCase:
         *,
         run: TaskRun | None = None,
     ) -> tuple[BandcampSearchHit, ...]:
-        document = await self._fetcher.search(query, kind=kind)
-        hits = self._parser.parse_search(document)
-        if run is not None:
-            run.counters["search_hits"] += len(hits)
-        if len(hits) >= SEARCH_RESULT_CAP:
+        found: dict[tuple[BandcampEntityType, int], BandcampSearchHit] = {}
+        page_no = 1
+        capped = False
+        while True:
+            document = await self._fetcher.search(query, kind=kind, page=page_no)
+            page = self._parser.parse_search_page(document)
+            if run is not None:
+                run.counters["search_hits"] += len(page.hits)
+            for hit in page.hits:
+                found.setdefault((hit.kind, hit.id), hit)
+            if len(page.hits) >= SEARCH_RESULT_CAP and not page.has_more:
+                capped = True
+                break
+            if not page.has_more or not page.hits:
+                break
+            page_no += 1
+        if capped:
             if run is not None:
                 run.counters[SEARCHES_CAPPED] += 1
             log.warning(
@@ -448,7 +456,7 @@ class ScrapeBandcampUseCase:
                 kind=kind.value if kind is not None else "all",
                 cap=SEARCH_RESULT_CAP,
             )
-        return hits
+        return tuple(found.values())
 
     async def _persist_task_params(self, run: TaskRun) -> None:
         async with self._uow_factory(run.task.id) as uow:
@@ -553,10 +561,20 @@ class ScrapeBandcampUseCase:
         )
         if self._stopped():
             return
-        await self._search_external_releases(request, run, report.account_id or account.id)
+        try:
+            own_host = host_of(account.url)
+        except ScraperError:
+            own_host = ""
+        await self._search_external_releases(
+            request, run, report.account_id or account.id, own_host
+        )
 
     async def _external_hits(
-        self, request: BandcampArtistRequest, run: TaskRun, own_account_id: int
+        self,
+        request: BandcampArtistRequest,
+        run: TaskRun,
+        own_account_id: int,
+        own_account_host: str = "",
     ) -> tuple[BandcampSearchHit, ...] | None:
         cached = run.task.params.get("artist_releases")
         if isinstance(cached, list):
@@ -568,6 +586,12 @@ class ScrapeBandcampUseCase:
             if self._stopped():
                 return None
             for hit in await self._search(request.name, entity_kind, run=run):
+                if own_account_host and hit.account_id is None and hit.url:
+                    try:
+                        if host_of(hit.url) == own_account_host:
+                            continue
+                    except ScraperError:
+                        pass
                 if not external_hit(
                     request.name,
                     entity_kind,
@@ -587,9 +611,13 @@ class ScrapeBandcampUseCase:
         return tuple(found)
 
     async def _search_external_releases(
-        self, request: BandcampArtistRequest, run: TaskRun, own_account_id: int
+        self,
+        request: BandcampArtistRequest,
+        run: TaskRun,
+        own_account_id: int,
+        own_account_host: str = "",
     ) -> None:
-        hits = await self._external_hits(request, run, own_account_id)
+        hits = await self._external_hits(request, run, own_account_id, own_account_host)
         if hits is None:
             return
         if hits:

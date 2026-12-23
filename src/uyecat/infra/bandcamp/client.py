@@ -122,15 +122,21 @@ class BandcampHttpClient:
         """Requests sent so far, retries and redirect hops included."""
         return self._requests
 
-    async def get(self, url: str, *, endpoint: str = "") -> BandcampDocument:
+    async def get(
+        self,
+        url: str,
+        *,
+        endpoint: str = "",
+        headers: dict[str, str] | None = None,
+    ) -> BandcampDocument:
         """Read *url* as a document, retrying throttles and transient failures."""
-        return await self._request("GET", url, None, endpoint)
+        return await self._request("GET", url, None, endpoint, headers)
 
     async def post_json(
         self, url: str, payload: dict[str, Any], *, endpoint: str = ""
     ) -> BandcampDocument:
         """POST a JSON body and read the response as a document."""
-        return await self._request("POST", url, payload, endpoint)
+        return await self._request("POST", url, payload, endpoint, None)
 
     async def _request(
         self,
@@ -138,13 +144,14 @@ class BandcampHttpClient:
         url: str,
         payload: dict[str, Any] | None,
         endpoint: str,
+        headers: dict[str, str] | None,
     ) -> BandcampDocument:
         attempt = 0
         rate_waited = 0.0
         while True:
             last = attempt >= _POLICY.max_retries
             try:
-                response = await self._send(method, url, payload)
+                response = await self._send(method, url, payload, headers)
             except httpx.InvalidURL as exc:  # not an HTTPError, and no retry would help
                 raise InvalidBandcampUrlError(f"not a usable URL: {url!r} ({exc})") from exc
             except httpx.HTTPError as exc:
@@ -172,9 +179,15 @@ class BandcampHttpClient:
             await self._handle_error(response, attempt, endpoint or url, last=last)
             attempt += 1
 
-    async def _send(self, method: str, url: str, payload: dict[str, Any] | None) -> httpx.Response:
+    async def _send(
+        self,
+        method: str,
+        url: str,
+        payload: dict[str, Any] | None,
+        headers: dict[str, str] | None,
+    ) -> httpx.Response:
         """Send one request, following redirects by hand so each hop is paced and counted."""
-        request = self._http.build_request(method, url, json=payload)
+        request = self._http.build_request(method, url, json=payload, headers=headers)
         seen = {request.url}
         for _ in range(MAX_REDIRECTS + 1):
             await self._bucket.acquire()
@@ -186,6 +199,8 @@ class BandcampHttpClient:
             if following.url in seen:
                 break
             seen.add(following.url)
+            if headers:
+                following.headers.update(headers)
             request = following
         raise BandcampRedirectError(
             f"{url} redirects in a loop (accounts on their own domain do this)"

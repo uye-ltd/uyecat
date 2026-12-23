@@ -25,6 +25,7 @@ from uyecat.domain.bandcamp import (
     BandcampListingPage,
     BandcampRelease,
     BandcampSearchHit,
+    BandcampSearchPage,
     BandcampTrack,
     ListedRelease,
 )
@@ -283,6 +284,111 @@ class _BandcampHtmlScanner(HTMLParser):
             if self._current_item is not None:
                 self._current_item.title = text
             self._item_title_parts = None
+
+
+@dataclass(slots=True)
+class _SearchResultItem:
+    raw_search: str = ""
+    item_type: str = ""
+    heading: str = ""
+    subhead: str = ""
+    item_url: str = ""
+    heading_href: str = ""
+
+
+_SEARCH_FIELDS = {
+    "itemtype": "item_type",
+    "heading": "heading",
+    "subhead": "subhead",
+    "itemurl": "item_url",
+}
+
+
+class _SearchHtmlScanner(HTMLParser):
+    """Collect the result blocks and page numbers of Bandcamp's HTML search page."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.items: list[_SearchResultItem] = []
+        self.page_numbers: list[int] = []
+        self._current: _SearchResultItem | None = None
+        self._depth = 0
+        self._field: str | None = None
+        self._field_parts: list[str] = []
+        self._field_depth = 0
+        self._page_parts: list[str] | None = None
+        self._page_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        tag = tag.lower()
+        values = {name.lower(): value for name, value in attrs}
+        classes = frozenset((values.get("class") or "").split())
+        created = False
+        if tag == "li" and "searchresult" in classes:
+            self._current = _SearchResultItem(
+                raw_search=(values.get("data-search") or "").strip()
+            )
+            self.items.append(self._current)
+            self._depth = 0
+            created = True
+        if self._current is not None and not created:
+            if tag not in _VOID_TAGS:
+                self._depth += 1
+            if tag == "a" and self._field == "heading" and not self._current.heading_href:
+                self._current.heading_href = (values.get("href") or "").strip()
+            if self._field is None:
+                field = next(
+                    (name for css, name in _SEARCH_FIELDS.items() if css in classes), None
+                )
+                if field is not None:
+                    self._field = field
+                    self._field_parts = []
+                    self._field_depth = 1
+            elif tag not in _VOID_TAGS:
+                self._field_depth += 1
+        if self._page_parts is None and "pagenum" in classes and tag in ("span", "a"):
+            self._page_parts = []
+            self._page_depth = 1
+        elif self._page_parts is not None and tag not in _VOID_TAGS:
+            self._page_depth += 1
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+        self.handle_endtag(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag = tag.lower()
+        if tag in _VOID_TAGS:
+            return
+        if self._field is not None:
+            self._field_depth -= 1
+            if self._field_depth <= 0:
+                self._finish_field()
+        if self._page_parts is not None:
+            self._page_depth -= 1
+            if self._page_depth <= 0:
+                number = _as_int(_clean("".join(self._page_parts)))
+                if number is not None:
+                    self.page_numbers.append(number)
+                self._page_parts = None
+        if self._current is not None:
+            if self._depth <= 0 and tag == "li":
+                self._current = None
+            else:
+                self._depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self._field is not None:
+            self._field_parts.append(data)
+        if self._page_parts is not None:
+            self._page_parts.append(data)
+
+    def _finish_field(self) -> None:
+        if self._current is not None and self._field is not None:
+            setattr(self._current, self._field, _clean("".join(self._field_parts)))
+        self._field = None
+        self._field_parts = []
+        self._field_depth = 0
 
 
 def _scan(document: BandcampDocument) -> _PageData:
@@ -1043,8 +1149,8 @@ _SEARCH_KINDS = {
 }
 
 
-def parse_search(document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
-    """Read the JSON returned by Bandcamp's search endpoint."""
+def _parse_search_json(document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
+    """Read the JSON returned by Bandcamp's autocomplete search endpoint."""
     try:
         payload = json.loads(document.body)
     except json.JSONDecodeError as exc:
@@ -1087,8 +1193,93 @@ def parse_search(document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
     return tuple(hits.values())
 
 
+def _search_credit(text: str) -> tuple[str, str]:
+    """Split a search subhead into the credited account and its album name."""
+    cleaned = _clean(text)
+    lower = cleaned.lower()
+    if lower.startswith("from "):
+        rest = cleaned[5:].strip()
+        album, separator, artist = rest.rpartition(" by ")
+        if separator:
+            return artist.strip(), album.strip()
+        return "", rest
+    if lower.startswith("by "):
+        return cleaned[3:].strip(), ""
+    marker = lower.find(" by ")
+    if marker >= 0:
+        return cleaned[marker + 4 :].strip(), ""
+    return cleaned, ""
+
+
+def _parse_search_html(document: BandcampDocument) -> BandcampSearchPage:
+    scanner = _SearchHtmlScanner()
+    try:
+        scanner.feed(document.body)
+        scanner.close()
+    except Exception as exc:
+        raise BandcampParseError(f"unreadable search document: {type(exc).__name__}") from exc
+
+    hits: dict[tuple[BandcampEntityType, int], BandcampSearchHit] = {}
+    for item in scanner.items:
+        try:
+            raw = json.loads(item.raw_search)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(raw, dict):
+            continue
+        kind = _SEARCH_KINDS.get(_clean(raw.get("type")).lower())
+        entry_id = _as_int(raw.get("id"))
+        if kind is None or entry_id is None:
+            continue
+        url = _clean(item.item_url) or _clean(item.heading_href)
+        if not url:
+            continue
+        if url.startswith("/"):
+            url = urljoin(document.url, url)
+        is_label = kind is BandcampEntityType.account and "label" in _clean(
+            item.item_type
+        ).lower()
+        if kind is BandcampEntityType.account:
+            account_name, album_name, location = "", "", _clean(item.subhead)
+        else:
+            account_name, album_name = _search_credit(item.subhead)
+            location = ""
+        hit = BandcampSearchHit(
+            kind=kind,
+            id=entry_id,
+            name=_clean(item.heading),
+            url=url,
+            account_name=account_name,
+            album_name=album_name,
+            is_label=is_label,
+            location=location,
+        )
+        hits.setdefault((kind, entry_id), hit)
+
+    current = _page_number(document.url) or 1
+    total = max(scanner.page_numbers, default=current)
+    total = max(total, current)
+    return BandcampSearchPage(
+        hits=tuple(hits.values()),
+        has_more=current < total,
+        total_pages=total,
+    )
+
+
+def parse_search_page(document: BandcampDocument) -> BandcampSearchPage:
+    """Read one page of search results, JSON or HTML."""
+    if "html" in document.content_type.lower() or document.body.lstrip().startswith("<"):
+        return _parse_search_html(document)
+    return BandcampSearchPage(hits=_parse_search_json(document), has_more=False, total_pages=1)
+
+
+def parse_search(document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
+    """Read the hits of one search result document."""
+    return parse_search_page(document).hits
+
+
 class HtmlBandcampParser:
-    """Object-form adapter for the three parsing functions."""
+    """Object-form adapter for the four parsing functions."""
 
     def parse_account(self, document: BandcampDocument) -> BandcampAccount | None:
         return parse_account(document)
@@ -1101,3 +1292,6 @@ class HtmlBandcampParser:
 
     def parse_search(self, document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
         return parse_search(document)
+
+    def parse_search_page(self, document: BandcampDocument) -> BandcampSearchPage:
+        return parse_search_page(document)

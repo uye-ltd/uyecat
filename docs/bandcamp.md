@@ -33,8 +33,11 @@
 - `bandcamp search artist|label <name>` prints live account candidates without writing.
   `--exact`, `--account-url` and `--account-id` pin the account for `artist`/`label`; the
   resolved account and external search hits are saved on the task, so `task resume` does not
-  repeat the searches. The public search endpoint caps each filter at 50 results; reaching
-  the cap logs a warning and the account's own listing walk still covers its whole catalogue.
+  repeat the searches. Search reads Bandcamp's HTML results page by page (the request carries
+  the empty `Cookie: identity` the page accepts) and follows the page list until the end, so an
+  artist's external albums and tracks are not limited to the JSON endpoint's 50 results. A
+  source that still returns one capped page of 50 is reported through `searches_capped` /
+  `search_capped`.
   Artist search defaults to main credits and collaborations (the artist is one of the names in
   a list such as "A & B" or "B feat. A"); `--strict` keeps only exact main
   artist matches, while `--with-features` also includes title-only guest/remix matches and marks
@@ -42,8 +45,8 @@
 - `bandcamp status [--account <id|name|host>]` shows stored accounts and their listing
   progress/counts locally. Long runs draw a progress bar (`--output-format json` suppresses
   it); artist reports include `search_hits`, `external_releases`, `searches_capped` and
-  `releases_skipped`. A task whose search reached Bandcamp's 50-result cap carries
-  `search_capped = true` in JSON and an explicit warning/hint in text output.
+  `releases_skipped`. A task whose search was capped at 50 results carries `search_capped = true`
+  in JSON and an explicit warning/hint in text output.
 - Every run that begins is a task in `ops.tasks` with links in `bandcamp.task_entities`;
   `task resume` continues one.
 - `infra/bandcamp/`: `client.py` owns HTTP pacing, retries and refusal/quota mapping, `fetcher.py`
@@ -85,9 +88,11 @@ contains no HTML notion.
 - `BandcampFetcher.fetch(locator) -> BandcampDocument`: a locator (kind account / listing /
   release, a URL-like string, a page number) in, a text document out. It owns the transport,
   the rate limit (`requests_per_second`), the timeout and `request_count`.
-- `BandcampParser`: `parse_account`, `parse_listing`, `parse_release`, `parse_search`, document
-  in, domain object out. Search uses Bandcamp's public search endpoint; hits are account, album
-  and track references, with track hits carrying `album_id` when they belong to an album.
+- `BandcampParser`: `parse_account`, `parse_listing`, `parse_release`, `parse_search` and
+  `parse_search_page`, document in, domain object out. Search reads Bandcamp's HTML results
+  (pagination counted from `ul.pagelist`) as well as the JSON autocomplete shape; hits are
+  account, album and track references, with track hits carrying `album_id` or `album_name` when
+  they belong to an album.
 
 The full contract (what `None` means, which errors to raise, how listing pagination works) is in
 the docstrings of `domain/bandcamp_ports.py`. Two points deserve repeating:

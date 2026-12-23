@@ -32,6 +32,7 @@ from uyecat.domain.bandcamp import (
     BandcampEntityType,
     BandcampListingPage,
     BandcampSearchHit,
+    BandcampSearchPage,
 )
 from uyecat.domain.errors import BandcampError, BandcampParseError
 from uyecat.domain.models import TaskEntityRole, TaskKind, TaskStatus
@@ -218,6 +219,52 @@ async def test_artist_by_name_collects_own_and_external_releases(
             for row in (await session.scalars(select(BandcampAccountRow))).all()
         }
     assert accounts == {LABEL_ID: (False, "Artist Name"), BAND_ID: (True, "")}
+
+
+async def test_artist_search_follows_all_result_pages(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    world = artist_world()
+    world.releases[(ALBUM, 22)] = full(
+        ALBUM, 22, account_id=BAND_ID, title="Page Two Album"
+    )
+    world.search_pages[("Artist Name", "album")] = (
+        BandcampSearchPage(
+            hits=(
+                BandcampSearchHit(
+                    BandcampEntityType.album,
+                    20,
+                    "External album",
+                    release_url(ALBUM, 20),
+                    account_id=BAND_ID,
+                    account_name="Artist Name",
+                ),
+            ),
+            has_more=True,
+            total_pages=2,
+        ),
+        BandcampSearchPage(
+            hits=(
+                BandcampSearchHit(
+                    BandcampEntityType.album,
+                    22,
+                    "Page Two Album",
+                    release_url(ALBUM, 22),
+                    account_id=BAND_ID,
+                    account_name="Artist Name",
+                ),
+            ),
+            has_more=False,
+            total_pages=2,
+        ),
+    )
+
+    report: BandcampReport = await run_artist(world)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert report.search_capped is False
+    assert world.count("search:Artist Name:album") == 2
+    assert ("album", 22, "Page Two Album", BAND_ID) in await release_keys(session_factory)
 
 
 async def test_a_capped_search_is_counted_and_reported(
