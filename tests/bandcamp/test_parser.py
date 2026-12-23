@@ -8,6 +8,7 @@ from uyecat.domain.bandcamp import (
     BandcampItemType,
     BandcampRelease,
     BandcampSearchHit,
+    ListedRelease,
 )
 from uyecat.domain.errors import BandcampParseError
 from uyecat.infra.bandcamp.parser import HtmlBandcampParser, parse_listing
@@ -56,7 +57,35 @@ def test_legacy_account_without_data_band_falls_back_to_markup_and_meta() -> Non
     assert parsed.host == "legacy.bandcamp.com"
 
 
-def test_a_release_page_is_not_read_as_an_account() -> None:
+def test_a_release_page_of_a_site_is_read_as_its_account_not_the_seller() -> None:
+    parsed = HtmlBandcampParser().parse_account(
+        document("single_release", "https://label.example.com/album/only")
+    )
+
+    assert parsed == BandcampAccount(
+        id=100,
+        is_label=False,
+        host="label.example.com",
+        name="Example Label",
+        location="Oslo",
+        fetched_at=FROZEN_NOW,
+    )
+
+
+def test_an_account_on_a_release_page_is_not_named_after_the_release() -> None:
+    parsed = HtmlBandcampParser().parse_account(
+        BandcampDocument(
+            url="https://label.example.com/album/only",
+            body='<title>Only | Band</title><meta property="og:title" content="Only, by Band">'
+            "<div data-band='{\"id\": 100}'></div>",
+        )
+    )
+
+    assert parsed is not None
+    assert parsed.name == ""
+
+
+def test_a_release_page_without_data_band_is_not_read_as_an_account() -> None:
     assert (
         HtmlBandcampParser().parse_account(
             document("album", "https://label.example.com/album/five")
@@ -136,6 +165,34 @@ def test_listing_with_malformed_client_items_is_a_parse_error() -> None:
 
     with pytest.raises(BandcampParseError):
         parse_listing(broken)
+
+
+def test_a_listing_answered_with_the_only_release_lists_it() -> None:
+    page = parse_listing(document("single_release", "https://label.example.com/album/only"))
+
+    assert (page.has_more, page.total_pages) == (False, 1)
+    assert page.releases == (
+        ListedRelease(
+            item_type=BandcampItemType.album,
+            id=8,
+            url="https://label.example.com/album/only",
+            title="Only",
+            artist="Band",
+            account_id=200,
+        ),
+    )
+
+
+def test_an_empty_music_page_is_an_empty_listing() -> None:
+    page = parse_listing(
+        BandcampDocument(
+            url="https://label.example.com/music",
+            body="<div data-band='{\"id\": 100}'></div>"
+            '<div data-tralbum=\'{"current": {}}\'></div><ol id="music-grid"></ol>',
+        )
+    )
+
+    assert page.releases == ()
 
 
 def test_album_page_is_read_with_children_tags_and_label() -> None:

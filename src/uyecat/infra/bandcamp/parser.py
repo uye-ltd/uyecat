@@ -419,10 +419,10 @@ def _release_page(scan: _PageData, url: str) -> bool:
 def parse_account(document: BandcampDocument) -> BandcampAccount | None:
     """Read a band or label account from its page."""
     scan = _scan(document)
-    if _release_page(scan, document.url):
-        return None
+    # An account with a single release answers with its page, where the titles are the album's.
+    on_release = _release_page(scan, document.url)
     band = _first_object(scan.bands, "data-band")
-    if band is None:
+    if band is None and not on_release:
         band = _account_fallback(scan)
     if band is None:
         return None
@@ -438,9 +438,9 @@ def parse_account(document: BandcampDocument) -> BandcampAccount | None:
     if not host:
         subdomain = _clean(band.get("subdomain"))
         host = f"{subdomain}.bandcamp.com" if subdomain else ""
-    name = _clean(band.get("name")) or _clean(scan.meta.get("og:title"))
-    if not name and scan.page_title:
-        name = _clean(scan.page_title.split("|")[-1])
+    name = _clean(band.get("name"))
+    if not name and not on_release:
+        name = _clean(scan.meta.get("og:title")) or _clean(scan.page_title.split("|")[-1])
     location = _clean(band.get("location")) or (scan.locations[0] if scan.locations else "")
     return BandcampAccount(
         id=account_id,
@@ -535,6 +535,19 @@ def parse_listing(document: BandcampDocument) -> BandcampListingPage:
         )
         if listed is not None:
             releases.setdefault(listed.key, listed)
+
+    if not releases:
+        # The /music page of an account with a single release redirects to that release.
+        only = _page_release(scan, document)
+        if only is not None:
+            releases[(only.item_type, only.id)] = ListedRelease(
+                item_type=only.item_type,
+                id=only.id,
+                url=only.url,
+                title=only.title,
+                artist=only.artist,
+                account_id=only.account_id,
+            )
 
     return BandcampListingPage(
         releases=tuple(releases.values()),
@@ -761,7 +774,10 @@ def _release_from_tralbum(
 
 def parse_release(document: BandcampDocument) -> BandcampRelease | None:
     """Read one album or track from its page."""
-    scan = _scan(document)
+    return _page_release(_scan(document), document)
+
+
+def _page_release(scan: _PageData, document: BandcampDocument) -> BandcampRelease | None:
     json_ld = _json_objects(scan.json_ld, "application/ld+json")
     for raw in scan.tralbums:
         tralbum = _json_object(raw, "data-tralbum")

@@ -63,8 +63,8 @@ def test_listing_url_points_at_the_music_page_and_page_number(
 
 
 @respx.mock
-async def test_account_and_release_locators_fetch_their_urls_directly() -> None:
-    respx.get("https://account.example.com").mock(
+async def test_account_locators_fetch_the_music_page_and_release_locators_their_url() -> None:
+    respx.get("https://account.example.com/music").mock(
         return_value=httpx.Response(200, text=load("account"))
     )
     route_release = respx.get("https://label.example.com/album/five").mock(
@@ -82,7 +82,7 @@ async def test_account_and_release_locators_fetch_their_urls_directly() -> None:
     assert route_release.call_count == 1
     assert fetch.request_count == 2
     fetch.check_ready()
-    assert account.url == "https://account.example.com"
+    assert account.url == "https://account.example.com/music"
     assert release.url == "https://label.example.com/album/five"
 
 

@@ -93,6 +93,9 @@ class BandcampParser(Protocol):
     def parse_account(self, document: BandcampDocument) -> BandcampAccount | None:
         """Read an account document.
 
+        It may be the page of one of the account's releases; the account is then the one the
+        site belongs to, which need not be the seller of that release.
+
         ``None`` means the document holds no account (it was deleted or is not one). The
         ``host`` of the result should be the host of the URL the account was asked for: the
         use case finds a stored account again by that host.
@@ -108,7 +111,8 @@ class BandcampParser(Protocol):
         Pagination is carried by ``has_more``; the use case counts pages and asks for the
         next locator itself. An empty page ends the listing whatever ``has_more`` says. A
         release listed without a ``url`` cannot be fetched later, so give it whenever the
-        source does.
+        source does. A document that is the page of a release, as an account with a single
+        release answers, is a listing of that release.
 
         Raises:
             BandcampParseError: the document is not readable at all.

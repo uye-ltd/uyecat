@@ -83,8 +83,6 @@ def database(migrated_database: str, monkeypatch: pytest.MonkeyPatch) -> str:
 def pages() -> Iterator[None]:
     def respond(request: httpx.Request) -> httpx.Response:
         path = request.url.path.rstrip("/") or "/"
-        if path == "/":
-            return httpx.Response(200, text=load("account"))
         if path == "/music":
             return httpx.Response(200, text=load("listing"))
         if path == "/album/five":
@@ -181,7 +179,7 @@ def test_status_lists_stored_accounts_and_counts(runner: CliRunner) -> None:
 
 @respx.mock
 def test_a_refused_account_is_a_failed_task_and_exits_one(runner: CliRunner, database: str) -> None:
-    respx.get("https://label.example.com").mock(return_value=httpx.Response(403))
+    respx.get("https://label.example.com/music").mock(return_value=httpx.Response(403))
 
     result = runner.invoke(app, ["bandcamp", "account", "https://label.example.com"])
 

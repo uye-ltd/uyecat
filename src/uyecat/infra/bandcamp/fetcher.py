@@ -58,6 +58,9 @@ class HttpBandcampFetcher:
     async def fetch(self, locator: BandcampLocator) -> BandcampDocument:
         if locator.kind is BandcampDocumentKind.listing:
             url = listing_url(locator.url, locator.page)
+        elif locator.kind is BandcampDocumentKind.account:
+            # The home page may be set to one of the albums, /music is the account's own.
+            url = listing_url(locator.url, 1)
         else:
             url = _validated(locator.url)
         return await self._client.get(url, endpoint=locator.kind.value)
