@@ -1,5 +1,6 @@
 """HTTP transport for Bandcamp: pacing, retries, block and quota mapping."""
 
+import json
 from datetime import timedelta
 
 import httpx
@@ -17,6 +18,7 @@ from uyecat.domain.errors import (
 )
 from uyecat.infra.bandcamp.client import BandcampHttpClient, build_http_client
 from uyecat.infra.bandcamp.errors import BandcampHttpError, BandcampRateLimitError
+from uyecat.infra.bandcamp.trawl import TrawlClient
 from uyecat.infra.http.ratelimit import AsyncTokenBucket
 
 URL = "https://label.example.com/music"
@@ -41,7 +43,11 @@ class CountingBucket(AsyncTokenBucket):
 
 
 def make_client(
-    sleeper: Sleeper, *, bucket: AsyncTokenBucket | None = None, **overrides: object
+    sleeper: Sleeper,
+    *,
+    bucket: AsyncTokenBucket | None = None,
+    trawl: TrawlClient | None = None,
+    **overrides: object,
 ) -> BandcampHttpClient:
     settings = make_bandcamp_settings(**overrides)
     return BandcampHttpClient(
@@ -50,7 +56,16 @@ def make_client(
         bucket=bucket or AsyncTokenBucket(1000.0),
         sleep=sleeper,
         now=lambda: FROZEN_NOW,
+        trawl=trawl,
     )
+
+
+def make_trawl() -> TrawlClient:
+    settings = make_bandcamp_settings(
+        trawl_url="http://trawl.example.com:8191",
+        trawl_timeout=12.5,
+    )
+    return TrawlClient(httpx.AsyncClient(timeout=5.0), settings, now=lambda: FROZEN_NOW)
 
 
 @respx.mock
@@ -316,6 +331,82 @@ async def test_a_chain_of_redirects_is_followed_for_five_hops_only(hops: int) ->
         assert (await client.get(URL, endpoint="listing")).body == "ok"
 
     assert client.request_count == 6
+
+
+@respx.mock
+@pytest.mark.parametrize("refusal", [403, "challenge"])
+async def test_a_blocked_request_falls_back_to_trawl(refusal: int | str) -> None:
+    if isinstance(refusal, str):
+        direct = httpx.Response(200, text="<title>Just a moment...</title>")
+    else:
+        direct = httpx.Response(refusal)
+    respx.get(URL).mock(return_value=direct)
+    trawl_route = respx.post("http://trawl.example.com:8191/scrape").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "url": "https://label.example.com/music",
+                "html": "<html>via trawl</html>",
+                "statusCode": 200,
+                "contentType": "text/html; charset=utf-8",
+            },
+        )
+    )
+    trawl = make_trawl()
+    client = make_client(Sleeper(), trawl=trawl)
+    try:
+        document = await client.get(URL, endpoint="listing", headers={"Cookie": "identity"})
+    finally:
+        await trawl._http.aclose()
+
+    assert document.body == "<html>via trawl</html>"
+    assert document.url == URL
+    assert document.content_type == "text/html"
+    assert document.fetched_at == FROZEN_NOW
+    assert client.request_count == 2
+    payload = json.loads(trawl_route.calls.last.request.content)
+    assert payload == {
+        "url": URL,
+        "method": "GET",
+        "maxTimeout": 12500,
+        "solveEmbeddedCaptchas": False,
+        "headers": {"Cookie": "identity"},
+    }
+
+
+@respx.mock
+async def test_a_successful_direct_request_does_not_call_trawl() -> None:
+    respx.get(URL).mock(return_value=httpx.Response(200, text="<html>direct</html>"))
+    trawl_route = respx.post("http://trawl.example.com:8191/scrape").mock(
+        return_value=httpx.Response(500)
+    )
+    trawl = make_trawl()
+    client = make_client(Sleeper(), trawl=trawl)
+    try:
+        document = await client.get(URL, endpoint="listing")
+    finally:
+        await trawl._http.aclose()
+
+    assert document.body == "<html>direct</html>"
+    assert trawl_route.call_count == 0
+    assert client.request_count == 1
+
+
+@respx.mock
+async def test_a_failed_trawl_fallback_reports_its_error() -> None:
+    respx.get(URL).mock(return_value=httpx.Response(403))
+    respx.post("http://trawl.example.com:8191/scrape").mock(
+        return_value=httpx.Response(500, json={"error": "All tiers exhausted"})
+    )
+    trawl = make_trawl()
+    client = make_client(Sleeper(), trawl=trawl)
+    try:
+        with pytest.raises(BandcampHttpError, match="All tiers exhausted") as excinfo:
+            await client.get(URL, endpoint="listing")
+    finally:
+        await trawl._http.aclose()
+
+    assert excinfo.value.status_code == 500
 
 
 def test_http_client_uses_the_configured_timeout_and_accepts_html() -> None:

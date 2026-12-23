@@ -14,6 +14,8 @@ def test_defaults() -> None:
     assert settings.store_raw_payloads
     assert settings.user_agent == ""
     assert settings.cookies == ""
+    assert settings.trawl_url == ""
+    assert settings.trawl_timeout == 90.0
 
 
 def test_variables_use_the_bandcamp_prefix(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -21,6 +23,8 @@ def test_variables_use_the_bandcamp_prefix(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.setenv("UYECAT_BANDCAMP_STORE_RAW_PAYLOADS", "false")
     monkeypatch.setenv("UYECAT_BANDCAMP_USER_AGENT", "agent/1")
     monkeypatch.setenv("UYECAT_BANDCAMP_COOKIES", "cart=abc; theme=dark")
+    monkeypatch.setenv("UYECAT_BANDCAMP_TRAWL_URL", "http://trawl.example.com:8191")
+    monkeypatch.setenv("UYECAT_BANDCAMP_TRAWL_TIMEOUT", "45")
 
     settings = BandcampSettings(_env_file=None)  # type: ignore[call-arg]
 
@@ -28,6 +32,8 @@ def test_variables_use_the_bandcamp_prefix(monkeypatch: pytest.MonkeyPatch) -> N
     assert not settings.store_raw_payloads
     assert settings.user_agent == "agent/1"
     assert settings.cookies == "cart=abc; theme=dark"
+    assert settings.trawl_url == "http://trawl.example.com:8191"
+    assert settings.trawl_timeout == 45.0
 
 
 def test_cookies_may_be_given_as_a_json_object(monkeypatch: pytest.MonkeyPatch) -> None:

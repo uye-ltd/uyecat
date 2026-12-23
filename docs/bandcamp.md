@@ -57,9 +57,13 @@
   data instead of recording an empty listing. A release page without `data-tralbum` falls back
   to `data-embed` plus JSON-LD (metadata, date, label, UPC, tags and tracks when present).
 - `UYECAT_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads, `user_agent`,
-  `cookies`). An empty `user_agent` uses a browser-like default, because Bandcamp redirects a
-  plain client back and forth between an account's own domain and `*.bandcamp.com`; `cookies`
-  adds to the cookie jar (a `name=value; ...` header string or a JSON object).
+  `cookies`, `trawl_url`, `trawl_timeout`). An empty `user_agent` uses a browser-like default,
+  because Bandcamp redirects a plain client back and forth between an account's own domain and
+  `*.bandcamp.com`; `cookies` adds to the cookie jar (a `name=value; ...` header string or a
+  JSON object). When `UYECAT_BANDCAMP_TRAWL_URL` is set (for example
+  `http://trawl:8191`), a direct Bandcamp request answered with a refusal or challenge is
+  retried once through TRAWL's native `POST /scrape` endpoint, with `trawl_timeout` seconds as
+  its `maxTimeout`; normal requests still go straight to Bandcamp.
 - `uyecat backfill --source bandcamp` replays stored account and release documents through
   the current parser, preserving the original fetch times and writing no task or provenance.
   Documents it cannot read are skipped and counted in `payloads_skipped`.

@@ -158,6 +158,11 @@ class BandcampSettings(BaseSettings):
     user_agent: str = ""
     # Cookies to send with every request: a ``name=value; ...`` header string or a mapping.
     cookies: Annotated[str | dict[str, str], NoDecode] = ""
+    # Optional TRAWL instance used only as a fallback when Bandcamp refuses or challenges a
+    # direct request; empty keeps direct HTTP only.
+    trawl_url: str = ""
+    # How long one TRAWL scrape may take (also sent as TRAWL's ``maxTimeout``).
+    trawl_timeout: float = Field(default=90.0, gt=0)
 
     model_config = SettingsConfigDict(
         env_file=".env",

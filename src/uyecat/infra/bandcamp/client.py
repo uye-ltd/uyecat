@@ -18,6 +18,7 @@ from uyecat.domain.errors import (
     InvalidBandcampUrlError,
 )
 from uyecat.infra.bandcamp.errors import BandcampHttpError, BandcampRateLimitError
+from uyecat.infra.bandcamp.trawl import TrawlClient
 from uyecat.infra.http.client import RetryPolicy
 from uyecat.infra.http.ratelimit import AsyncTokenBucket
 
@@ -109,12 +110,14 @@ class BandcampHttpClient:
         bucket: AsyncTokenBucket | None = None,
         sleep: Sleep = asyncio.sleep,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        trawl: TrawlClient | None = None,
     ) -> None:
         self._http = http
         self._settings = settings
         self._bucket = bucket or AsyncTokenBucket(settings.requests_per_second)
         self._sleep = sleep
         self._now = now
+        self._trawl = trawl
         self._requests = 0
 
     @property
@@ -164,7 +167,14 @@ class BandcampHttpClient:
                 continue
 
             if response.is_success:
-                return self._document(response, endpoint)
+                return await self._success_document(
+                    response,
+                    method=method,
+                    url=url,
+                    payload=payload,
+                    headers=headers,
+                    endpoint=endpoint,
+                )
             if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
                 retry_after = _retry_after(response, self._now())
                 # A wait under a second never uses up the time budget (`0`, a past date),
@@ -176,8 +186,105 @@ class BandcampHttpClient:
                     attempt += 1
                 rate_waited = await self._wait_rate_limit(retry_after, rate_waited, endpoint or url)
                 continue
-            await self._handle_error(response, attempt, endpoint or url, last=last)
+            fallen_back = await self._error_response(
+                response,
+                method=method,
+                url=url,
+                payload=payload,
+                headers=headers,
+                endpoint=endpoint,
+                attempt=attempt,
+                last=last,
+            )
+            if fallen_back is not None:
+                return fallen_back
             attempt += 1
+
+    async def _success_document(
+        self,
+        response: httpx.Response,
+        *,
+        method: str,
+        url: str,
+        payload: dict[str, Any] | None,
+        headers: dict[str, str] | None,
+        endpoint: str,
+    ) -> BandcampDocument:
+        try:
+            return self._document(response, endpoint)
+        except BandcampBlockedError as exc:
+            return await self._fallback_or_raise(
+                method=method,
+                url=url,
+                payload=payload,
+                headers=headers,
+                endpoint=endpoint,
+                exc=exc,
+            )
+
+    async def _error_response(
+        self,
+        response: httpx.Response,
+        *,
+        method: str,
+        url: str,
+        payload: dict[str, Any] | None,
+        headers: dict[str, str] | None,
+        endpoint: str,
+        attempt: int,
+        last: bool,
+    ) -> BandcampDocument | None:
+        try:
+            await self._handle_error(response, attempt, endpoint or url, last=last)
+        except BandcampBlockedError as exc:
+            return await self._fallback_or_raise(
+                method=method,
+                url=url,
+                payload=payload,
+                headers=headers,
+                endpoint=endpoint,
+                exc=exc,
+            )
+        return None
+
+    async def _fallback_or_raise(
+        self,
+        *,
+        method: str,
+        url: str,
+        payload: dict[str, Any] | None,
+        headers: dict[str, str] | None,
+        endpoint: str,
+        exc: BandcampBlockedError,
+    ) -> BandcampDocument:
+        if self._trawl is None:
+            raise exc
+        return await self._trawl_fallback(method, url, payload, headers, endpoint)
+
+    async def _trawl_fallback(
+        self,
+        method: str,
+        url: str,
+        payload: dict[str, Any] | None,
+        headers: dict[str, str] | None,
+        endpoint: str,
+    ) -> BandcampDocument:
+        if self._trawl is None:
+            raise AssertionError("TRAWL fallback called without a client")
+        log.warning(
+            "bandcamp blocked; retrying through TRAWL",
+            endpoint=endpoint or url,
+            trawl_url=self._settings.trawl_url,
+        )
+        await self._bucket.acquire()
+        self._requests += 1
+        if method == "POST" and payload is not None:
+            return await self._trawl.scrape(
+                url, method=method, payload=payload, headers=headers, endpoint=endpoint
+            )
+        return await self._trawl.scrape(
+            url, method=method, headers=headers, endpoint=endpoint
+        )
 
     async def _send(
         self,

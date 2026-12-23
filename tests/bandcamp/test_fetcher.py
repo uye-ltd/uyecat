@@ -17,6 +17,7 @@ from uyecat.infra.bandcamp.client import BandcampHttpClient
 from uyecat.infra.bandcamp.factory import open_bandcamp
 from uyecat.infra.bandcamp.fetcher import HttpBandcampFetcher, listing_url
 from uyecat.infra.bandcamp.parser import HtmlBandcampParser
+from uyecat.infra.bandcamp.trawl import TrawlClient
 from uyecat.infra.http.ratelimit import AsyncTokenBucket
 
 
@@ -174,7 +175,21 @@ async def test_factory_returns_real_ports_and_closes_its_http_client() -> None:
         parser_contract: BandcampParser = parser_port
         assert fetcher_contract is fetcher_port
         assert parser_contract is parser_port
+        assert fetcher_port._client._trawl is None
         http = fetcher_port._client._http
         assert not http.is_closed
 
     assert http.is_closed
+
+
+async def test_factory_wires_trawl_only_when_a_url_is_configured() -> None:
+    settings = make_bandcamp_settings(trawl_url="http://trawl.example.com:8191")
+    async with open_bandcamp(settings) as (fetcher_port, _):
+        assert isinstance(fetcher_port, HttpBandcampFetcher)
+        trawl = fetcher_port._client._trawl
+        assert isinstance(trawl, TrawlClient)
+        assert trawl.endpoint == "http://trawl.example.com:8191/scrape"
+        trawl_http = trawl._http
+        assert not trawl_http.is_closed
+
+    assert trawl_http.is_closed

@@ -73,8 +73,9 @@ class BandcampNotFoundError(BandcampError):
 class BandcampBlockedError(BandcampError):
     """The source refused access: forbidden, challenged, or otherwise turning the client away.
 
-    Never retried and never worked around. The use case stops at once; what was already
-    committed stays, and the run reports ``failed`` so that an operator looks at it.
+    The direct request is never retried. An explicitly configured TRAWL fallback may be tried
+    instead; without one the use case stops at once, keeps what was already committed, and
+    reports ``failed`` so that an operator looks at it.
     """
 
 
