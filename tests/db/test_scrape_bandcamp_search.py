@@ -26,7 +26,7 @@ from uyecat.app.scrape_bandcamp import (
     BandcampReport,
     ScrapeBandcampUseCase,
 )
-from uyecat.app.stop import NO_LIMITS, RunLimits, StopController
+from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampEntityType,
@@ -418,6 +418,66 @@ async def test_resume_reuses_the_saved_account_resolution_without_searching_agai
         ("album", 20, "External album", BAND_ID),
         ("track", 30, "External track", BAND_ID),
     ]
+
+
+@pytest.mark.parametrize("budget", [1, 2, 3, 4])
+async def test_rerunning_the_same_artist_command_gets_through_a_small_budget(
+    run_artist: Callable[..., object],
+    session_factory: async_sessionmaker[AsyncSession],
+    budget: int,
+) -> None:
+    world = artist_world()
+
+    report: BandcampReport = await run_artist(  # type: ignore[misc]
+        world, limits=RunLimits(max_requests=budget)
+    )
+    runs = 1
+    while report.status is TaskStatus.partial:
+        assert report.stop_reason is StopReason.budget
+        report = await run_artist(world, limits=RunLimits(max_requests=budget))  # type: ignore[misc]
+        runs += 1
+        assert runs < 10
+
+    assert report.status is TaskStatus.succeeded
+    assert report.stop_reason is None
+    assert [row[:2] for row in await release_keys(session_factory)] == [
+        ("album", 5),
+        ("album", 20),
+        ("track", 30),
+    ]
+    assert world.count("release:") == 3
+
+
+async def test_a_budget_used_up_by_the_last_piece_of_work_is_not_a_stop(
+    run_artist: Callable[..., object],
+) -> None:
+    world = artist_world()
+
+    report: BandcampReport = await run_artist(  # type: ignore[misc]
+        world, limits=RunLimits(max_requests=8)
+    )
+
+    assert world.request_count == 8
+    assert report.status is TaskStatus.succeeded
+    assert report.stop_reason is None
+
+
+async def test_stored_releases_left_after_the_budget_do_not_cut_a_run_short(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    world = artist_world()
+    hits = world.search_hits["Artist Name"]
+    world.search_hits["Artist Name"] = [hit for hit in hits if hit.id != 20]
+    await run_artist(world)  # type: ignore[misc]
+    world.search_hits["Artist Name"] = hits
+
+    report: BandcampReport = await run_artist(  # type: ignore[misc]
+        world, limits=RunLimits(max_units=1)
+    )
+
+    assert report.status is TaskStatus.succeeded
+    assert report.attempt_counters["releases_skipped"] == 1
+    assert await task_links(session_factory, report) == [("album", 20), ("track", 30)]
 
 
 def match_world() -> FakeBandcamp:

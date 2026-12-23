@@ -12,6 +12,9 @@ Releases are fetched outside any transaction and committed one at a time. One th
 counted and stepped over, so it cannot block the queue; it stays due for the next run.
 ``MAX_CONSECUTIVE_FAILURES`` in a row end the run.
 
+A request budget only takes effect after a run has stored something, because a budget spent on
+searches alone would be spent the same way by every re-run.
+
 A finished run has nothing in any queue, so running it again costs no requests. ``--force``
 restarts the listing and makes every listed release due for a refetch, and that too is
 resumable by a plain re-run.
@@ -206,6 +209,8 @@ class ScrapeBandcampUseCase:
         self._progress = progress or NullProgressReporter()
         self._progress_total = 0
         self._failures = 0
+        self._progressed = False
+        self._cut: StopReason | None = None
 
     async def execute_account(
         self, request: BandcampAccountRequest, *, existing_task: ScrapeTask | None = None
@@ -320,6 +325,8 @@ class ScrapeBandcampUseCase:
                 reopen(task)
             run = TaskRun(self._uow_factory, task, self._stop, self._clock)
             self._failures = 0
+            self._progressed = False
+            self._cut = None
             await run.start()
             report.status = await self._guarded(report, run, work)
             await run.close(report.status, report.error)
@@ -338,12 +345,13 @@ class ScrapeBandcampUseCase:
         except QuotaExhaustedError as exc:
             # Not a failure: the source asks to be left alone; committed work is good.
             self._stop.request(StopReason.quota)
+            self._cut = StopReason.quota
             report.error = str(exc)
         except ScraperError as exc:
             log.exception("bandcamp run failed", error=str(exc))
             failed = True
             report.error = str(exc)
-        report.stop_reason = self._stop.check()
+        report.stop_reason = self._cut
         missed = run.counters[RELEASES_FAILED]
         if missed and report.error is None:
             report.error = f"releases not fetched: {missed}; the next run tries them again"
@@ -354,7 +362,11 @@ class ScrapeBandcampUseCase:
         return TaskStatus.succeeded
 
     def _stopped(self) -> bool:
-        return self._stop.check() is not None
+        """Whether to leave the work that remains; ask only where some does."""
+        reason = self._stop.check_after(progressed=self._progressed)
+        if reason is not None:
+            self._cut = reason
+        return reason is not None
 
     # -- one release ---------------------------------------------------------------------
 
@@ -568,10 +580,9 @@ class ScrapeBandcampUseCase:
             ) + len(hits)
             self._progress.set_total(self._progress_total)
         for hit in hits:
-            if self._stopped():
-                return
             item_type = BandcampItemType(hit.kind.value)
-            await self._fetch_search_release(hit, item_type, request, run, own_account_id)
+            if not await self._fetch_search_release(hit, item_type, request, run, own_account_id):
+                return
 
     async def _stored_release(
         self, run: TaskRun, item_type: BandcampItemType, release_id: int
@@ -602,6 +613,7 @@ class ScrapeBandcampUseCase:
         run.counters[RELEASES_FAILED] += 1
         async with self._uow_factory(run.task.id) as uow:
             await run.commit(uow)
+        self._progressed = True
         self._progress.advance()
         # A redirect loop is the site's lasting answer for this release. Counting it towards
         # the run of failures would stop every run at the same place.
@@ -638,6 +650,7 @@ class ScrapeBandcampUseCase:
             )
             run.counters["releases_gone"] += 1
             await run.commit(uow)
+        self._progressed = True
         self._progress.advance()
 
     async def _fetch_search_release(
@@ -647,9 +660,10 @@ class ScrapeBandcampUseCase:
         request: BandcampArtistRequest,
         run: TaskRun,
         own_account_id: int,
-    ) -> None:
+    ) -> bool:
+        """Store or link one searched release. False when the run was asked to stop."""
         if not hit.url:
-            return
+            return True
         stored = await self._stored_release(run, item_type, hit.id)
         if self._current_release(stored, run.task):
             async with self._uow_factory(run.task.id) as uow:
@@ -660,7 +674,9 @@ class ScrapeBandcampUseCase:
                 run.counters["releases_skipped"] += 1
                 await run.commit(uow)
             self._progress.advance()
-            return
+            return True
+        if self._stopped():
+            return False
         locator = BandcampLocator(
             kind=BandcampDocumentKind.release,
             url=hit.url,
@@ -673,7 +689,7 @@ class ScrapeBandcampUseCase:
             raise
         except ScraperError as exc:
             await self._record_failure(run, hit.id, exc)
-            return
+            return True
         self._failures = 0
         release, document = fetched if fetched is not None else (None, None)
         is_feature = artist_match(request.name, hit) == "feature"
@@ -682,7 +698,7 @@ class ScrapeBandcampUseCase:
         seller_id = hit.account_id if hit.account_id is not None else own_account_id
         if release is None or document is None:
             await self._mark_search_gone(hit, item_type, stored, seller_id, run)
-            return
+            return True
         async with self._uow_factory(run.task.id) as uow:
             await uow.bandcamp.upsert_release(release)
             if request.store_raw_payloads:
@@ -698,8 +714,10 @@ class ScrapeBandcampUseCase:
             if release.is_feature:
                 run.counters["feature_releases"] += 1
             await run.commit(uow)
+        self._progressed = True
         self._progress.advance()
         self._stop.note_unit()
+        return True
 
     # -- an account ----------------------------------------------------------------------
 
@@ -751,6 +769,7 @@ class ScrapeBandcampUseCase:
             await self._link_target(uow, run, account)
             run.counters["account_fetched"] += 1
             await run.commit(uow)
+        self._progressed = True
         return account
 
     @staticmethod
@@ -808,6 +827,7 @@ class ScrapeBandcampUseCase:
                     has_more=has_more,
                 )
                 await run.commit(uow)
+            self._progressed = True
             if not has_more:
                 return True
             page += 1
@@ -900,6 +920,7 @@ class ScrapeBandcampUseCase:
                 [bandcamp_release(listed.item_type, listed.id, TaskEntityRole.member)],
             )
             await run.commit(uow)
+        self._progressed = True
         self._progress.advance()
         if fetched is not None:
             self._stop.note_unit()
