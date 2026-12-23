@@ -14,6 +14,7 @@ from uyecat.domain.bandcamp import BandcampDocument
 from uyecat.domain.errors import (
     BandcampBlockedError,
     BandcampNotFoundError,
+    BandcampRedirectError,
     InvalidBandcampUrlError,
 )
 from uyecat.infra.bandcamp.errors import BandcampHttpError, BandcampRateLimitError
@@ -23,6 +24,8 @@ from uyecat.infra.http.ratelimit import AsyncTokenBucket
 log = structlog.get_logger(__name__)
 
 Sleep = Callable[[float], Awaitable[None]]
+
+MAX_REDIRECTS = 5
 
 _POLICY = RetryPolicy(max_retries=3, backoff_base=0.5, backoff_max=30.0)
 _RETRIABLE_STATUS = frozenset({429, *range(500, 600)})
@@ -42,7 +45,7 @@ _HEADERS = {
 
 def build_http_client(settings: BandcampSettings) -> httpx.AsyncClient:
     """Create the HTTP client owned by ``open_bandcamp`` for one run."""
-    return httpx.AsyncClient(timeout=settings.timeout, headers=_HEADERS, follow_redirects=True)
+    return httpx.AsyncClient(timeout=settings.timeout, headers=_HEADERS, follow_redirects=False)
 
 
 def _retry_after(response: httpx.Response, now: datetime) -> float | None:
@@ -86,7 +89,7 @@ class BandcampHttpClient:
 
     @property
     def request_count(self) -> int:
-        """Requests sent so far, retries included."""
+        """Requests sent so far, retries and redirect hops included."""
         return self._requests
 
     async def get(self, url: str, *, endpoint: str = "") -> BandcampDocument:
@@ -140,11 +143,23 @@ class BandcampHttpClient:
             attempt += 1
 
     async def _send(self, method: str, url: str, payload: dict[str, Any] | None) -> httpx.Response:
-        await self._bucket.acquire()
-        self._requests += 1
-        if method == "POST":
-            return await self._http.post(url, json=payload)
-        return await self._http.get(url)
+        """Send one request, following redirects by hand so each hop is paced and counted."""
+        request = self._http.build_request(method, url, json=payload)
+        seen = {request.url}
+        for _ in range(MAX_REDIRECTS + 1):
+            await self._bucket.acquire()
+            self._requests += 1
+            response = await self._http.send(request, follow_redirects=False)
+            following = response.next_request
+            if following is None:
+                return response
+            if following.url in seen:
+                break
+            seen.add(following.url)
+            request = following
+        raise BandcampRedirectError(
+            f"{url} redirects in a loop (accounts on their own domain do this)"
+        )
 
     def _document(self, response: httpx.Response, endpoint: str) -> BandcampDocument:
         self._check_challenge(response, endpoint)

@@ -80,6 +80,7 @@ from uyecat.domain.errors import (
     BandcampBlockedError,
     BandcampError,
     BandcampNotFoundError,
+    BandcampRedirectError,
     QuotaExhaustedError,
     ScraperError,
 )
@@ -602,6 +603,10 @@ class ScrapeBandcampUseCase:
         async with self._uow_factory(run.task.id) as uow:
             await run.commit(uow)
         self._progress.advance()
+        # A redirect loop is the site's lasting answer for this release. Counting it towards
+        # the run of failures would stop every run at the same place.
+        if isinstance(exc, BandcampRedirectError):
+            return
         self._failures += 1
         if self._failures == MAX_CONSECUTIVE_FAILURES:
             raise exc

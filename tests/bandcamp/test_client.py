@@ -11,6 +11,7 @@ from tests.conftest import make_bandcamp_settings
 from uyecat.domain.errors import (
     BandcampBlockedError,
     BandcampNotFoundError,
+    BandcampRedirectError,
     InvalidBandcampUrlError,
     QuotaExhaustedError,
 )
@@ -29,12 +30,24 @@ class Sleeper:
         self.delays.append(seconds)
 
 
-def make_client(sleeper: Sleeper, **overrides: object) -> BandcampHttpClient:
+class CountingBucket(AsyncTokenBucket):
+    def __init__(self) -> None:
+        super().__init__(1000.0)
+        self.acquired = 0
+
+    async def acquire(self, tokens: float = 1.0) -> None:
+        self.acquired += 1
+        await super().acquire(tokens)
+
+
+def make_client(
+    sleeper: Sleeper, *, bucket: AsyncTokenBucket | None = None, **overrides: object
+) -> BandcampHttpClient:
     settings = make_bandcamp_settings(**overrides)
     return BandcampHttpClient(
         httpx.AsyncClient(timeout=5.0),
         settings,
-        bucket=AsyncTokenBucket(1000.0),
+        bucket=bucket or AsyncTokenBucket(1000.0),
         sleep=sleeper,
         now=lambda: FROZEN_NOW,
     )
@@ -251,9 +264,63 @@ async def test_a_url_httpx_cannot_read_is_an_invalid_url_and_is_not_retried() ->
     assert sleeper.delays == []
 
 
+def redirect(location: str) -> httpx.Response:
+    return httpx.Response(303, headers={"Location": location})
+
+
+@respx.mock
+async def test_every_redirect_hop_is_paced_and_counted() -> None:
+    bucket = CountingBucket()
+    client = make_client(Sleeper(), bucket=bucket)
+    respx.get(URL).mock(return_value=redirect("https://own.example.com/music"))
+    respx.get("https://own.example.com/music").mock(return_value=redirect("/album/one"))
+    respx.get("https://own.example.com/album/one").mock(return_value=httpx.Response(200, text="ok"))
+
+    document = await client.get(URL, endpoint="listing")
+
+    assert document.url == "https://own.example.com/album/one"
+    assert document.body == "ok"
+    assert (client.request_count, bucket.acquired) == (3, 3)
+
+
+@respx.mock
+async def test_a_redirect_loop_is_an_error_and_is_not_retried() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    there = respx.get(URL).mock(return_value=redirect("https://own.example.com/music"))
+    back = respx.get("https://own.example.com/music").mock(return_value=redirect(URL))
+
+    with pytest.raises(BandcampRedirectError, match=f"{URL} redirects in a loop"):
+        await client.get(URL, endpoint="listing")
+
+    assert (there.call_count, back.call_count) == (1, 1)
+    assert client.request_count == 2
+    assert sleeper.delays == []
+
+
+@respx.mock
+@pytest.mark.parametrize("hops", [5, 6])
+async def test_a_chain_of_redirects_is_followed_for_five_hops_only(hops: int) -> None:
+    client = make_client(Sleeper())
+    respx.get(URL).mock(return_value=redirect("/hop/1"))
+    for i in range(1, hops):
+        respx.get(f"https://label.example.com/hop/{i}").mock(return_value=redirect(f"/hop/{i + 1}"))
+    respx.get(f"https://label.example.com/hop/{hops}").mock(
+        return_value=httpx.Response(200, text="ok")
+    )
+
+    if hops > 5:
+        with pytest.raises(BandcampRedirectError):
+            await client.get(URL, endpoint="listing")
+    else:
+        assert (await client.get(URL, endpoint="listing")).body == "ok"
+
+    assert client.request_count == 6
+
+
 def test_http_client_uses_the_configured_timeout_and_accepts_html() -> None:
     http = build_http_client(make_bandcamp_settings(timeout=12.5))
 
     assert http.timeout.read == 12.5
-    assert http.follow_redirects
+    assert not http.follow_redirects  # the client follows them itself, paced
     assert "text/html" in http.headers["Accept"]

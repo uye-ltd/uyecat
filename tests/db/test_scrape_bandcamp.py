@@ -36,6 +36,7 @@ from uyecat.domain.bandcamp import (
 from uyecat.domain.errors import (
     BandcampBlockedError,
     BandcampParseError,
+    BandcampRedirectError,
     QuotaExhaustedError,
 )
 from uyecat.domain.models import TaskStatus
@@ -546,6 +547,22 @@ async def test_five_failures_in_a_row_end_the_run(
     assert report.error == "garbled"
     assert report.attempt_counters["releases_failed"] == 5
     assert world.count("release:") == 5
+
+
+async def test_redirect_loops_do_not_end_the_run(
+    run: Callable[..., object],
+    world: FakeBandcamp,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    list_albums(world, range(10, 18))
+    for i in range(10, 16):
+        world.failures[f"release:album:{i}"] = BandcampRedirectError("redirects in a loop")
+
+    report: BandcampReport = await run()  # type: ignore[misc]
+
+    assert report.status is TaskStatus.partial
+    assert report.attempt_counters["releases_failed"] == 6
+    assert (await stored(session_factory))["fetched"] == [("album", 16), ("album", 17)]
 
 
 async def test_a_success_resets_the_run_of_failures(

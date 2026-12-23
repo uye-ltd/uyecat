@@ -69,6 +69,8 @@ class BandcampFetcher(Protocol):
                 work is kept, and it is **not** retried and not worked around.
             QuotaExhaustedError: the source asks to be left alone for longer than this run
                 will wait; the run ends as ``partial`` and a re-run continues it.
+            BandcampRedirectError: the URL redirects in a loop or too many times. Not
+                retried, and it does not count towards the failures that end a run.
             BandcampError: any other failure of the transport.
         """
         ...

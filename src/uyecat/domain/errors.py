@@ -78,6 +78,13 @@ class BandcampBlockedError(BandcampError):
     """
 
 
+class BandcampRedirectError(BandcampError):
+    """The source redirects a URL in a loop or too many times, so there is nothing to read.
+
+    The site's stable answer for that URL, not a sign of a broken network.
+    """
+
+
 class BandcampParseError(BandcampError):
     """A document was fetched but is not something the parser can read at all."""
 
