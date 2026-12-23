@@ -18,6 +18,11 @@
   account, then searches albums and standalone tracks (tracks with no parent album) and fetches
   matching releases from other accounts too. `bandcamp label <name>` resolves the account and
   walks its entire listing, which is how a label's own catalogue is collected.
+- The account is chosen by name, ignoring case and punctuation: an equal name beats one that
+  merely contains the other, and among those `label` prefers label accounts and `artist` the
+  others (a preference only, since not every label is flagged as one). If no name matches, the
+  run fails instead of taking the first search result; `bandcamp search artist|label <name>`
+  lists the candidates and `--account-url` picks one.
 - `bandcamp search artist|label <name>` prints live account candidates without writing.
   `--exact`, `--account-url` and `--account-id` pin the account for `artist`/`label`; the
   resolved account and external search hits are saved on the task, so `task resume` does not

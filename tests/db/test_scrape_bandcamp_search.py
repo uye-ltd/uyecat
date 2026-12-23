@@ -608,3 +608,24 @@ async def test_force_on_external_releases_survives_resume(
     assert report.status is TaskStatus.succeeded
     assert world.count("release:album:20") == 2  # refetched before the stop, not again
     assert world.count("release:track:30") == 2
+
+
+async def test_a_search_without_a_matching_name_collects_nobody(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    world = artist_world()
+
+    report: BandcampReport = await run_artist(  # type: ignore[misc]
+        replace_hits(world, "Stranger"), "Stranger"
+    )
+
+    assert report.status is TaskStatus.failed
+    assert "bandcamp search artist" in (report.error or "")
+    assert "--account-url" in (report.error or "")
+    assert await release_keys(session_factory) == []
+
+
+def replace_hits(world: FakeBandcamp, query: str) -> FakeBandcamp:
+    """Answer *query* with the hits stored for another name, as a fuzzy search would."""
+    world.search_hits[query] = world.search_hits["Artist Name"]
+    return world

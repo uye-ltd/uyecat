@@ -188,19 +188,26 @@ def _entity_type(item_type: BandcampItemType) -> BandcampEntityType:
 
 
 def _pick_account(
-    name: str, hits: Sequence[BandcampSearchHit], *, exact: bool = False
+    name: str, hits: Sequence[BandcampSearchHit], *, prefer_label: bool, exact: bool = False
 ) -> BandcampSearchHit | None:
-    accounts = [hit for hit in hits if hit.kind is BandcampEntityType.account]
-    if not accounts:
-        return None
+    """Choose the account hit that carries *name*, or none: a stranger is never collected.
+
+    An equal name beats a containing one; among equals, the kind asked for is preferred but
+    not required, as a real label may not be flagged as one.
+    """
     key = normalize_name(name)
-    if exact:
-        return next((hit for hit in accounts if key and normalize_name(hit.name) == key), None)
-    for hit in accounts:
-        candidate = normalize_name(hit.name)
-        if key and (key in candidate or candidate in key):
-            return hit
-    return accounts[0]
+    # A name such as "!!!" normalizes to nothing, so it can only be compared as typed.
+    fold: Callable[[str], str] = normalize_name if key else lambda raw: raw.strip().casefold()
+    contains = bool(key) and not exact
+    key = key or fold(name)
+    ranked: list[tuple[tuple[bool, bool], BandcampSearchHit]] = []
+    for hit in hits:
+        candidate = fold(hit.name)
+        if hit.kind is not BandcampEntityType.account or not candidate:
+            continue
+        if candidate == key or (contains and (key in candidate or candidate in key)):
+            ranked.append(((candidate != key, hit.is_label is not prefer_label), hit))
+    return min(ranked, key=lambda item: item[0])[1] if ranked else None
 
 
 def _search_hit_dict(hit: BandcampSearchHit) -> dict[str, Any]:
@@ -558,11 +565,12 @@ class ScrapeBandcampUseCase:
             if account_id is not None:
                 hit = next((candidate for candidate in hits if candidate.id == account_id), None)
             else:
-                hit = _pick_account(name, hits, exact=exact)
+                hit = _pick_account(name, hits, prefer_label=kind_word == "label", exact=exact)
             if hit is None or not hit.url:
                 suffix = " exactly" if exact else ""
                 raise BandcampNotFoundError(
-                    f"no Bandcamp {kind_word} named {name!r}{suffix} (use --account-url to choose)"
+                    f"no Bandcamp {kind_word} named {name!r}{suffix}; list the candidates with "
+                    f"`bandcamp search {kind_word}` and choose one with --account-url"
                 )
         assert hit is not None
         run.task.params["resolved_account_url"] = hit.url
