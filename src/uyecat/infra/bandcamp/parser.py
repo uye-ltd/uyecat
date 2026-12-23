@@ -15,7 +15,7 @@ from datetime import date
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 from uyecat.domain.bandcamp import (
     BandcampAccount,
@@ -62,6 +62,12 @@ class _ListingItem:
     artist: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class _Link:
+    href: str
+    rel: frozenset[str] = frozenset()
+
+
 @dataclass(slots=True)
 class _PageData:
     tralbums: list[str] = field(default_factory=list)
@@ -74,6 +80,7 @@ class _PageData:
     locations: list[str] = field(default_factory=list)
     page_title: str = ""
     items: list[_ListingItem] = field(default_factory=list)
+    links: list[_Link] = field(default_factory=list)
     band_id_attr: int | None = None
 
 
@@ -101,6 +108,7 @@ class _BandcampHtmlScanner(HTMLParser):
         classes = frozenset((values.get("class") or "").split())
 
         self._collect_attributes(values)
+        self._collect_link(tag, values)
         self._start_item(tag, values)
         self._advance_captures(tag, classes)
         if tag == "title" and self._title_parts is None:
@@ -187,6 +195,15 @@ class _BandcampHtmlScanner(HTMLParser):
         content = values.get("content")
         if property_name and content is not None:
             data.meta.setdefault(property_name, content)
+
+    def _collect_link(self, tag: str, values: dict[str, str | None]) -> None:
+        if tag not in ("a", "link"):
+            return
+        href = (values.get("href") or "").strip()
+        if not href:
+            return
+        rel = frozenset((values.get("rel") or "").lower().split())
+        self.data.links.append(_Link(href=href, rel=rel))
 
     def _start_item(self, tag: str, values: dict[str, str | None]) -> None:
         raw_id = values.get("data-item-id")
@@ -501,6 +518,41 @@ def _listed_from_parts(
     )
 
 
+def _page_number(url: str) -> int | None:
+    try:
+        query = parse_qs(urlsplit(url).query)
+    except ValueError:
+        return None
+    values = query.get("page")
+    if not values:
+        return None
+    number = _as_int(values[-1])
+    return number if number is not None and number > 0 else None
+
+
+def _listing_pagination(scan: _PageData, document: BandcampDocument) -> tuple[bool, int | None]:
+    """Whether a next page is linked, and the highest page number the markup names."""
+    current = _page_number(document.url) or 1
+    observed = {current}
+    next_linked = False
+    for link in scan.links:
+        try:
+            resolved = urljoin(document.url, link.href)
+        except ValueError:
+            continue
+        page = _page_number(resolved)
+        if page is not None:
+            observed.add(page)
+        if "next" in link.rel:
+            next_linked = True
+    has_more = next_linked or any(page > current for page in observed)
+    if not has_more:
+        return False, max(observed)
+    if len(observed) > 1 or max(observed) > current:
+        return True, max(observed)
+    return True, None
+
+
 def parse_listing(document: BandcampDocument) -> BandcampListingPage:
     """Read an account's listing page."""
     scan = _scan(document)
@@ -554,10 +606,11 @@ def parse_listing(document: BandcampDocument) -> BandcampListingPage:
                 account_id=only.account_id,
             )
 
+    has_more, total_pages = _listing_pagination(scan, document)
     return BandcampListingPage(
         releases=tuple(releases.values()),
-        has_more=False,
-        total_pages=1,
+        has_more=has_more,
+        total_pages=total_pages,
     )
 
 
