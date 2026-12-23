@@ -422,7 +422,12 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
         statement = (
             select(BandcampAccountRow)
             .where(BandcampAccountRow.host == host)
-            .order_by(BandcampAccountRow.is_stub, BandcampAccountRow.id)
+            # A host can move to another account: the latest fetch knows who holds it.
+            .order_by(
+                BandcampAccountRow.is_stub,
+                BandcampAccountRow.fetched_at.desc().nulls_last(),
+                BandcampAccountRow.id,
+            )
             .limit(1)
         )
         row = (await self._session.scalars(statement)).first()

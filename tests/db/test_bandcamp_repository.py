@@ -403,6 +403,20 @@ async def test_account_lookup_by_host_prefers_a_fetched_row(
     assert await repo.get_account_by_host("b.example.com") is None
 
 
+async def test_account_lookup_by_host_prefers_the_latest_fetch(
+    repo: SqlAlchemyBandcampRepository, session: AsyncSession
+) -> None:
+    # The host moved: account 1 was collected there before account 2.
+    await repo.upsert_accounts([BandcampAccount(id=1, host="a.example.com", fetched_at=T0)])
+    await repo.upsert_accounts([BandcampAccount(id=2, host="a.example.com", fetched_at=T1)])
+    await session.commit()
+
+    found = await repo.get_account_by_host("a.example.com")
+
+    assert found is not None
+    assert found.id == 2
+
+
 async def test_the_unit_of_work_rolls_back_what_was_not_committed(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
