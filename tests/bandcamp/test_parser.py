@@ -564,6 +564,44 @@ def test_embed_fallback_reads_an_item_list_of_json_ld_tracks(
     ]
 
 
+def test_a_broken_json_ld_block_is_skipped() -> None:
+    release = parse_release(
+        BandcampDocument(
+            url="https://label.example.com/album/five",
+            body='<div data-tralbum=\'{"id": 5, "item_type": "album", "band_id": 100}\'></div>'
+            '<script type="application/ld+json">{oops</script>'
+            '<script type="application/ld+json">{"keywords": ["drone"]}</script>',
+        )
+    )
+
+    assert release is not None
+    assert release.tags == ("drone",)
+
+
+@pytest.mark.parametrize("broken", ["{oops", "[1]"])
+def test_a_broken_data_embed_is_skipped(broken: str) -> None:
+    release = parse_release(
+        BandcampDocument(
+            url="https://label.example.com/album/five",
+            body=f"<div data-embed='{broken}'></div>"
+            '<div data-embed=\'{"tralbum_param": {"name": "a", "value": 5}, '
+            '"band_id": 100, "art_id": 8}\'></div>',
+        )
+    )
+
+    assert release is not None
+    assert (release.id, release.art_id) == (5, 8)
+
+
+def test_a_page_with_nothing_but_a_broken_data_embed_is_not_read_as_empty() -> None:
+    page = BandcampDocument(
+        url="https://label.example.com/album/five", body="<div data-embed='{oops'></div>"
+    )
+
+    with pytest.raises(BandcampParseError, match="no page data"):
+        parse_release(page)
+
+
 def test_parser_object_exposes_all_three_ports() -> None:
     parser = HtmlBandcampParser()
     doc = document("album", "https://label.example.com/album/five")

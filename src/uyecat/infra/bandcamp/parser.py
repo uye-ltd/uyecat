@@ -404,7 +404,7 @@ def _require_bandcamp_page(scan: _PageData, *, has_items: bool = False) -> None:
 
     Such a page says nothing about what exists, so it must not read as "no release there".
     """
-    if not (scan.tralbums or scan.bands or has_items or scan.embeds):
+    if not (scan.tralbums or scan.bands or has_items or _embed_data(scan)):
         raise BandcampParseError("not a Bandcamp page: it carries no page data")
 
 
@@ -450,15 +450,31 @@ def _first_object(raw_values: list[str], name: str) -> dict[str, Any] | None:
     return None
 
 
-def _json_objects(raw_values: list[str], name: str) -> list[dict[str, Any]]:
+def _readable_json(raw: str) -> object:
+    """Decode an optional block: a broken one is as good as absent."""
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return None
+
+
+def _json_ld_documents(raw_values: list[str]) -> list[dict[str, Any]]:
     objects: list[dict[str, Any]] = []
     for raw in raw_values:
-        value = _json_value(raw, name)
+        value = _readable_json(raw)
         if isinstance(value, dict):
             objects.append(value)
         elif isinstance(value, list):
             objects.extend(item for item in value if isinstance(item, dict))
     return objects
+
+
+def _embed_data(scan: _PageData) -> dict[str, Any] | None:
+    for raw in scan.embeds:
+        value = _readable_json(raw)
+        if isinstance(value, dict) and value:
+            return value
+    return None
 
 
 def _parse_date(value: object) -> date | None:
@@ -1025,7 +1041,7 @@ def _release_from_tralbum(
 ) -> BandcampRelease | None:
     current_value = tralbum.get("current")
     current = current_value if isinstance(current_value, dict) else {}
-    embed = _first_object(scan.embeds, "data-embed") or {}
+    embed = _embed_data(scan) or {}
     embed_param_value = embed.get("tralbum_param")
     embed_param = embed_param_value if isinstance(embed_param_value, dict) else {}
 
@@ -1086,7 +1102,7 @@ def _release_from_embed(
     document: BandcampDocument,
 ) -> BandcampRelease | None:
     """Build a release from ``data-embed`` when a page carries no ``data-tralbum``."""
-    embed = _first_object(scan.embeds, "data-embed")
+    embed = _embed_data(scan)
     if not embed:
         return None
     embed_param_value = embed.get("tralbum_param")
@@ -1139,7 +1155,7 @@ def _page_release(
     *,
     allow_embed: bool = False,
 ) -> BandcampRelease | None:
-    json_ld = _json_objects(scan.json_ld, "application/ld+json")
+    json_ld = _json_ld_documents(scan.json_ld)
     for raw in scan.tralbums:
         tralbum = _json_object(raw, "data-tralbum")
         if not tralbum:
