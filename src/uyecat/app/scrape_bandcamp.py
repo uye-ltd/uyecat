@@ -29,7 +29,7 @@ data they describe; ``bandcamp.sync_state`` is only the bookmark. A run that can
 malformed URL or a fetcher that is not ready, leaves no task.
 """
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
@@ -38,6 +38,13 @@ from uuid import UUID, uuid4
 
 import structlog
 
+from uyecat.app.bandcamp_search import (
+    artist_match,
+    external_hit,
+    pick_account,
+    search_hit_dict,
+    search_hit_from_dict,
+)
 from uyecat.app.progress import NullProgressReporter
 from uyecat.app.source_task_scope import bandcamp_account, bandcamp_release
 from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
@@ -84,7 +91,6 @@ from uyecat.domain.models import (
     TaskSource,
     TaskStatus,
 )
-from uyecat.domain.normalization import normalize_name
 from uyecat.domain.ports import ProgressReporter
 
 log = structlog.get_logger(__name__)
@@ -185,111 +191,6 @@ def host_of(url: str) -> str:
 
 def _entity_type(item_type: BandcampItemType) -> BandcampEntityType:
     return BandcampEntityType(item_type.value)
-
-
-def _pick_account(
-    name: str, hits: Sequence[BandcampSearchHit], *, prefer_label: bool, exact: bool = False
-) -> BandcampSearchHit | None:
-    """Choose the account hit that carries *name*, or none: a stranger is never collected.
-
-    An equal name beats a containing one; among equals, the kind asked for is preferred but
-    not required, as a real label may not be flagged as one.
-    """
-    key = normalize_name(name)
-    # A name such as "!!!" normalizes to nothing, so it can only be compared as typed.
-    fold: Callable[[str], str] = normalize_name if key else lambda raw: raw.strip().casefold()
-    contains = bool(key) and not exact
-    key = key or fold(name)
-    ranked: list[tuple[tuple[bool, bool], BandcampSearchHit]] = []
-    for hit in hits:
-        candidate = fold(hit.name)
-        if hit.kind is not BandcampEntityType.account or not candidate:
-            continue
-        if candidate == key or (contains and (key in candidate or candidate in key)):
-            ranked.append(((candidate != key, hit.is_label is not prefer_label), hit))
-    return min(ranked, key=lambda item: item[0])[1] if ranked else None
-
-
-def _search_hit_dict(hit: BandcampSearchHit) -> dict[str, Any]:
-    return {
-        "kind": hit.kind.value,
-        "id": hit.id,
-        "name": hit.name,
-        "url": hit.url,
-        "account_id": hit.account_id,
-        "account_name": hit.account_name,
-        "album_id": hit.album_id,
-        "album_name": hit.album_name,
-        "is_label": hit.is_label,
-        "location": hit.location,
-    }
-
-
-def _search_hit_from_dict(raw: object) -> BandcampSearchHit | None:
-    if not isinstance(raw, dict):
-        return None
-    try:
-        kind = BandcampEntityType(str(raw["kind"]))
-        hit_id = int(raw["id"])
-    except (KeyError, ValueError, TypeError):
-        return None
-    account_id = raw.get("account_id")
-    album_id = raw.get("album_id")
-    return BandcampSearchHit(
-        kind=kind,
-        id=hit_id,
-        name=str(raw.get("name") or ""),
-        url=str(raw.get("url") or ""),
-        account_id=int(account_id) if isinstance(account_id, int) else None,
-        account_name=str(raw.get("account_name") or ""),
-        album_id=int(album_id) if isinstance(album_id, int) else None,
-        album_name=str(raw.get("album_name") or ""),
-        is_label=bool(raw.get("is_label")),
-        location=str(raw.get("location") or ""),
-    )
-
-
-def _artist_match(name: str, hit: BandcampSearchHit) -> str | None:
-    """Classify how a search hit names the artist: main, collaboration or feature."""
-    key = normalize_name(name)
-    if not key:
-        return None
-    account = normalize_name(hit.account_name)
-    if account == key:
-        return "main"
-    if account and key in account:
-        return "collaboration"
-    title = normalize_name(f"{hit.name} {hit.album_name}")
-    if key in title:
-        return "feature"
-    return None
-
-
-def _external_hit(
-    name: str,
-    entity_kind: BandcampEntityType,
-    hit: BandcampSearchHit,
-    own_account_id: int,
-    *,
-    strict: bool,
-    with_features: bool,
-) -> bool:
-    if (
-        hit.kind is not entity_kind
-        or (entity_kind is BandcampEntityType.track and hit.album_id is not None)
-        or hit.account_id == own_account_id
-        or not hit.url
-    ):
-        return False
-    match = _artist_match(name, hit)
-    allowed = (
-        ("main",)
-        if strict
-        else ("main", "collaboration", "feature")
-        if with_features
-        else ("main", "collaboration")
-    )
-    return match in allowed
 
 
 class ScrapeBandcampUseCase:
@@ -565,7 +466,7 @@ class ScrapeBandcampUseCase:
             if account_id is not None:
                 hit = next((candidate for candidate in hits if candidate.id == account_id), None)
             else:
-                hit = _pick_account(name, hits, prefer_label=kind_word == "label", exact=exact)
+                hit = pick_account(name, hits, prefer_label=kind_word == "label", exact=exact)
             if hit is None or not hit.url:
                 suffix = " exactly" if exact else ""
                 raise BandcampNotFoundError(
@@ -637,7 +538,7 @@ class ScrapeBandcampUseCase:
     ) -> tuple[BandcampSearchHit, ...] | None:
         cached = run.task.params.get("artist_releases")
         if isinstance(cached, list):
-            parsed = [hit for raw in cached if (hit := _search_hit_from_dict(raw)) is not None]
+            parsed = [hit for raw in cached if (hit := search_hit_from_dict(raw)) is not None]
             return tuple(parsed)
         found: list[BandcampSearchHit] = []
         seen: set[tuple[BandcampItemType, int]] = set()
@@ -645,7 +546,7 @@ class ScrapeBandcampUseCase:
             if self._stopped():
                 return None
             for hit in await self._search(request.name, entity_kind, run=run):
-                if not _external_hit(
+                if not external_hit(
                     request.name,
                     entity_kind,
                     hit,
@@ -659,7 +560,7 @@ class ScrapeBandcampUseCase:
                     continue
                 seen.add(key)
                 found.append(hit)
-        run.task.params["artist_releases"] = [_search_hit_dict(hit) for hit in found]
+        run.task.params["artist_releases"] = [search_hit_dict(hit) for hit in found]
         await self._persist_task_params(run)
         return tuple(found)
 
@@ -779,7 +680,7 @@ class ScrapeBandcampUseCase:
             return
         self._failures = 0
         release, document = fetched if fetched is not None else (None, None)
-        is_feature = _artist_match(request.name, hit) == "feature"
+        is_feature = artist_match(request.name, hit) == "feature"
         if release is not None and is_feature:
             release = replace(release, is_feature=True)
         seller_id = hit.account_id if hit.account_id is not None else own_account_id
