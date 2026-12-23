@@ -4,6 +4,8 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime
 
+import structlog
+
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampEntityType,
@@ -16,9 +18,12 @@ from uyecat.domain.bandcamp_ports import (
     BandcampUnitOfWork,
     BandcampUnitOfWorkFactory,
 )
+from uyecat.domain.errors import BandcampParseError
 from uyecat.domain.harvest import Derived
 from uyecat.domain.models import RawCursor
 from uyecat.domain.ports import PayloadDecoder, UnitOfWork, UnitOfWorkFactory
+
+log = structlog.get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,7 +169,17 @@ class BandcampBackfillUseCase:
                 if not page:
                     break
                 for payload in page:
-                    parsed = self._parse(payload)
+                    try:
+                        parsed = self._parse(payload)
+                    except BandcampParseError:
+                        # Raising would stop every later run at this same document.
+                        log.warning(
+                            "unreadable bandcamp document skipped",
+                            row_id=payload.row_id,
+                            entity_type=payload.entity_type.value,
+                            entity_id=payload.entity_id,
+                        )
+                        parsed = None
                     if parsed is None:
                         skipped += 1
                         continue

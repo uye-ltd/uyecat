@@ -306,3 +306,34 @@ async def test_backfill_keeps_the_host_the_account_was_asked_by(
         account = await SqlAlchemyBandcampRepository(session).get_account(100)
     assert account is not None
     assert (account.name, account.host) == ("Example Label", "asked.bandcamp.com")
+
+
+async def test_backfill_goes_on_past_a_document_the_parser_cannot_read(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    url = "https://label.example.com/album/broken"
+    async with SqlAlchemyBandcampUnitOfWork(factory) as uow:
+        await uow.bandcamp.upsert_raw_payloads(
+            [
+                BandcampRawPayload(
+                    BandcampEntityType.album,
+                    1,
+                    BandcampDocument(url=url, body='<div data-tralbum="{oops"></div>'),
+                )
+            ]
+        )
+        await uow.commit()
+    await seed(factory)
+
+    report = await BandcampBackfillUseCase(
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(factory, task_id=task_id),
+        HtmlBandcampParser(),
+        batch_size=1,
+    ).execute()
+
+    assert (report.payloads_read, report.payloads_skipped) == (3, 1)
+    assert report.counters == {"accounts": 1, "releases": 1}
+    async with factory() as session:
+        release = await SqlAlchemyBandcampRepository(session).get_release(ALBUM, 5)
+    assert release is not None
+    assert release.title == "Five"
