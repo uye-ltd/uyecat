@@ -235,6 +235,35 @@ async def test_a_retry_after_that_waits_for_nothing_uses_up_the_retries(retry_af
 
 
 @respx.mock
+async def test_a_retry_after_date_is_waited_out() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    respx.get(URL).mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "Fri, 02 Jan 2026 03:04:15 GMT"}),
+            httpx.Response(200, text="ok"),
+        ]
+    )
+
+    assert (await client.get(URL)).body == "ok"
+    assert sleeper.delays == [10.0]
+
+
+@respx.mock
+async def test_an_unreadable_retry_after_backs_off_like_a_missing_one() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    throttled = httpx.Response(429, headers={"Retry-After": "soon"})
+    route = respx.get(URL).mock(side_effect=[*[throttled] * 10, httpx.Response(200, text="ok")])
+
+    with pytest.raises(BandcampRateLimitError):
+        await client.get(URL)
+
+    assert route.call_count == 4
+    assert len(sleeper.delays) == 3
+
+
+@respx.mock
 async def test_429_without_header_backs_off_and_retries() -> None:
     sleeper = Sleeper()
     client = make_client(sleeper, max_retry_after=300)
