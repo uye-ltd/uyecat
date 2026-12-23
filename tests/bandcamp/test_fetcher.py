@@ -150,12 +150,15 @@ async def test_empty_search_query_is_refused() -> None:
     assert fetch.request_count == 0
 
 
+@pytest.mark.parametrize("url", ["not a url", "https://[x/album/1"])
 @pytest.mark.parametrize("kind", list(BandcampDocumentKind))
-async def test_invalid_urls_are_refused_before_any_request(kind: BandcampDocumentKind) -> None:
+async def test_invalid_urls_are_refused_before_any_request(
+    kind: BandcampDocumentKind, url: str
+) -> None:
     fetch = fetcher()
 
     with pytest.raises(InvalidBandcampUrlError):
-        await fetch.fetch(BandcampLocator(kind, "not a url"))
+        await fetch.fetch(BandcampLocator(kind, url))
 
     assert fetch.request_count == 0
 

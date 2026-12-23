@@ -11,7 +11,11 @@ import structlog
 
 from uyecat.core.settings import BandcampSettings
 from uyecat.domain.bandcamp import BandcampDocument
-from uyecat.domain.errors import BandcampBlockedError, BandcampNotFoundError
+from uyecat.domain.errors import (
+    BandcampBlockedError,
+    BandcampNotFoundError,
+    InvalidBandcampUrlError,
+)
 from uyecat.infra.bandcamp.errors import BandcampHttpError, BandcampRateLimitError
 from uyecat.infra.http.client import RetryPolicy
 from uyecat.infra.http.ratelimit import AsyncTokenBucket
@@ -108,6 +112,8 @@ class BandcampHttpClient:
             last = attempt >= _POLICY.max_retries
             try:
                 response = await self._send(method, url, payload)
+            except httpx.InvalidURL as exc:  # not an HTTPError, and no retry would help
+                raise InvalidBandcampUrlError(f"not a usable URL: {url!r} ({exc})") from exc
             except httpx.HTTPError as exc:
                 if last:
                     raise BandcampHttpError(

@@ -675,10 +675,11 @@ async def test_an_unknown_single_release_fails_and_stores_nothing(
     assert await count(session_factory, BandcampReleaseRow) == 0
 
 
+@pytest.mark.parametrize("url", ["not a url", "https://[x/album/1"])
 async def test_a_malformed_url_fails_before_any_request(
-    single: Callable[..., object], world: FakeBandcamp
+    single: Callable[..., object], world: FakeBandcamp, url: str
 ) -> None:
-    report: BandcampReport = await single("not a url")  # type: ignore[misc]
+    report: BandcampReport = await single(url)  # type: ignore[misc]
 
     assert report.status is TaskStatus.failed
     assert world.calls == []

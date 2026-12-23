@@ -117,6 +117,18 @@ def test_listing_without_client_items_reads_the_rendered_grid() -> None:
     ]
 
 
+def test_a_listed_release_with_an_unreadable_link_has_no_url() -> None:
+    page = parse_listing(
+        BandcampDocument(
+            url="https://label.example.com/music",
+            body='<ol data-client-items=\'[{"type": "album", "id": 5, '
+            '"page_url": "https://[x/album/five"}]\'></ol>',
+        )
+    )
+
+    assert [(release.id, release.url) for release in page.releases] == [(5, "")]
+
+
 def test_listing_with_malformed_client_items_is_a_parse_error() -> None:
     broken = BandcampDocument(
         url="https://label.example.com/music", body='<ol data-client-items="[oops"></ol>'

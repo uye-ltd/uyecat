@@ -7,8 +7,9 @@ from uyecat.domain.bandcamp import (
     BandcampDocumentKind,
     BandcampEntityType,
     BandcampLocator,
+    host_of,
 )
-from uyecat.domain.errors import BandcampError, InvalidBandcampUrlError
+from uyecat.domain.errors import BandcampError
 from uyecat.infra.bandcamp.client import BandcampHttpClient
 
 SEARCH_URL = "https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic"
@@ -19,17 +20,14 @@ _SEARCH_FILTERS = {
 }
 
 
-def _validate(url: str) -> str:
-    stripped = url.strip()
-    parts = urlsplit(stripped)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise InvalidBandcampUrlError(f"not an absolute http(s) URL with a host: {url!r}")
-    return stripped
+def _validated(url: str) -> str:
+    host_of(url)
+    return url.strip()
 
 
 def listing_url(url: str, page: int) -> str:
     """Turn an account or arbitrary locator URL into the account's ``/music`` page."""
-    base = _validate(url)
+    base = _validated(url)
     parts = urlsplit(base)
     path = parts.path.rstrip("/")
     if not path.endswith("/music"):
@@ -61,7 +59,7 @@ class HttpBandcampFetcher:
         if locator.kind is BandcampDocumentKind.listing:
             url = listing_url(locator.url, locator.page)
         else:
-            url = _validate(locator.url)
+            url = _validated(locator.url)
         return await self._client.get(url, endpoint=locator.kind.value)
 
     async def search(

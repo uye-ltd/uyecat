@@ -16,6 +16,9 @@ the source did not say: every optional field must tolerate being absent.
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
+from urllib.parse import urlsplit
+
+from uyecat.domain.errors import InvalidBandcampUrlError
 
 
 class BandcampItemType(StrEnum):
@@ -39,6 +42,18 @@ class BandcampDocumentKind(StrEnum):
     account = "account"
     listing = "listing"
     release = "release"
+
+
+def host_of(url: str) -> str:
+    """Return the lower-cased host of an absolute http(s) URL; anything else is refused."""
+    refusal = f"not an absolute http(s) URL with a host: {url!r}"
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError as exc:
+        raise InvalidBandcampUrlError(refusal) from exc
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise InvalidBandcampUrlError(refusal)
+    return parts.hostname.lower()
 
 
 @dataclass(frozen=True, slots=True)

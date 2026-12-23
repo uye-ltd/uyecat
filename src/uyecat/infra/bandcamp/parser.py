@@ -483,7 +483,10 @@ def _listed_from_parts(
                 parsed_id = int(raw_number)
     if parsed_type is None or parsed_id is None:
         return None
-    resolved = urljoin(base_url, url.strip()) if url.strip() else ""
+    try:
+        resolved = urljoin(base_url, url.strip()) if url.strip() else ""
+    except ValueError:
+        resolved = ""  # one bad link is one release that cannot be fetched, not a bad page
     return ListedRelease(
         item_type=parsed_type,
         id=parsed_id,

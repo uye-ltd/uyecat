@@ -11,6 +11,7 @@ from tests.conftest import make_bandcamp_settings
 from uyecat.domain.errors import (
     BandcampBlockedError,
     BandcampNotFoundError,
+    InvalidBandcampUrlError,
     QuotaExhaustedError,
 )
 from uyecat.infra.bandcamp.client import BandcampHttpClient, build_http_client
@@ -238,6 +239,16 @@ async def test_other_4xx_errors_are_not_retried() -> None:
 
     assert excinfo.value.status_code == 400
     assert route.call_count == 1
+
+
+async def test_a_url_httpx_cannot_read_is_an_invalid_url_and_is_not_retried() -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+
+    with pytest.raises(InvalidBandcampUrlError):
+        await client.get("https://a.test:abc/", endpoint="release")
+
+    assert sleeper.delays == []
 
 
 def test_http_client_uses_the_configured_timeout_and_accepts_html() -> None:

@@ -33,7 +33,6 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 import structlog
@@ -69,6 +68,7 @@ from uyecat.domain.bandcamp import (
     BandcampRelease,
     BandcampSearchHit,
     ListedRelease,
+    host_of,
 )
 from uyecat.domain.bandcamp_ports import (
     BandcampFetcher,
@@ -80,7 +80,6 @@ from uyecat.domain.errors import (
     BandcampBlockedError,
     BandcampError,
     BandcampNotFoundError,
-    InvalidBandcampUrlError,
     QuotaExhaustedError,
     ScraperError,
 )
@@ -179,14 +178,6 @@ class BandcampReport:
             "stop_reason": self.stop_reason.value if self.stop_reason else None,
             "error": self.error,
         }
-
-
-def host_of(url: str) -> str:
-    """Return the lower-cased host of an absolute http(s) URL; anything else is refused."""
-    parts = urlsplit(url.strip())
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise InvalidBandcampUrlError(f"not an absolute http(s) URL with a host: {url!r}")
-    return parts.hostname.lower()
 
 
 def _entity_type(item_type: BandcampItemType) -> BandcampEntityType:
