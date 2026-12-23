@@ -225,9 +225,7 @@ async def test_artist_search_follows_all_result_pages(
     run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     world = artist_world()
-    world.releases[(ALBUM, 22)] = full(
-        ALBUM, 22, account_id=BAND_ID, title="Page Two Album"
-    )
+    world.releases[(ALBUM, 22)] = full(ALBUM, 22, account_id=BAND_ID, title="Page Two Album")
     world.search_pages[("Artist Name", "album")] = (
         BandcampSearchPage(
             hits=(

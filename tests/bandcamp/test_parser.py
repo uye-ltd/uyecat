@@ -173,7 +173,7 @@ def test_listing_reads_next_page_links_and_the_highest_page_number() -> None:
     page = parse_listing(
         BandcampDocument(
             url="https://label.example.com/music",
-            body='<div data-band=\'{"id": 100}\'></div>'
+            body="<div data-band='{\"id\": 100}'></div>"
             '<ol data-client-items=\'[{"type": "album", "id": 5}]\'></ol>'
             '<nav><a href="?page=1">1</a><a rel="next" href="?page=2">2</a>'
             '<a href="?page=4">4</a></nav>',
@@ -187,7 +187,7 @@ def test_listing_without_a_next_link_on_a_later_page_has_no_more() -> None:
     page = parse_listing(
         BandcampDocument(
             url="https://label.example.com/music?page=2",
-            body='<div data-band=\'{"id": 100}\'></div>'
+            body="<div data-band='{\"id\": 100}'></div>"
             '<ol data-client-items=\'[{"type": "album", "id": 5}]\'></ol>'
             '<nav><a href="?page=1">1</a></nav>',
         )

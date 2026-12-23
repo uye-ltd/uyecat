@@ -282,9 +282,7 @@ class BandcampHttpClient:
             return await self._trawl.scrape(
                 url, method=method, payload=payload, headers=headers, endpoint=endpoint
             )
-        return await self._trawl.scrape(
-            url, method=method, headers=headers, endpoint=endpoint
-        )
+        return await self._trawl.scrape(url, method=method, headers=headers, endpoint=endpoint)
 
     async def _send(
         self,

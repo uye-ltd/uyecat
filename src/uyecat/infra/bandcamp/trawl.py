@@ -150,9 +150,7 @@ def _content_type(data: dict[str, Any]) -> str:
     if not isinstance(raw, str) or not raw.strip():
         response_headers = data.get("responseHeaders")
         if isinstance(response_headers, dict):
-            header = response_headers.get("content-type") or response_headers.get(
-                "Content-Type"
-            )
+            header = response_headers.get("content-type") or response_headers.get("Content-Type")
             raw = header if isinstance(header, str) else ""
     media = str(raw).split(";", 1)[0].strip().lower() if raw else ""
     return media or "text/html"

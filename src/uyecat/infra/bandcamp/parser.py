@@ -325,9 +325,7 @@ class _SearchHtmlScanner(HTMLParser):
         classes = frozenset((values.get("class") or "").split())
         created = False
         if tag == "li" and "searchresult" in classes:
-            self._current = _SearchResultItem(
-                raw_search=(values.get("data-search") or "").strip()
-            )
+            self._current = _SearchResultItem(raw_search=(values.get("data-search") or "").strip())
             self.items.append(self._current)
             self._depth = 0
             created = True
@@ -337,9 +335,7 @@ class _SearchHtmlScanner(HTMLParser):
             if tag == "a" and self._field == "heading" and not self._current.heading_href:
                 self._current.heading_href = (values.get("href") or "").strip()
             if self._field is None:
-                field = next(
-                    (name for css, name in _SEARCH_FIELDS.items() if css in classes), None
-                )
+                field = next((name for css, name in _SEARCH_FIELDS.items() if css in classes), None)
                 if field is not None:
                     self._field = field
                     self._field_parts = []
@@ -1089,9 +1085,7 @@ def _release_from_embed(
 
     account_id = _release_account_id({}, {}, embed, scan)
     title = (
-        _clean(embed.get("album_title"))
-        or _clean(embed.get("title"))
-        or _json_ld_title(json_ld)
+        _clean(embed.get("album_title")) or _clean(embed.get("title")) or _json_ld_title(json_ld)
     )
     artist = _clean(embed.get("artist")) or _json_ld_artist(json_ld)
     tags = _dedupe_tags([*scan.tags] or _json_ld_keywords(json_ld))
@@ -1236,9 +1230,7 @@ def _parse_search_html(document: BandcampDocument) -> BandcampSearchPage:
             continue
         if url.startswith("/"):
             url = urljoin(document.url, url)
-        is_label = kind is BandcampEntityType.account and "label" in _clean(
-            item.item_type
-        ).lower()
+        is_label = kind is BandcampEntityType.account and "label" in _clean(item.item_type).lower()
         if kind is BandcampEntityType.account:
             account_name, album_name, location = "", "", _clean(item.subhead)
         else:
