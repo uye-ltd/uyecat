@@ -51,7 +51,8 @@ _VOID_TAGS = frozenset(
 )
 _ITEM_ID = re.compile(r"^(album|track|a|t)-(\d+)$")
 _DURATION_COLON = re.compile(r"^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$")
-_DURATION_ISO = re.compile(r"^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$")
+# Bandcamp writes ``P00H01M05S``, without the ``T`` the standard asks for.
+_DURATION_ISO = re.compile(r"^PT?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$")
 _ITEM_TYPES = {"a": BandcampItemType.album, "t": BandcampItemType.track}
 
 
@@ -872,9 +873,21 @@ def _json_ld_release_date(documents: list[dict[str, Any]]) -> date | None:
     return None
 
 
+def _json_ld_track_id(entry: dict[str, Any]) -> int | None:
+    properties = entry.get("additionalProperty")
+    if not isinstance(properties, list):
+        return None
+    for item in properties:
+        if isinstance(item, dict) and item.get("name") == "track_id":
+            return _as_int(item.get("value"))
+    return None
+
+
 def _json_ld_tracks(documents: list[dict[str, Any]]) -> tuple[BandcampTrack, ...]:
     for document in documents:
         raw = document.get("track")
+        if isinstance(raw, dict) and isinstance(raw.get("itemListElement"), list):
+            raw = raw["itemListElement"]
         if isinstance(raw, dict):
             entries: list[object] = [raw]
         elif isinstance(raw, list):
@@ -882,16 +895,20 @@ def _json_ld_tracks(documents: list[dict[str, Any]]) -> tuple[BandcampTrack, ...
         else:
             continue
         tracks: list[BandcampTrack] = []
-        for index, entry in enumerate(entries, start=1):
-            if not isinstance(entry, dict):
+        for index, listed in enumerate(entries, start=1):
+            if not isinstance(listed, dict):
                 continue
+            # A ``ListItem`` wrapper holds the track in ``item``; only the position is its own.
+            item = listed.get("item")
+            entry = item if isinstance(item, dict) else listed
             title = _clean(entry.get("name"))
             if not title:
                 continue
-            number = _as_int(entry.get("position")) or index
+            number = _as_int(listed.get("position")) or index
             tracks.append(
                 BandcampTrack(
                     title=title,
+                    id=_json_ld_track_id(entry),
                     number=number,
                     artist=_artist_names(entry.get("byArtist")),
                     isrc=_clean(entry.get("isrc")),
@@ -1081,8 +1098,12 @@ def _release_from_embed(
         return None
 
     account_id = _release_account_id({}, {}, embed, scan)
-    title = (
-        _clean(embed.get("album_title")) or _clean(embed.get("title")) or _json_ld_title(json_ld)
+    # A track's embed names its album in ``album_title``.
+    keys = ("album_title", "title")
+    if item_type is BandcampItemType.track:
+        keys = ("title", "album_title")
+    title = next((text for key in keys if (text := _clean(embed.get(key)))), "") or _json_ld_title(
+        json_ld
     )
     artist = _clean(embed.get("artist")) or _json_ld_artist(json_ld)
     tags = _dedupe_tags([*scan.tags] or _json_ld_keywords(json_ld))

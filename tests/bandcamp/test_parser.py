@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable
 
 import pytest
@@ -500,6 +501,57 @@ def test_a_search_with_only_fans_is_not_an_error() -> None:
 def test_a_page_that_is_not_a_search_result_is_a_parse_error(body: str, message: str) -> None:
     with pytest.raises(BandcampParseError, match=message):
         HtmlBandcampParser().parse_search_page(search_document(body))
+
+
+@pytest.mark.parametrize(
+    ("path", "name", "title"),
+    [("track/one", "t", "One"), ("album/five", "a", "Five")],
+)
+def test_embed_fallback_reads_an_item_list_of_json_ld_tracks(
+    path: str, name: str, title: str
+) -> None:
+    embed = {
+        "tralbum_param": {"name": name, "value": 42},
+        "band_id": 100,
+        "title": "One",
+        "album_title": "Five",
+    }
+    tracks = [
+        {
+            "@type": "ListItem",
+            "position": 3,
+            "item": {
+                "@type": "MusicRecording",
+                "name": "One",
+                "duration": "P00H01M05S",
+                "additionalProperty": [
+                    {"@type": "PropertyValue", "name": "duration_secs", "value": 65},
+                    {"@type": "PropertyValue", "name": "track_id", "value": 501},
+                ],
+            },
+        },
+        {"@type": "ListItem", "position": 4, "item": {"name": "Two"}},
+        {"position": 5, "item": {"name": "Three", "additionalProperty": "track_id"}},
+        {"position": 6, "item": {"name": "Four", "additionalProperty": [7, {"name": "track_id"}]}},
+    ]
+    json_ld = {"track": {"@type": "ItemList", "itemListElement": tracks}}
+
+    release = parse_release(
+        BandcampDocument(
+            url=f"https://label.example.com/{path}",
+            body=f"<div data-embed='{json.dumps(embed)}'></div>"
+            f'<script type="application/ld+json">{json.dumps(json_ld)}</script>',
+        )
+    )
+
+    assert release is not None
+    assert release.title == title
+    assert [(t.id, t.title, t.number, t.duration_seconds) for t in release.tracks] == [
+        (501, "One", 3, 65),
+        (None, "Two", 4, None),
+        (None, "Three", 5, None),
+        (None, "Four", 6, None),
+    ]
 
 
 def test_parser_object_exposes_all_three_ports() -> None:
