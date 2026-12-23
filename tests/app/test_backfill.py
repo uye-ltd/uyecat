@@ -277,3 +277,15 @@ async def test_backfill_uses_source_fetch_time(
     repository.raw.append(raw)
     await BackfillUseCase(uow_factory, decoder=SpotifyPayloadDecoder(), batch_size=1).execute()
     assert repository.artists[raw.payload["id"]].fetched_at == raw.fetched_at
+
+
+async def test_a_playlist_item_under_the_renamed_key_is_replayed(
+    use_case: BackfillUseCase, repository: FakeCatalogRepository
+) -> None:
+    entry = load_fixture("playlist_items")["items"][0]
+    entry["item"] = entry.pop("track")
+    repository.raw.append(stored("/playlists/abc/items", entry))
+
+    await use_case.execute()
+
+    assert repository.tracks

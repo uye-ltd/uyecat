@@ -49,9 +49,9 @@ def _from_saved_album(payload: dict[str, Any], into: Derived) -> None:
 
 def _from_playlist_item(payload: dict[str, Any], into: Derived) -> None:
     entry = PlaylistItemSchema.model_validate(payload)
-    if entry.track is None or entry.track.album is None or not entry.track.album.id:
+    if entry.item is None or entry.item.album is None or not entry.item.album.id:
         return
-    into.add_track(mappers.to_track(entry.track, SourceId(value=entry.track.album.id)))
+    into.add_track(mappers.to_track(entry.item, SourceId(value=entry.item.album.id)))
 
 
 def _from_artist(payload: dict[str, Any], into: Derived) -> None:

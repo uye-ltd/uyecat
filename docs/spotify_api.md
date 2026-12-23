@@ -22,6 +22,18 @@ scraper looks the way it does.
 request is refused with HTTP 400 the client logs a warning and retries that page at 10, then keeps
 using 10 for the rest of the walk.
 
+## Renamed playlist fields
+
+Spotify's February 2026 changelog renamed `tracks` on a playlist object to `items`, and `track`
+on a playlist entry to `item`. Responses observed during the transition carry both keys. The
+scraper reads the new key and falls back to the old one when it is absent or `null`, and
+`backfill` goes through the same schemas, so payloads stored before the rename still replay.
+
+An entry whose `item` (or `track`) is `null` is a removed track: it is skipped and keeps its
+position. An entry with **neither** key is treated as a format error and fails the read, because
+skipping every entry would replace the stored playlist with an empty one. A playlist object with
+neither `items` nor `tracks` (possible for other people's playlists) is stored with a total of 0.
+
 ## Deprecated endpoints
 
 Marked `deprecated: true` in the schema and unavailable to apps created after 2024-11-27:

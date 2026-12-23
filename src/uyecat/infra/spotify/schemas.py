@@ -237,6 +237,13 @@ class PlaylistTracksRefSchema(SpotifySchema):
     total: int = 0
 
 
+def _renamed(data: Any, old: str, new: str) -> Any:  # noqa: ANN401
+    """Read a key Spotify renamed (February 2026): the new one, else the old one."""
+    if isinstance(data, dict) and data.get(new) is None and old in data:
+        return {**data, new: data[old]}
+    return data
+
+
 class PlaylistSchema(SpotifySchema):
     id: str | None = None
     name: str = ""
@@ -246,18 +253,33 @@ class PlaylistSchema(SpotifySchema):
     snapshot_id: str | None = None
     owner: PlaylistOwnerSchema | None = None
     images: tuple[ImageSchema, ...] = ()
-    tracks: PlaylistTracksRefSchema | None = None
+    # Was ``tracks``. May be absent altogether for other people's playlists.
+    items: PlaylistTracksRefSchema | None = None
     uri: str | None = None
     href: str | None = None
     external_urls: ExternalUrlsSchema | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _items_was_tracks(cls, data: Any) -> Any:  # noqa: ANN401
+        return _renamed(data, "tracks", "items")
 
 
 class PlaylistItemSchema(SpotifySchema):
     added_at: datetime | None = None
     added_by: PlaylistOwnerSchema | None = None
     is_local: bool = False
-    # Episodes come through here too; anything without a track id is dropped.
-    track: TrackSchema | None = None
+    # Was ``track``. Episodes come through here too; anything without a track id is dropped.
+    item: TrackSchema | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _item_was_track(cls, data: Any) -> Any:  # noqa: ANN401
+        # A null value is a removed track; no key at all means the shape changed again, and
+        # reading that as "removed" would erase the stored playlist.
+        if isinstance(data, dict) and "item" not in data and "track" not in data:
+            raise ValueError("entry has neither `item` nor `track`")
+        return _renamed(data, "track", "item")
 
 
 class CurrentUserSchema(SpotifySchema):

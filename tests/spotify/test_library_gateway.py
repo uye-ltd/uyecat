@@ -296,3 +296,82 @@ async def test_an_unexpected_library_item_is_an_api_error(library: SpotifyLibrar
 
     with pytest.raises(SpotifyApiError, match="unexpected response shape"):
         [item async for item in library.iter_saved_tracks()]
+
+
+# --- the February 2026 renames: tracks -> items, track -> item -------------
+
+
+def renamed_items(fixture: dict[str, Any], *, keep_old: bool = False) -> dict[str, Any]:
+    entries = [{**entry, "item": entry["track"]} for entry in fixture["items"]]
+    if not keep_old:
+        entries = [{k: v for k, v in e.items() if k != "track"} for e in entries]
+    return {**fixture, "items": entries}
+
+
+@pytest.mark.parametrize("keep_old", [False, True])
+@respx.mock
+async def test_playlist_items_are_read_under_the_new_key(
+    library: SpotifyLibraryGateway, spotify_fixture: Fixture, keep_old: bool
+) -> None:
+    respx.get(f"{BASE_URL}/playlists/{PLAYLIST_ID}/items").mock(
+        return_value=httpx.Response(
+            200, json=renamed_items(spotify_fixture("playlist_items"), keep_old=keep_old)
+        )
+    )
+
+    entries = [entry async for entry in library.iter_playlist_items(PLAYLIST_ID)]
+
+    assert [entry.track.source_id.value for entry in entries] == list(TRACK_IDS)
+    assert [entry.position for entry in entries] == [1, 3]
+
+
+@respx.mock
+async def test_a_removed_track_under_the_new_key_is_skipped(
+    library: SpotifyLibraryGateway,
+) -> None:
+    respx.get(f"{BASE_URL}/playlists/{PLAYLIST_ID}/items").mock(
+        return_value=httpx.Response(200, json={"items": [{"item": None}], "next": None})
+    )
+
+    assert [entry async for entry in library.iter_playlist_items(PLAYLIST_ID)] == []
+
+
+@respx.mock
+async def test_an_entry_with_neither_key_is_a_format_error(
+    library: SpotifyLibraryGateway,
+) -> None:
+    """Skipping it would let an empty listing erase the stored playlist."""
+    respx.get(f"{BASE_URL}/playlists/{PLAYLIST_ID}/items").mock(
+        return_value=httpx.Response(200, json={"items": [{"added_at": None}], "next": None})
+    )
+
+    with pytest.raises(SpotifyApiError, match="neither"):
+        _ = [entry async for entry in library.iter_playlist_items(PLAYLIST_ID)]
+
+
+@pytest.mark.parametrize("keep_old", [False, True])
+@respx.mock
+async def test_the_track_count_is_read_under_the_new_key(
+    library: SpotifyLibraryGateway, spotify_fixture: Fixture, keep_old: bool
+) -> None:
+    payload = spotify_fixture("playlist")
+    payload["items"] = {**payload["tracks"], "total": 7}
+    if not keep_old:
+        del payload["tracks"]
+    respx.get(f"{BASE_URL}/playlists/{PLAYLIST_ID}").mock(
+        return_value=httpx.Response(200, json=payload)
+    )
+
+    assert (await library.get_playlist(PLAYLIST_ID)).value.total_tracks == 7
+
+
+@respx.mock
+async def test_a_null_new_key_falls_back_to_the_old_one(
+    library: SpotifyLibraryGateway, spotify_fixture: Fixture
+) -> None:
+    payload = {**spotify_fixture("playlist"), "items": None}
+    respx.get(f"{BASE_URL}/playlists/{PLAYLIST_ID}").mock(
+        return_value=httpx.Response(200, json=payload)
+    )
+
+    assert (await library.get_playlist(PLAYLIST_ID)).value.total_tracks == 2

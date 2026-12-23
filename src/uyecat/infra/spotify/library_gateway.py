@@ -152,9 +152,9 @@ class SpotifyLibraryGateway:
             entry = parse(PlaylistItemSchema, item, endpoint)
             position += 1
             # A removed track keeps its slot in the listing but carries no album id.
-            if entry.track is None or entry.track.album is None or not entry.track.album.id:
+            if entry.item is None or entry.item.album is None or not entry.item.album.id:
                 continue
-            track = mappers.to_track(entry.track, SourceId(value=entry.track.album.id))
+            track = mappers.to_track(entry.item, SourceId(value=entry.item.album.id))
             if track is None:
                 continue
             yield PlaylistTrack(

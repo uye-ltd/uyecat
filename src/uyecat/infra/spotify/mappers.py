@@ -151,7 +151,7 @@ def to_playlist(schema: PlaylistSchema) -> Playlist | None:
         public=schema.public,
         collaborative=schema.collaborative,
         snapshot_id=schema.snapshot_id,
-        total_tracks=schema.tracks.total if schema.tracks else 0,
+        total_tracks=schema.items.total if schema.items else 0,
         images=_images(schema.images),
     )
 
