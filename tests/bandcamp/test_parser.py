@@ -304,6 +304,37 @@ def test_track_page_is_keyed_in_the_track_id_space_and_uses_current_isrc() -> No
     assert [(t.id, t.isrc, t.duration_seconds) for t in release.tracks] == [(5, "GB1234567890", 33)]
 
 
+def test_release_without_tralbum_falls_back_to_embed_and_json_ld() -> None:
+    release = HtmlBandcampParser().parse_release(
+        BandcampDocument(
+            url="https://label.example.com/album/embedded",
+            body='<div data-embed=\'{"tralbum_param": {"name": "a", "value": 42}, '
+            '"art_id": 8, "artist": "Embed Band", "album_title": "Embedded", '
+            '"band_id": 100}\'></div>'
+            '<script type="application/ld+json">'
+            '{"@type": "MusicAlbum", "name": "Embedded", '
+            '"byArtist": {"name": "Embed Band"}, "datePublished": "2021-02-03", '
+            '"keywords": ["ambient"], "recordLabel": {"name": "Example Label"}, '
+            '"track": [{"name": "One", "position": 1, "duration": "PT1M2S"}, '
+            '{"name": "Two", "duration": "PT2M"}]}</script>',
+        )
+    )
+
+    assert release is not None
+    assert (release.item_type, release.id, release.account_id) == (
+        BandcampItemType.album,
+        42,
+        100,
+    )
+    assert (release.title, release.artist, release.art_id) == ("Embedded", "Embed Band", 8)
+    assert str(release.release_date) == "2021-02-03"
+    assert (release.label, release.tags) == ("Example Label", ("ambient",))
+    assert [(track.title, track.number, track.duration_seconds) for track in release.tracks] == [
+        ("One", 1, 62),
+        ("Two", 2, 120),
+    ]
+
+
 def test_missing_optional_fields_get_defaults() -> None:
     release = HtmlBandcampParser().parse_release(
         document("missing_fields", "https://label.example.com/album/missing")

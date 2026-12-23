@@ -50,6 +50,7 @@ _VOID_TAGS = frozenset(
 )
 _ITEM_ID = re.compile(r"^(album|track|a|t)-(\d+)$")
 _DURATION_COLON = re.compile(r"^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d+)?)$")
+_DURATION_ISO = re.compile(r"^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$")
 _ITEM_TYPES = {"a": BandcampItemType.album, "t": BandcampItemType.track}
 
 
@@ -299,7 +300,7 @@ def _require_bandcamp_page(scan: _PageData, *, has_items: bool = False) -> None:
 
     Such a page says nothing about what exists, so it must not read as "no release there".
     """
-    if not (scan.tralbums or scan.bands or has_items):
+    if not (scan.tralbums or scan.bands or has_items or scan.embeds):
         raise BandcampParseError("not a Bandcamp page: it carries no page data")
 
 
@@ -372,6 +373,20 @@ def _parse_date(value: object) -> date | None:
         return None
 
 
+def _parse_duration_text(text: str) -> int | None:
+    colon = _DURATION_COLON.match(text)
+    if colon is not None:
+        hours, minutes, seconds = colon.groups()
+        total = int(hours or 0) * 3600 + int(minutes) * 60 + float(seconds)
+        return int(total)
+    iso = _DURATION_ISO.match(text)
+    if iso is not None:
+        hours, minutes, seconds = iso.groups()
+        total = int(hours or 0) * 3600 + int(minutes or 0) * 60 + float(seconds or 0)
+        return int(total)
+    return None
+
+
 def _parse_duration(value: object) -> int | None:
     if isinstance(value, bool) or value is None:
         return None
@@ -381,11 +396,9 @@ def _parse_duration(value: object) -> int | None:
         text = _clean(value)
         if not text:
             return None
-        colon = _DURATION_COLON.match(text)
-        if colon is not None:
-            hours, minutes, seconds = colon.groups()
-            total = int(hours or 0) * 3600 + int(minutes) * 60 + float(seconds)
-            return int(total)
+        parsed = _parse_duration_text(text)
+        if parsed is not None:
+            return parsed
         try:
             number = float(text)
         except ValueError:
@@ -633,7 +646,7 @@ def _listing_releases(
     if releases:
         return releases
     # The /music page of an account with a single release redirects to that release.
-    only = _page_release(scan, document)
+    only = _page_release(scan, document, allow_embed=_release_page(scan, document.url))
     if only is not None:
         releases[(only.item_type, only.id)] = ListedRelease(
             item_type=only.item_type,
@@ -709,6 +722,86 @@ def _json_ld_upc(documents: list[dict[str, Any]]) -> str:
         if isinstance(identifier, (str, int)) and _clean(identifier):
             return _clean(identifier)
     return ""
+
+
+def _artist_names(value: object) -> str:
+    if isinstance(value, str):
+        return _clean(value)
+    if isinstance(value, dict):
+        return _clean(value.get("name"))
+    if isinstance(value, list):
+        names = [_artist_names(item) for item in value]
+        return ", ".join(name for name in names if name)
+    return ""
+
+
+def _json_ld_artist(documents: list[dict[str, Any]]) -> str:
+    for document in documents:
+        artist = _artist_names(document.get("byArtist"))
+        if artist:
+            return artist
+    return ""
+
+
+def _json_ld_title(documents: list[dict[str, Any]]) -> str:
+    for document in documents:
+        title = _clean(document.get("name"))
+        if title:
+            return title
+        releases = document.get("albumRelease")
+        candidates = releases if isinstance(releases, list) else [releases]
+        for candidate in candidates:
+            if isinstance(candidate, dict):
+                title = _clean(candidate.get("name"))
+                if title:
+                    return title
+    return ""
+
+
+def _json_ld_release_date(documents: list[dict[str, Any]]) -> date | None:
+    for document in documents:
+        parsed = _parse_date(document.get("datePublished"))
+        if parsed is not None:
+            return parsed
+        releases = document.get("albumRelease")
+        candidates = releases if isinstance(releases, list) else [releases]
+        for candidate in candidates:
+            if isinstance(candidate, dict):
+                parsed = _parse_date(candidate.get("datePublished"))
+                if parsed is not None:
+                    return parsed
+    return None
+
+
+def _json_ld_tracks(documents: list[dict[str, Any]]) -> tuple[BandcampTrack, ...]:
+    for document in documents:
+        raw = document.get("track")
+        if isinstance(raw, dict):
+            entries: list[object] = [raw]
+        elif isinstance(raw, list):
+            entries = raw
+        else:
+            continue
+        tracks: list[BandcampTrack] = []
+        for index, entry in enumerate(entries, start=1):
+            if not isinstance(entry, dict):
+                continue
+            title = _clean(entry.get("name"))
+            if not title:
+                continue
+            number = _as_int(entry.get("position")) or index
+            tracks.append(
+                BandcampTrack(
+                    title=title,
+                    number=number,
+                    artist=_artist_names(entry.get("byArtist")),
+                    isrc=_clean(entry.get("isrc")),
+                    duration_seconds=_parse_duration(entry.get("duration")),
+                )
+            )
+        if tracks:
+            return tuple(tracks)
+    return ()
 
 
 def _track_from(info: dict[str, Any], fallback_isrc: str = "") -> BandcampTrack:
@@ -870,20 +963,73 @@ def _release_from_tralbum(
     )
 
 
+def _release_from_embed(
+    scan: _PageData,
+    json_ld: list[dict[str, Any]],
+    document: BandcampDocument,
+) -> BandcampRelease | None:
+    """Build a release from ``data-embed`` when a page carries no ``data-tralbum``."""
+    embed = _first_object(scan.embeds, "data-embed")
+    if not embed:
+        return None
+    embed_param_value = embed.get("tralbum_param")
+    embed_param = embed_param_value if isinstance(embed_param_value, dict) else {}
+    item_type = _release_type({}, {}, embed_param, document)
+    release_id = _as_int(embed_param.get("value"))
+    if release_id is None:
+        release_id = _as_int(embed.get("id") or embed.get("album_id"))
+    if item_type is None or release_id is None:
+        return None
+
+    account_id = _release_account_id({}, {}, embed, scan)
+    title = (
+        _clean(embed.get("album_title"))
+        or _clean(embed.get("title"))
+        or _json_ld_title(json_ld)
+    )
+    artist = _clean(embed.get("artist")) or _json_ld_artist(json_ld)
+    tags = _dedupe_tags([*scan.tags] or _json_ld_keywords(json_ld))
+    url = document.url or _clean(embed.get("url"))
+    return BandcampRelease(
+        item_type=item_type,
+        id=release_id,
+        account_id=account_id,
+        title=title,
+        artist=artist,
+        release_date=_json_ld_release_date(json_ld),
+        upc=_json_ld_upc(json_ld),
+        label=_json_ld_label(json_ld),
+        art_id=_as_int(embed.get("art_id")),
+        url=url,
+        tags=tags,
+        tracks=_json_ld_tracks(json_ld),
+        fetched_at=document.fetched_at,
+    )
+
+
 def parse_release(document: BandcampDocument) -> BandcampRelease | None:
     """Read one album or track from its page."""
     scan = _scan(document)
     _require_bandcamp_page(scan)
-    return _page_release(scan, document)
+    return _page_release(scan, document, allow_embed=True)
 
 
-def _page_release(scan: _PageData, document: BandcampDocument) -> BandcampRelease | None:
+def _page_release(
+    scan: _PageData,
+    document: BandcampDocument,
+    *,
+    allow_embed: bool = False,
+) -> BandcampRelease | None:
     json_ld = _json_objects(scan.json_ld, "application/ld+json")
     for raw in scan.tralbums:
         tralbum = _json_object(raw, "data-tralbum")
         if not tralbum:
             continue
         parsed = _release_from_tralbum(tralbum, scan, json_ld, document)
+        if parsed is not None:
+            return parsed
+    if allow_embed:
+        parsed = _release_from_embed(scan, json_ld, document)
         if parsed is not None:
             return parsed
     # A Bandcamp page without release data is a deleted/hidden release or not a release.
