@@ -276,3 +276,83 @@ async def test_a_renewal_survives_a_passing_failure(
     provider = UserTokenProvider(http, settings, store, now=clock)
 
     assert await provider.token() == "new-access"
+
+
+# --- another process sharing the store --------------------------------------
+
+
+def rotated(**overrides: object) -> UserToken:
+    """Build what a second process leaves behind after it refreshed."""
+    defaults: dict[str, object] = {
+        "access_token": "their-access",
+        "refresh_token": "their-refresh",
+        "expires_at": NOW + timedelta(hours=3),
+        "obtained_at": NOW + timedelta(hours=2),
+    }
+    return stored(**(defaults | overrides))
+
+
+@pytest.mark.parametrize("force_refresh", [False, True])
+@respx.mock
+async def test_a_newer_stored_token_is_used_instead_of_refreshing(
+    http: httpx.AsyncClient,
+    settings: ApiSettings,
+    store: FakeTokenStore,
+    clock: FakeClock,
+    force_refresh: bool,
+) -> None:
+    await store.save(stored())
+    auth = provider(http, settings, store, clock)
+    await auth.token()
+    await store.save(rotated())
+    if not force_refresh:
+        clock.now = NOW + timedelta(hours=2)
+    route = respx.post(TOKEN_URL).mock(return_value=token_response())
+
+    assert await auth.token(force_refresh=force_refresh) == "their-access"
+    assert not route.called
+
+
+@respx.mock
+async def test_a_newer_but_expired_stored_token_is_refreshed_from(
+    http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
+) -> None:
+    await store.save(stored())
+    auth = provider(http, settings, store, clock)
+    await auth.token()
+    await store.save(rotated())
+    clock.now = NOW + timedelta(hours=4)
+    route = respx.post(TOKEN_URL).mock(return_value=token_response())
+
+    assert await auth.token() == "new-access"
+    assert "their-refresh" in route.calls.last.request.content.decode()
+
+
+@respx.mock
+async def test_a_rotation_that_wins_the_race_is_picked_up(
+    http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
+) -> None:
+    await store.save(stored())
+    clock.now = NOW + timedelta(hours=2)
+
+    async def beaten_to_it(_: httpx.Request) -> httpx.Response:
+        await store.save(rotated())
+        return httpx.Response(400, json={"error": "invalid_grant"})
+
+    respx.post(TOKEN_URL).mock(side_effect=beaten_to_it)
+
+    assert await provider(http, settings, store, clock).token() == "their-access"
+
+
+@respx.mock
+async def test_a_revoked_login_still_fails(
+    http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
+) -> None:
+    await store.save(stored())
+    route = respx.post(TOKEN_URL).mock(
+        return_value=httpx.Response(400, json={"error": "invalid_grant"})
+    )
+
+    with pytest.raises(SpotifyAuthError, match="invalid_grant"):
+        await provider(http, settings, store, clock).token(force_refresh=True)
+    assert route.call_count == 1

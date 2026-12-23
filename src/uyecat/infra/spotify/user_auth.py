@@ -95,9 +95,35 @@ class UserTokenProvider:
                 raise SpotifyAuthError(_login_hint("not logged in", self._required))
             self._require_scopes(current)
             if force_refresh or current.is_expired(self._now()):
-                current = await self.refresh(current)
+                current = await self._renew(current)
             self._token = current
             return current.access_token
+
+    async def _renew(self, held: UserToken) -> UserToken:
+        """Replace *held*, minding that another process may already have done so.
+
+        Spotify rotates the refresh token, so the one held here stops working as soon as
+        somebody else uses it.
+        """
+        newer = await self._newer_than(held)
+        if newer is not None and not newer.is_expired(self._now()):
+            return newer
+        latest = newer or held
+        try:
+            return await self.refresh(latest)
+        except SpotifyAuthError as exc:
+            # The other process may have rotated between our read and our request.
+            newer = await self._newer_than(latest) if "invalid_grant" in str(exc) else None
+            if newer is None:
+                raise
+            return await self.refresh(newer) if newer.is_expired(self._now()) else newer
+
+    async def _newer_than(self, token: UserToken) -> UserToken | None:
+        stored = await self._store.load(self._settings.client_id)
+        if stored is None or stored.obtained_at <= token.obtained_at:
+            return None
+        self._require_scopes(stored)
+        return stored
 
     def _require_scopes(self, token: UserToken) -> None:
         missing = token.missing(self._required)
