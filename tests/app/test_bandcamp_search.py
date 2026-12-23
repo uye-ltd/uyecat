@@ -33,11 +33,11 @@ def test_no_matching_name_picks_nothing() -> None:
     assert picked("Autechre", [account(1, "Somebody Else")]) is None
 
 
-def test_a_name_that_normalizes_to_nothing_does_not_match_everything() -> None:
+def test_a_name_of_symbols_only_does_not_match_another_name() -> None:
     assert picked("Autechre", [account(1, "!!!")]) is None
 
 
-def test_a_searched_name_that_normalizes_to_nothing_is_compared_as_typed() -> None:
+def test_a_searched_name_of_symbols_only_matches_its_own_account() -> None:
     hits = [account(1, "???"), account(2, "Chk Chk Chk"), account(3, " !!! ")]
 
     assert picked("!!!", hits) == 3

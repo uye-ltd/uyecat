@@ -1,7 +1,7 @@
 """Pure decisions about Bandcamp search results: which to follow, and how to keep them."""
 
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Any, Final
 
 from uyecat.domain.bandcamp import BandcampEntityType, BandcampSearchHit
@@ -45,17 +45,13 @@ def pick_account(
     not required, as a real label may not be flagged as one.
     """
     key = normalize_name(name)
-    # A name such as "!!!" normalizes to nothing, so it can only be compared as typed.
-    fold: Callable[[str], str] = normalize_name if key else lambda raw: raw.strip().casefold()
-    contains = bool(key) and not exact
-    key = key or fold(name)
     ranked: list[tuple[tuple[bool, bool], BandcampSearchHit]] = []
     for hit in hits:
-        candidate = fold(hit.name)
+        candidate = normalize_name(hit.name)
         if hit.kind is not BandcampEntityType.account or not candidate:
             continue
         if candidate == key or (
-            contains
+            not exact
             and (
                 _is_word_run(key.split(), candidate.split())
                 or _is_word_run(candidate.split(), key.split())
