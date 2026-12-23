@@ -220,6 +220,34 @@ async def test_artist_by_name_collects_own_and_external_releases(
     assert accounts == {LABEL_ID: (False, "Artist Name"), BAND_ID: (True, "")}
 
 
+async def test_a_capped_search_is_counted_and_reported(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    world = artist_world()
+    hits = world.search_hits["Artist Name"]
+    hits.extend(
+        BandcampSearchHit(
+            BandcampEntityType.account,
+            1000 + index,
+            f"Other {index}",
+            f"https://other{index}.example.com",
+        )
+        for index in range(49)
+    )
+
+    report: BandcampReport = await run_artist(world)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert report.counters["searches_capped"] == 1
+    assert report.search_capped is True
+    assert report.as_dict()["search_capped"] is True
+    assert await release_keys(session_factory) == [
+        ("album", 5, "Own album", LABEL_ID),
+        ("album", 20, "External album", BAND_ID),
+        ("track", 30, "External track", BAND_ID),
+    ]
+
+
 async def test_artist_task_keeps_target_and_member_provenance(
     run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
 ) -> None:

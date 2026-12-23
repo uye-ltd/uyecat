@@ -101,6 +101,7 @@ log = structlog.get_logger(__name__)
 # The public search endpoint returns at most this many results per filter; reaching it may
 # mean some releases were left out, so the run logs a warning rather than pretending otherwise.
 SEARCH_RESULT_CAP = 50
+SEARCHES_CAPPED = "searches_capped"
 RELEASES_FAILED = "releases_failed"
 
 
@@ -166,6 +167,8 @@ class BandcampReport:
     requests: int = 0
     stop_reason: StopReason | None = None
     error: str | None = None
+    # True when any search for this task hit Bandcamp's per-filter result cap.
+    search_capped: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -181,6 +184,7 @@ class BandcampReport:
             "requests": self.requests,
             "stop_reason": self.stop_reason.value if self.stop_reason else None,
             "error": self.error,
+            "search_capped": self.search_capped,
         }
 
 
@@ -349,6 +353,7 @@ class ScrapeBandcampUseCase:
         report.counters = without_requests(task.counters)
         report.attempt_counters = without_requests(task.attempt_counters)
         report.requests = run.requests
+        report.search_capped = bool(report.counters.get(SEARCHES_CAPPED))
         return report
 
     async def _guarded(
@@ -435,6 +440,8 @@ class ScrapeBandcampUseCase:
         if run is not None:
             run.counters["search_hits"] += len(hits)
         if len(hits) >= SEARCH_RESULT_CAP:
+            if run is not None:
+                run.counters[SEARCHES_CAPPED] += 1
             log.warning(
                 "bandcamp search reached the result cap; some matches may be omitted",
                 query=query,

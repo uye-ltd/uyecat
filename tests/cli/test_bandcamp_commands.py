@@ -175,6 +175,29 @@ def test_json_output(runner: CliRunner) -> None:
     assert payload["counters"] == {"releases_fetched": 3, "releases_gone": 1}
     assert payload["account_id"] == 100
     assert payload["status"] == "succeeded"
+    assert payload["search_capped"] is False
+
+
+def test_json_output_marks_a_capped_search(runner: CliRunner, seen: Seen) -> None:
+    seen.report = replace(seen.report, search_capped=True)
+
+    result = runner.invoke(
+        app, ["--output-format", "json", "bandcamp", "account", "https://label.example.com"]
+    )
+
+    assert json.loads(result.output)["search_capped"] is True
+
+
+def test_a_capped_search_is_shown_with_a_hint(runner: CliRunner, seen: Seen) -> None:
+    seen.report = replace(seen.report, search_capped=True)
+
+    result = runner.invoke(app, ["bandcamp", "account", "https://label.example.com"])
+
+    output = _text(result.output)
+    assert "search_capped yes" in output
+    assert "50" in output
+    assert "--with-features" in output
+    assert "--account-url" in output
 
 
 def test_a_stopped_run_exits_zero_and_says_why(runner: CliRunner, seen: Seen) -> None:

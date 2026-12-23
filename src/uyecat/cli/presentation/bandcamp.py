@@ -12,6 +12,11 @@ from uyecat.utils.console import get_console
 console = get_console()
 
 _QUOTA_HINT = "Bandcamp asked for a longer wait than this run allows"
+_SEARCH_CAP_HINT = (
+    "Bandcamp search returns at most 50 results per filter; some matches may be missing. "
+    "Use --with-features to include feature-only releases, or --account-url/--account-id "
+    "to pin the account."
+)
 
 
 def render_report(report: BandcampReport) -> None:
@@ -32,6 +37,9 @@ def render_report(report: BandcampReport) -> None:
         if key not in report.counters:
             table.add_row(key, str(value))
     table.add_row("requests", str(report.requests))
+    if report.search_capped:
+        table.add_row("search_capped", "[warning]yes[/warning]")
+        table.add_row("hint", _SEARCH_CAP_HINT)
     if report.task_id:
         hint = _QUOTA_HINT if report.stop_reason is StopReason.quota else None
         add_stop_row(table, report.stop_reason, resume(report.task_id), hint=hint)
