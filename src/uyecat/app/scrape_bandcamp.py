@@ -827,6 +827,9 @@ class ScrapeBandcampUseCase:
             async with self._uow_factory(run.task.id) as uow:
                 await uow.bandcamp.reset_sync_state(account.id)
                 run.counters[RESTARTED] += 1
+                # A restart is a refresh too, so a resume must not re-open the listing for it.
+                if request.refresh:
+                    run.counters[REFRESHED] += 1
                 await run.commit(uow)
         elif request.refresh:
             async with self._uow_factory(run.task.id) as uow:

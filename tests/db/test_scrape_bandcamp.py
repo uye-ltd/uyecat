@@ -19,6 +19,8 @@ from tests.app.fakes_bandcamp import (
     listed,
     release_url,
 )
+from uyecat.app.dto import ScrapeRequest
+from uyecat.app.resume import BandcampResumeSpec, prepare_resume
 from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
     BandcampReleaseRequest,
@@ -50,6 +52,7 @@ from uyecat.infra.db.bandcamp.models import (
 )
 from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
 from uyecat.infra.db.models import Base
+from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -329,6 +332,36 @@ async def test_force_gives_a_release_that_came_back_a_second_life(
     state = await stored(session_factory)
     assert ("album", GONE_MISSING) in state["fetched"]  # type: ignore[operator]
     assert state["gone"] == [("album", GONE_HIDDEN)]
+
+
+async def test_a_resumed_force_refresh_does_not_walk_the_listing_again(
+    run: Callable[..., object],
+    world: FakeBandcamp,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    request = BandcampAccountRequest(ACCOUNT_URL, force=True, refresh=True)
+    first: BandcampReport = await run(request, limits=RunLimits(max_units=1))  # type: ignore[misc]
+    assert first.status is TaskStatus.partial
+    assert first.task_id is not None
+    spec = await prepare_resume(
+        lambda _=None: SqlAlchemyUnitOfWork(session_factory),
+        first.task_id,
+        False,
+        ScrapeRequest(reference=""),
+    )
+    assert isinstance(spec, BandcampResumeSpec)
+    assert isinstance(spec.request, BandcampAccountRequest)
+    use_case = ScrapeBandcampUseCase(
+        world,
+        world,
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+        stop=StopController(NO_LIMITS, meter=RunMeter(world)),
+    )
+
+    second = await use_case.execute_account(spec.request, existing_task=spec.task)
+
+    assert second.status is TaskStatus.succeeded
+    assert world.count("listing:") == 2  # both before the stop
 
 
 @pytest.mark.parametrize("force", [False, True])
