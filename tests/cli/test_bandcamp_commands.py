@@ -178,12 +178,58 @@ def test_json_output(runner: CliRunner) -> None:
 
 
 def test_a_stopped_run_exits_zero_and_says_why(runner: CliRunner, seen: Seen) -> None:
-    seen.report = replace(seen.report, status=TaskStatus.partial, stop_reason=StopReason.budget)
+    seen.report = replace(
+        seen.report, status=TaskStatus.partial, stop_reason=StopReason.budget, task_id=UUID(int=1)
+    )
 
     result = runner.invoke(app, ["bandcamp", "account", "https://label.example.com"])
 
     assert result.exit_code == 0
     assert "budget" in result.output
+
+
+def _text(output: str) -> str:
+    """Return the table's words without its borders and line breaks."""
+    return " ".join(output.replace("\u2502", " ").split())
+
+
+@pytest.mark.parametrize(
+    ("reason", "hint"),
+    [
+        (StopReason.interrupted, "stopped on request"),
+        (StopReason.quota, "Bandcamp asked for a longer wait than this run allows"),
+        (StopReason.budget, "run budget spent"),
+    ],
+)
+def test_a_stopped_run_says_to_resume_its_task(
+    runner: CliRunner, seen: Seen, reason: StopReason, hint: str
+) -> None:
+    task_id = UUID(int=7)
+    seen.report = replace(
+        seen.report, status=TaskStatus.partial, stop_reason=reason, task_id=task_id
+    )
+
+    result = runner.invoke(app, ["bandcamp", "account", "https://label.example.com"])
+
+    output = _text(result.output)
+    assert hint in output
+    assert f"uyecat task resume {task_id}" in output
+    assert "re-run" not in output
+    assert "Spotify" not in output
+
+
+def test_failed_and_skipped_releases_are_shown(runner: CliRunner, seen: Seen) -> None:
+    seen.report = replace(
+        seen.report,
+        attempt_counters={"releases_fetched": 3, "releases_failed": 2, "releases_skipped": 4},
+    )
+
+    result = runner.invoke(app, ["bandcamp", "account", "https://label.example.com"])
+
+    output = _text(result.output)
+    assert "releases_failed 2" in output
+    assert "releases_skipped 4" in output
+    assert output.count("releases_fetched") == 1
 
 
 def test_a_failed_run_exits_one(runner: CliRunner, seen: Seen) -> None:

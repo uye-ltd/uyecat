@@ -198,7 +198,7 @@ class BandcampHttpClient:
     def _rate_limit_error(self, retry_after: float, endpoint: str) -> BandcampRateLimitError:
         resets_at = self._now() + timedelta(seconds=retry_after)
         return BandcampRateLimitError(
-            f"Bandcamp rate limited until {resets_at:%H:%M UTC}; re-run then, "
+            f"Bandcamp rate limited until {resets_at:%H:%M UTC}; continue then, "
             f"committed work is kept",
             endpoint,
             resets_at,

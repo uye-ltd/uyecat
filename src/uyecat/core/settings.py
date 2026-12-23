@@ -138,13 +138,13 @@ class DiscogsSettings(BaseSettings):
 
 
 class BandcampSettings(BaseSettings):
-    """Settings a Bandcamp fetcher implementation reads (``UYECAT_BANDCAMP_*``).
+    """Settings for collecting Bandcamp (``UYECAT_BANDCAMP_*``).
 
     The fetcher honours ``requests_per_second``, ``timeout`` and ``max_retry_after``;
     ``store_raw_payloads`` controls the use case's raw-document storage.
     """
 
-    # Politeness ceiling for whatever fetcher is plugged in: one request per two seconds.
+    # Politeness ceiling: one request per two seconds.
     requests_per_second: float = Field(default=0.5, gt=0)
     timeout: float = Field(default=30.0, gt=0)
     # A wait asked for by the source that is longer than this stops the run instead.

@@ -5,16 +5,13 @@ from rich.table import Table
 
 from uyecat.app.scrape_bandcamp import BandcampReport
 from uyecat.app.stop import StopReason
+from uyecat.cli.presentation.stops import add_stop_row, resume
 from uyecat.domain.bandcamp import BandcampAccountStatus, BandcampSearchHit
 from uyecat.utils.console import get_console
 
 console = get_console()
 
-_STOP_HINTS = {
-    StopReason.interrupted: "stopped on request; re-run the same command to continue",
-    StopReason.quota: "Bandcamp asked for a longer wait than this run allows; re-run later",
-    StopReason.budget: "run budget spent; re-run the same command to continue",
-}
+_QUOTA_HINT = "Bandcamp asked for a longer wait than this run allows"
 
 
 def render_report(report: BandcampReport) -> None:
@@ -30,12 +27,14 @@ def render_report(report: BandcampReport) -> None:
         table.add_row("task", str(report.task_id))
     for key, value in sorted(report.counters.items()):
         table.add_row(key, str(value))
+    # Failed and skipped releases do not add up over attempts, so only this run has them.
+    for key, value in sorted(report.attempt_counters.items()):
+        if key not in report.counters:
+            table.add_row(key, str(value))
     table.add_row("requests", str(report.requests))
-    if report.stop_reason:
-        table.add_row(
-            "stopped",
-            f"[warning]{report.stop_reason.value} - {_STOP_HINTS[report.stop_reason]}[/warning]",
-        )
+    if report.task_id:
+        hint = _QUOTA_HINT if report.stop_reason is StopReason.quota else None
+        add_stop_row(table, report.stop_reason, resume(report.task_id), hint=hint)
     if report.error:
         table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)

@@ -9,20 +9,27 @@
   then unfetched releases in small commits. Re-running the same command resumes; `--force`
   restarts and refetches everything; `--refresh` re-walks the listing and fetches only new or
   unfinished releases; `--max-requests` / `--max-releases` and Ctrl-C stop cleanly; releases
-  that are gone are remembered. A release that fails to fetch or parse (or is listed without a
-  URL) is counted in `releases_failed` and stepped over: the run ends `partial` and the next run
-  tries it again; five failures in a row end the run as `failed`. A refused access
+  that are gone are remembered (see below). A release that fails to fetch or parse (or is listed
+  without a URL) is counted in `releases_failed` and stepped over: the run ends `partial` and the
+  next run tries it again; five failures in a row end the run as `failed`. A refused access
   (`BandcampBlockedError`) ends the run as `failed` at once, keeping what was committed, and is
   never retried.
+- After a stopped run, `task resume <id>` is the way to go on after `--force` and for
+  `bandcamp artist`. Re-running a `--force` command starts over. Re-running an `artist` command
+  repeats the searches.
+- A request budget only takes effect once the run has stored something. So a run may spend a few
+  requests more than `--max-requests`, but it does not stop with nothing done.
+- Accounts are read from `/music`. An account with one release redirects `/music` to that
+  release. It is collected like any other account.
 - `bandcamp artist <name>` resolves the account through Bandcamp's public search, walks that
   account, then searches albums and standalone tracks (tracks with no parent album) and fetches
   matching releases from other accounts too. `bandcamp label <name>` resolves the account and
   walks its entire listing, which is how a label's own catalogue is collected.
 - The account is chosen by name, ignoring case and punctuation: an equal name beats one that
-  merely contains the other as whole words ("Au" is not in "Autechre"), and among those `label` prefers label accounts and `artist` the
-  others (a preference only, since not every label is flagged as one). If no name matches, the
-  run fails instead of taking the first search result; `bandcamp search artist|label <name>`
-  lists the candidates and `--account-url` picks one.
+  merely contains the other as whole words ("Au" is not in "Autechre"). Among those, `label`
+  prefers label accounts and `artist` the others (a preference only, since not every label is
+  flagged as one). If no name matches, the run fails instead of taking the first search result;
+  `bandcamp search artist|label <name>` lists the candidates and `--account-url` picks one.
 - `bandcamp search artist|label <name>` prints live account candidates without writing.
   `--exact`, `--account-url` and `--account-id` pin the account for `artist`/`label`; the
   resolved account and external search hits are saved on the task, so `task resume` does not
@@ -43,6 +50,26 @@
 - `UYECAT_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads).
 - `uyecat backfill --source bandcamp` replays stored account and release documents through
   the current parser, preserving the original fetch times and writing no task or provenance.
+  Documents it cannot read are skipped and counted in `payloads_skipped`.
+
+## Redirects and accounts on their own domain
+
+Redirects are followed by hand. Each one is paced and counted as a request. There are at most
+five.
+
+Accounts on their own domain currently cannot be collected. They answer with a redirect loop
+between that domain and `*.bandcamp.com`. The run says so. This is an observed limitation; its
+cause is not established. Such a release in a label's listing is counted in `releases_failed`.
+It does not end the run and does not count towards the five failures in a row.
+
+## When a release is gone
+
+A release is recorded as `gone` only when:
+
+- Bandcamp answers 404 or 410;
+- or a Bandcamp page answers without the release, or with another one.
+
+A page that is not Bandcamp's at all is a failure. The release stays due.
 
 ## The two extension points
 
