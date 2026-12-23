@@ -30,7 +30,8 @@ from uyecat.app.scan_library import (
     ScanLibraryUseCase,
     ScanRequest,
 )
-from uyecat.app.stop import RunLimits, StopController, StopReason
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, RunLimits, StopController, StopReason
+from uyecat.domain.errors import NotAuthorizedError, ScraperError
 from uyecat.domain.models import (
     ArtistCredit,
     EntityType,
@@ -536,3 +537,105 @@ async def test_a_complete_album_is_not_paged_again(
     )
 
     assert gateway.album_track_calls == []
+
+
+# --- a playlist that cannot be read ------------------------------------------
+
+
+def playlists_named(library: FakeLibraryGateway, *names: str) -> None:
+    library.playlists = [make_playlist(name) for name in names]
+
+
+async def test_an_unreadable_playlist_is_stepped_over(
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    playlists_named(library, "locked", "open")
+    library.playlist_items = {
+        "locked": [make_playlist_track(make_track(), position=1)],
+        "open": [],
+    }
+    library.playlist_failures = {"locked": ScraperError("403 forbidden")}
+
+    report = await make_use_case().execute(ScanRequest(source=LibrarySource.my_playlists))
+
+    assert report.status is TaskStatus.partial
+    assert report.error is not None
+    assert "403 forbidden" in report.error
+    assert report.attempt_counters["playlists_failed"] == 1
+    assert set(repository.playlists) == {"locked", "open"}
+    # Half a listing is not a listing: nothing of it is stored or vouched for.
+    assert set(repository.playlist_tracks) == {"open"}
+    assert set(repository.item_snapshots) == {"open"}
+    assert TRACK_ID not in repository.tracks
+
+
+async def test_failures_in_a_row_end_the_run(
+    library: FakeLibraryGateway,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    names = [f"p{i}" for i in range(MAX_CONSECUTIVE_FAILURES + 1)]
+    playlists_named(library, *names)
+    library.playlist_failure = ScraperError("offline")
+
+    report = await make_use_case().execute(ScanRequest(source=LibrarySource.my_playlists))
+
+    assert report.status is TaskStatus.failed
+    assert library.items_requested == names[:MAX_CONSECUTIVE_FAILURES]
+    assert report.attempt_counters["playlists_failed"] == MAX_CONSECUTIVE_FAILURES
+
+
+async def test_a_success_resets_the_run_of_failures(
+    library: FakeLibraryGateway,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    names = [f"p{i}" for i in range(2 * MAX_CONSECUTIVE_FAILURES - 1)]
+    playlists_named(library, *names)
+    readable = names[MAX_CONSECUTIVE_FAILURES - 1]
+    library.playlist_failures = {n: ScraperError("403") for n in names if n != readable}
+
+    report = await make_use_case().execute(ScanRequest(source=LibrarySource.my_playlists))
+
+    assert report.status is TaskStatus.partial
+    assert library.items_requested == names
+
+
+async def test_a_lost_login_is_not_stepped_over(
+    library: FakeLibraryGateway,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    playlists_named(library, "first", "second")
+    library.playlist_failure = NotAuthorizedError("login revoked")
+
+    report = await make_use_case().execute(ScanRequest(source=LibrarySource.my_playlists))
+
+    assert report.status is TaskStatus.failed
+    assert library.items_requested == ["first"]
+
+
+async def test_a_spent_quota_is_not_stepped_over(
+    library: FakeLibraryGateway,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    playlists_named(library, "first", "second")
+    library.playlist_failure = make_quota_error()
+
+    report = await make_use_case().execute(ScanRequest(source=LibrarySource.my_playlists))
+
+    assert report.stop_reason is StopReason.quota
+    assert library.items_requested == ["first"]
+
+
+async def test_an_unreadable_playlist_does_not_use_up_the_playlist_budget(
+    library: FakeLibraryGateway,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    """Otherwise every run with a budget of one would retry it and reach nothing else."""
+    playlists_named(library, "locked", "open")
+    library.playlist_failures = {"locked": ScraperError("403")}
+    stop = StopController(RunLimits(max_units=1))
+
+    await make_use_case(stop=stop).execute(ScanRequest(source=LibrarySource.my_playlists))
+
+    assert library.items_requested == ["locked", "open"]

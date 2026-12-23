@@ -625,6 +625,8 @@ class FakeLibraryGateway:
     items_requested: list[str] = field(default_factory=list)
     # Raised on the first item walk, to stand in for an upstream refusal mid-sweep.
     playlist_failure: Exception | None = None
+    # Raised after a playlist's prepared items, so that the walk dies part way through.
+    playlist_failures: dict[str, Exception] = field(default_factory=dict)
 
     async def current_user_id(self) -> str:
         return self.user_id
@@ -666,6 +668,8 @@ class FakeLibraryGateway:
             raise self.playlist_failure
         for entry in self.playlist_items.get(playlist_id, []):
             yield entry
+        if playlist_id in self.playlist_failures:
+            raise self.playlist_failures[playlist_id]
 
 
 @dataclass
