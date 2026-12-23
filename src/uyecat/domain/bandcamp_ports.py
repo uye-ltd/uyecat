@@ -174,12 +174,16 @@ class BandcampRepository(Protocol):
         ...
 
     async def unfetched_releases(
-        self, account_id: int, *, limit: int | None = None
+        self,
+        account_id: int,
+        *,
+        after: tuple[BandcampItemType, int] | None = None,
+        limit: int | None = None,
     ) -> list[ListedRelease]:
         """Return the listed releases still to fetch, lowest ``(item_type, id)`` first.
 
         That is stubs, and after ``reset_sync_state`` also releases fetched before the reset.
-        Releases recorded as gone are never returned.
+        Releases recorded as gone are never returned. ``after`` keeps only the keys past it.
         """
         ...
 
@@ -201,7 +205,8 @@ class BandcampRepository(Protocol):
         """Re-open the listing (``--refresh``) without making fetched releases due again.
 
         Page 1, not completed, but full releases stay current; a re-walk only adds stubs for
-        releases that are new to the listing and fetches those.
+        releases that are new to the listing and fetches those. Refetches that an unfinished
+        ``--force`` still owes stay due.
         """
         ...
 

@@ -257,6 +257,13 @@ async def test_listing_pages_accumulate_and_advance_the_state(
     ]
     assert [r.id for r in await repo.unfetched_releases(1, limit=1)] == [1]
     assert await repo.unfetched_releases(2) == []
+    # The keyset cursor follows the same (item_type, id) order as the result.
+    assert [r.key for r in await repo.unfetched_releases(1, after=(ALBUM, 1))] == [
+        (ALBUM, 2),
+        (TRACK, 1),
+    ]
+    assert [r.key for r in await repo.unfetched_releases(1, after=(ALBUM, 2))] == [(TRACK, 1)]
+    assert await repo.unfetched_releases(1, after=(TRACK, 1)) == []
 
 
 async def test_gone_releases_are_not_due_until_the_state_is_reset(

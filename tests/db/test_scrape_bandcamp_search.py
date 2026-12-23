@@ -33,7 +33,7 @@ from uyecat.domain.bandcamp import (
     BandcampListingPage,
     BandcampSearchHit,
 )
-from uyecat.domain.errors import BandcampError
+from uyecat.domain.errors import BandcampError, BandcampParseError
 from uyecat.domain.models import TaskEntityRole, TaskKind, TaskStatus
 from uyecat.infra.db.bandcamp.models import (
     BandcampAccountRow,
@@ -139,15 +139,17 @@ def run_artist(
         *,
         strict: bool = False,
         with_features: bool = False,
+        force: bool = False,
+        limits: RunLimits = NO_LIMITS,
     ) -> BandcampReport:
         use_case = ScrapeBandcampUseCase(
             world,
             world,
             lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
-            stop=StopController(NO_LIMITS, meter=account_case.RunMeter(world)),
+            stop=StopController(limits, meter=account_case.RunMeter(world)),
         )
         return await use_case.execute_artist(
-            BandcampArtistRequest(name, strict=strict, with_features=with_features)
+            BandcampArtistRequest(name, strict=strict, with_features=with_features, force=force)
         )
 
     return go
@@ -508,3 +510,101 @@ async def test_strict_and_with_features_are_mutually_exclusive(
             BandcampArtistRequest("Artist Name", strict=True, with_features=True)
         )
     assert await release_keys(session_factory) == []
+
+
+async def task_links(
+    session_factory: async_sessionmaker[AsyncSession], report: BandcampReport
+) -> list[tuple[str, int]]:
+    async with session_factory() as session:
+        rows = await session.scalars(
+            select(BandcampTaskEntityRow).where(
+                BandcampTaskEntityRow.task_id == report.task_id,
+                BandcampTaskEntityRow.role == TaskEntityRole.member,
+            )
+        )
+        return sorted((row.entity_type, row.entity_id) for row in rows)
+
+
+async def test_a_failing_external_release_is_stepped_over(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    world = artist_world()
+    world.failures["release:album:20"] = BandcampParseError("garbled")
+
+    report: BandcampReport = await run_artist(world)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.partial
+    assert report.attempt_counters["releases_failed"] == 1
+    assert [row[:2] for row in await release_keys(session_factory)] == [
+        ("album", 5),
+        ("track", 30),
+    ]
+
+    del world.failures["release:album:20"]
+    report = await run_artist(world)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert world.count("release:album:20") == 2
+
+
+async def test_skipped_external_releases_are_linked_and_counted(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    world = artist_world()
+    await run_artist(world)  # type: ignore[misc]
+
+    report: BandcampReport = await run_artist(world)  # type: ignore[misc]
+
+    assert report.attempt_counters["releases_skipped"] == 2
+    assert await task_links(session_factory, report) == [("album", 20), ("track", 30)]
+
+
+async def test_a_gone_external_release_is_not_asked_again_without_force(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    world = artist_world()
+    world.missing.add((ALBUM, 20))
+    await run_artist(world)  # type: ignore[misc]
+
+    report: BandcampReport = await run_artist(world)  # type: ignore[misc]
+
+    assert world.count("release:album:20") == 1
+    assert report.attempt_counters["releases_skipped"] == 2
+    assert "releases_gone" not in report.counters
+    assert ("album", 20) in await task_links(session_factory, report)
+
+    await run_artist(world, force=True)  # type: ignore[misc]
+
+    assert world.count("release:album:20") == 2
+
+
+async def test_force_on_external_releases_survives_resume(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    world = artist_world()
+    await run_artist(world)  # type: ignore[misc]
+    forced: BandcampReport = await run_artist(  # type: ignore[misc]
+        world, force=True, limits=RunLimits(max_units=2)
+    )
+    assert forced.status is TaskStatus.partial
+    assert forced.task_id is not None
+    spec = await prepare_resume(
+        lambda _=None: SqlAlchemyUnitOfWork(session_factory),
+        forced.task_id,
+        False,
+        ScrapeRequest(reference=""),
+    )
+    assert isinstance(spec, BandcampResumeSpec)
+    assert isinstance(spec.request, BandcampArtistRequest)
+    use_case = ScrapeBandcampUseCase(
+        world,
+        world,
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+        stop=StopController(NO_LIMITS, meter=account_case.RunMeter(world)),
+    )
+
+    report = await use_case.execute_artist(spec.request, existing_task=spec.task)
+
+    assert report.status is TaskStatus.succeeded
+    assert world.count("release:album:20") == 2  # refetched before the stop, not again
+    assert world.count("release:track:30") == 2

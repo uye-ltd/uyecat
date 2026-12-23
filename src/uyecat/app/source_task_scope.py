@@ -240,9 +240,13 @@ class TaskScopedBandcampRepository:
     # --- plain delegation ---------------------------------------------------
 
     async def unfetched_releases(
-        self, account_id: int, *, limit: int | None = None
+        self,
+        account_id: int,
+        *,
+        after: tuple[BandcampItemType, int] | None = None,
+        limit: int | None = None,
     ) -> list[BandcampListedRelease]:
-        return await self._inner.unfetched_releases(account_id, limit=limit)
+        return await self._inner.unfetched_releases(account_id, after=after, limit=limit)
 
     async def get_sync_state(self, account_id: int) -> BandcampSyncState | None:
         return await self._inner.get_sync_state(account_id)

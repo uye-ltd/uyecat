@@ -120,6 +120,7 @@ def release_from(
         is_stub=row.is_stub,
         fetched_at=row.fetched_at,
         is_feature=row.is_feature,
+        gone_at=row.gone_at,
     )
 
 

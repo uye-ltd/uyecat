@@ -6,7 +6,11 @@ loses at most the unit in flight and **re-running the same command continues**:
 
 1. the account itself, unless it is already stored in full;
 2. its listing, page by page (``sync_state.next_page``);
-3. listed releases not fetched yet (stubs), a few per commit.
+3. listed releases not fetched yet (stubs), one per commit.
+
+Releases are fetched outside any transaction and committed one at a time. One that fails is
+counted and stepped over, so it cannot block the queue; it stays due for the next run.
+``MAX_CONSECUTIVE_FAILURES`` in a row end the run.
 
 A finished run has nothing in any queue, so running it again costs no requests. ``--force``
 restarts the listing and makes every listed release due for a refetch, and that too is
@@ -36,7 +40,7 @@ import structlog
 
 from uyecat.app.progress import NullProgressReporter
 from uyecat.app.source_task_scope import bandcamp_account, bandcamp_release
-from uyecat.app.stop import StopController, StopReason
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
 from uyecat.app.tasks import (
     REFRESHED,
     RESTARTED,
@@ -62,11 +66,11 @@ from uyecat.domain.bandcamp import (
 from uyecat.domain.bandcamp_ports import (
     BandcampFetcher,
     BandcampParser,
-    BandcampRepository,
     BandcampUnitOfWork,
     BandcampUnitOfWorkFactory,
 )
 from uyecat.domain.errors import (
+    BandcampBlockedError,
     BandcampError,
     BandcampNotFoundError,
     InvalidBandcampUrlError,
@@ -88,6 +92,7 @@ log = structlog.get_logger(__name__)
 # The public search endpoint returns at most this many results per filter; reaching it may
 # mean some releases were left out, so the run logs a warning rather than pretending otherwise.
 SEARCH_RESULT_CAP = 50
+RELEASES_FAILED = "releases_failed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,6 +305,7 @@ class ScrapeBandcampUseCase:
         self._clock = clock
         self._progress = progress or NullProgressReporter()
         self._progress_total = 0
+        self._failures = 0
 
     async def execute_account(
         self, request: BandcampAccountRequest, *, existing_task: ScrapeTask | None = None
@@ -413,6 +419,7 @@ class ScrapeBandcampUseCase:
             if resumed:
                 reopen(task)
             run = TaskRun(self._uow_factory, task, self._stop, self._clock)
+            self._failures = 0
             await run.start()
             report.status = await self._guarded(report, run, work)
             await run.close(report.status, report.error)
@@ -437,9 +444,14 @@ class ScrapeBandcampUseCase:
             failed = True
             report.error = str(exc)
         report.stop_reason = self._stop.check()
+        missed = run.counters[RELEASES_FAILED]
+        if missed and report.error is None:
+            report.error = f"releases not fetched: {missed}; the next run tries them again"
         if failed:
             return TaskStatus.failed
-        return TaskStatus.succeeded if report.stop_reason is None else TaskStatus.partial
+        if report.stop_reason is not None or missed:
+            return TaskStatus.partial
+        return TaskStatus.succeeded
 
     def _stopped(self) -> bool:
         return self._stop.check() is not None
@@ -667,13 +679,32 @@ class ScrapeBandcampUseCase:
             return await uow.bandcamp.get_release(item_type, release_id)
 
     @staticmethod
-    def _current_release(stored: BandcampRelease | None, *, force: bool) -> bool:
-        return (
-            stored is not None
-            and not stored.is_stub
-            and stored.fetched_at is not None
-            and not force
-        )
+    def _current_release(stored: BandcampRelease | None, task: ScrapeTask) -> bool:
+        """Whether there is nothing to ask for: stored or gone, and ``--force`` not owed.
+
+        ``--force`` is read from the task, as a resumed request no longer carries it, and is
+        owed for what was last asked about before the task started.
+        """
+        if stored is None:
+            return False
+        if stored.gone_at is not None:
+            answered = stored.gone_at
+        elif not stored.is_stub and stored.fetched_at is not None:
+            answered = stored.fetched_at
+        else:
+            return False
+        return not task.params.get("force") or answered >= task.started_at
+
+    async def _record_failure(self, run: TaskRun, release_id: int, exc: ScraperError) -> None:
+        """Count a release that could not be fetched; re-raise when too many fail in a row."""
+        log.warning("could not fetch release", release_id=release_id, error=str(exc))
+        run.counters[RELEASES_FAILED] += 1
+        async with self._uow_factory(run.task.id) as uow:
+            await run.commit(uow)
+        self._progress.advance()
+        self._failures += 1
+        if self._failures == MAX_CONSECUTIVE_FAILURES:
+            raise exc
 
     async def _mark_search_gone(
         self,
@@ -715,8 +746,14 @@ class ScrapeBandcampUseCase:
         if not hit.url:
             return
         stored = await self._stored_release(run, item_type, hit.id)
-        if self._current_release(stored, force=request.force):
-            run.counters["releases_skipped"] += 1
+        if self._current_release(stored, run.task):
+            async with self._uow_factory(run.task.id) as uow:
+                await uow.provenance.link_entities(
+                    run.task.id,
+                    [bandcamp_release(item_type, hit.id, TaskEntityRole.member)],
+                )
+                run.counters["releases_skipped"] += 1
+                await run.commit(uow)
             self._progress.advance()
             return
         locator = BandcampLocator(
@@ -725,17 +762,15 @@ class ScrapeBandcampUseCase:
             item_type=item_type,
             item_id=hit.id,
         )
-        document: BandcampDocument | None = None
-        release: BandcampRelease | None = None
         try:
-            document = await self._fetcher.fetch(locator)
-        except BandcampNotFoundError:
-            pass
-        else:
-            release = self._parser.parse_release(document)
-        if release is not None and release.key != (item_type, hit.id):
-            log.warning("bandcamp search answered with another release", asked=hit.id)
-            release = None
+            fetched = await self._fetch_release(locator)
+        except (QuotaExhaustedError, BandcampBlockedError):
+            raise
+        except ScraperError as exc:
+            await self._record_failure(run, hit.id, exc)
+            return
+        self._failures = 0
+        release, document = fetched if fetched is not None else (None, None)
         is_feature = _artist_match(request.name, hit) == "feature"
         if release is not None and is_feature:
             release = replace(release, is_feature=True)
@@ -795,12 +830,13 @@ class ScrapeBandcampUseCase:
                 await self._link_target(uow, run, stored)
                 await run.commit(uow)
                 return stored
-            locator = BandcampLocator(kind=BandcampDocumentKind.account, url=request.url)
-            document = await self._fetcher.fetch(locator)
-            parsed = self._parser.parse_account(document)
-            if parsed is None:
-                raise BandcampNotFoundError(f"no account found at {request.url}")
-            account = replace(parsed, host=parsed.host or host)
+        locator = BandcampLocator(kind=BandcampDocumentKind.account, url=request.url)
+        document = await self._fetcher.fetch(locator)
+        parsed = self._parser.parse_account(document)
+        if parsed is None:
+            raise BandcampNotFoundError(f"no account found at {request.url}")
+        account = replace(parsed, host=parsed.host or host)
+        async with self._uow_factory(run.task.id) as uow:
             await uow.bandcamp.upsert_accounts([account])
             if request.store_raw_payloads:
                 await uow.bandcamp.upsert_raw_payloads(
@@ -809,7 +845,7 @@ class ScrapeBandcampUseCase:
             await self._link_target(uow, run, account)
             run.counters["account_fetched"] += 1
             await run.commit(uow)
-            return account
+        return account
 
     @staticmethod
     async def _link_target(uow: BandcampUnitOfWork, run: TaskRun, account: BandcampAccount) -> None:
@@ -873,74 +909,91 @@ class ScrapeBandcampUseCase:
     async def _fetch_releases(
         self, request: BandcampAccountRequest, account_id: int, run: TaskRun
     ) -> None:
+        """Fetch what is due, one release per commit, stepping over the ones that fail.
+
+        A failed release stays due for the next run; ``after`` keeps this one moving past it.
+        """
+        after: tuple[BandcampItemType, int] | None = None
         while True:
             async with self._uow_factory(run.task.id) as uow:
-                due = await uow.bandcamp.unfetched_releases(account_id, limit=self._release_batch)
-                if not due:
-                    return
-                handled: list[ListedRelease] = []
-                try:
-                    for listed in due:
-                        if self._stopped():
-                            break
-                        await self._fetch_release(uow.bandcamp, request, listed, run)
-                        handled.append(listed)
-                except ScraperError:
-                    # Keep what this batch already holds; the error is handled by the caller.
-                    await self._commit_releases(uow, run, handled)
-                    raise
-                await self._commit_releases(uow, run, handled)
-            if self._stopped():
+                due = await uow.bandcamp.unfetched_releases(
+                    account_id, after=after, limit=self._release_batch
+                )
+            if not due:
                 return
-
-    async def _commit_releases(
-        self, uow: BandcampUnitOfWork, run: TaskRun, handled: Sequence[ListedRelease]
-    ) -> None:
-        """Link the batch as members: they were listed, perhaps by an earlier task."""
-        links = [bandcamp_release(r.item_type, r.id, TaskEntityRole.member) for r in handled]
-        await uow.provenance.link_entities(run.task.id, links)
-        await run.commit(uow)
+            for listed in due:
+                if self._stopped():
+                    return
+                after = listed.key
+                try:
+                    fetched = await self._fetch_listed(listed)
+                except (QuotaExhaustedError, BandcampBlockedError):
+                    raise
+                except ScraperError as exc:
+                    await self._record_failure(run, listed.id, exc)
+                    continue
+                self._failures = 0
+                await self._store_listed(request, listed, fetched, run)
 
     async def _fetch_release(
-        self,
-        repo: BandcampRepository,
-        request: BandcampAccountRequest,
-        listed: ListedRelease,
-        run: TaskRun,
-    ) -> None:
+        self, locator: BandcampLocator
+    ) -> tuple[BandcampRelease, BandcampDocument] | None:
+        """Fetch the release the locator names; ``None`` when the source does not have it."""
+        try:
+            document = await self._fetcher.fetch(locator)
+        except BandcampNotFoundError:
+            return None
+        release = self._parser.parse_release(document)
+        if release is None:
+            return None
+        if release.key != (locator.item_type, locator.item_id):
+            # Never store one key's data under another, and never ask for it again.
+            log.warning("bandcamp answered with another release", asked=locator.item_id)
+            return None
+        return release, document
+
+    async def _fetch_listed(
+        self, listed: ListedRelease
+    ) -> tuple[BandcampRelease, BandcampDocument] | None:
         if not listed.url:
             raise BandcampError(
                 f"{listed.item_type.value} {listed.id} was listed without a URL, so it cannot be "
                 "fetched; the parser must give one for every listed release"
             )
-        locator = BandcampLocator(
-            kind=BandcampDocumentKind.release,
-            url=listed.url,
-            item_type=listed.item_type,
-            item_id=listed.id,
-        )
-        document: BandcampDocument | None = None
-        release: BandcampRelease | None = None
-        try:
-            document = await self._fetcher.fetch(locator)
-        except BandcampNotFoundError:
-            pass
-        else:
-            release = self._parser.parse_release(document)
-        if release is not None and release.key != listed.key:
-            # Never store one key's data under another, and never ask for it again.
-            log.warning("bandcamp answered with another release", asked=listed.id)
-            release = None
-        if release is None or document is None:
-            await repo.mark_gone(listed.item_type, listed.id)
-            run.counters["releases_gone"] += 1
-            self._progress.advance()
-            return
-        await repo.upsert_release(release)
-        if request.store_raw_payloads:
-            await repo.upsert_raw_payloads(
-                [BandcampRawPayload(_entity_type(release.item_type), release.id, document)]
+        return await self._fetch_release(
+            BandcampLocator(
+                kind=BandcampDocumentKind.release,
+                url=listed.url,
+                item_type=listed.item_type,
+                item_id=listed.id,
             )
-        run.counters["releases_fetched"] += 1
+        )
+
+    async def _store_listed(
+        self,
+        request: BandcampAccountRequest,
+        listed: ListedRelease,
+        fetched: tuple[BandcampRelease, BandcampDocument] | None,
+        run: TaskRun,
+    ) -> None:
+        async with self._uow_factory(run.task.id) as uow:
+            if fetched is None:
+                await uow.bandcamp.mark_gone(listed.item_type, listed.id)
+                run.counters["releases_gone"] += 1
+            else:
+                release, document = fetched
+                await uow.bandcamp.upsert_release(release)
+                if request.store_raw_payloads:
+                    await uow.bandcamp.upsert_raw_payloads(
+                        [BandcampRawPayload(_entity_type(release.item_type), release.id, document)]
+                    )
+                run.counters["releases_fetched"] += 1
+            # A member: it was listed, perhaps by an earlier task.
+            await uow.provenance.link_entities(
+                run.task.id,
+                [bandcamp_release(listed.item_type, listed.id, TaskEntityRole.member)],
+            )
+            await run.commit(uow)
         self._progress.advance()
-        self._stop.note_unit()
+        if fetched is not None:
+            self._stop.note_unit()

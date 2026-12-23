@@ -1,6 +1,7 @@
 """The Bandcamp use case against a real database and a fake fetcher and parser."""
 
 from collections.abc import Callable
+from typing import Self
 
 import pytest
 from sqlalchemy import func, select
@@ -26,11 +27,14 @@ from uyecat.app.scrape_bandcamp import (
 from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
 from uyecat.domain.bandcamp import (
     BandcampAccount,
+    BandcampDocument,
     BandcampListingPage,
+    BandcampLocator,
     ListedRelease,
 )
 from uyecat.domain.errors import (
     BandcampBlockedError,
+    BandcampParseError,
     QuotaExhaustedError,
 )
 from uyecat.domain.models import TaskStatus
@@ -480,17 +484,134 @@ async def test_an_answer_for_another_release_is_never_stored_under_the_asked_key
     assert ("album", 99) not in state["fetched"]  # type: ignore[operator]
 
 
-async def test_a_release_listed_without_a_url_fails_loudly(
-    run: Callable[..., object], world: FakeBandcamp
+async def test_a_release_listed_without_a_url_is_a_counted_failure(
+    run: Callable[..., object],
+    world: FakeBandcamp,
+    session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     world.pages = [
-        BandcampListingPage(releases=(ListedRelease(item_type=ALBUM, id=5),), has_more=False)
+        BandcampListingPage(
+            releases=(ListedRelease(item_type=ALBUM, id=4), listed(ALBUM, 5)), has_more=False
+        )
     ]
 
     report: BandcampReport = await run()  # type: ignore[misc]
 
+    assert report.status is TaskStatus.partial
+    assert report.attempt_counters["releases_failed"] == 1
+    assert (await stored(session_factory))["fetched"] == [("album", 5)]
+
+
+async def test_a_failing_release_is_stepped_over_and_tried_again_later(
+    run: Callable[..., object],
+    world: FakeBandcamp,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    world.failures["release:album:6"] = BandcampParseError("garbled")
+
+    report: BandcampReport = await run()  # type: ignore[misc]
+
+    assert report.status is TaskStatus.partial
+    assert report.stop_reason is None
+    assert report.error == "releases not fetched: 1; the next run tries them again"
+    assert report.attempt_counters["releases_failed"] == 1
+    assert world.count("release:album:6") == 1
+    assert (await stored(session_factory))["fetched"] == [("album", 5), ("track", 5)]
+
+    del world.failures["release:album:6"]
+    report = await run()  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert (await stored(session_factory))["fetched"] == EXPECTED_FETCHED
+
+
+def list_albums(world: FakeBandcamp, ids: range) -> None:
+    world.pages = [
+        BandcampListingPage(releases=tuple(listed(ALBUM, i) for i in ids), has_more=False)
+    ]
+    world.releases = {(ALBUM, i): full(ALBUM, i) for i in ids}
+
+
+async def test_five_failures_in_a_row_end_the_run(
+    run: Callable[..., object], world: FakeBandcamp
+) -> None:
+    list_albums(world, range(10, 17))
+    for i in range(10, 17):
+        world.failures[f"release:album:{i}"] = BandcampParseError("garbled")
+
+    report: BandcampReport = await run()  # type: ignore[misc]
+
     assert report.status is TaskStatus.failed
-    assert "without a URL" in (report.error or "")
+    assert report.error == "garbled"
+    assert report.attempt_counters["releases_failed"] == 5
+    assert world.count("release:") == 5
+
+
+async def test_a_success_resets_the_run_of_failures(
+    run: Callable[..., object], world: FakeBandcamp
+) -> None:
+    list_albums(world, range(10, 19))
+    for i in (10, 11, 12, 13, 15, 16, 17, 18):
+        world.failures[f"release:album:{i}"] = BandcampParseError("garbled")
+
+    report: BandcampReport = await run()  # type: ignore[misc]
+
+    assert report.status is TaskStatus.partial
+    assert report.attempt_counters["releases_failed"] == 8
+    assert report.counters["releases_fetched"] == 1
+
+
+async def test_nothing_is_fetched_inside_a_unit_of_work(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    held: list[str] = []
+    open_units = 0
+
+    class Unit(SqlAlchemyBandcampUnitOfWork):
+        async def __aenter__(self) -> Self:
+            nonlocal open_units
+            await super().__aenter__()
+            open_units += 1
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            nonlocal open_units
+            open_units -= 1
+            await super().__aexit__(*args)  # type: ignore[arg-type]
+
+    class Watching(FakeBandcamp):
+        async def fetch(self, locator: BandcampLocator) -> BandcampDocument:
+            if open_units:
+                held.append(locator.url)
+            return await super().fetch(locator)
+
+    world = Watching(**vars(build_world()))
+    use_case = ScrapeBandcampUseCase(
+        world,
+        world,
+        lambda task_id=None: Unit(session_factory, task_id=task_id),
+        stop=StopController(NO_LIMITS, meter=RunMeter(world)),
+    )
+
+    report = await use_case.execute_account(BandcampAccountRequest(ACCOUNT_URL))
+
+    assert report.status is TaskStatus.succeeded
+    assert held == []
+
+
+async def test_refresh_keeps_the_refetches_an_interrupted_force_still_owes(
+    run: Callable[..., object], world: FakeBandcamp
+) -> None:
+    await run()  # type: ignore[misc]
+    forced: BandcampReport = await run(  # type: ignore[misc]
+        BandcampAccountRequest(ACCOUNT_URL, force=True), limits=RunLimits(max_units=1)
+    )
+    assert forced.status is TaskStatus.partial
+
+    await run(BandcampAccountRequest(ACCOUNT_URL, refresh=True))  # type: ignore[misc]
+
+    assert world.count("release:album:6") == 2
+    assert world.count("release:track:5") == 2
 
 
 async def test_other_schemas_are_untouched(

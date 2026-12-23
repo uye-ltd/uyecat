@@ -9,8 +9,11 @@
   then unfetched releases in small commits. Re-running the same command resumes; `--force`
   restarts and refetches everything; `--refresh` re-walks the listing and fetches only new or
   unfinished releases; `--max-requests` / `--max-releases` and Ctrl-C stop cleanly; releases
-  that are gone are remembered. A refused access (`BandcampBlockedError`) ends the run as `failed`, keeping what
-  was committed, and is never retried.
+  that are gone are remembered. A release that fails to fetch or parse (or is listed without a
+  URL) is counted in `releases_failed` and stepped over: the run ends `partial` and the next run
+  tries it again; five failures in a row end the run as `failed`. A refused access
+  (`BandcampBlockedError`) ends the run as `failed` at once, keeping what was committed, and is
+  never retried.
 - `bandcamp artist <name>` resolves the account through Bandcamp's public search, walks that
   account, then searches albums and standalone tracks (tracks with no parent album) and fetches
   matching releases from other accounts too. `bandcamp label <name>` resolves the account and

@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import and_, delete, func, or_, select, tuple_, update
+from sqlalchemy import and_, delete, func, literal, or_, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from uyecat.domain.bandcamp import (
@@ -169,7 +169,11 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
         )
 
     async def unfetched_releases(
-        self, account_id: int, *, limit: int | None = None
+        self,
+        account_id: int,
+        *,
+        after: tuple[BandcampItemType, int] | None = None,
+        limit: int | None = None,
     ) -> list[ListedRelease]:
         statement = (
             select(BandcampReleaseRow)
@@ -194,6 +198,11 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
             )
             .order_by(BandcampReleaseRow.item_type, BandcampReleaseRow.id)
         )
+        if after is not None:
+            statement = statement.where(
+                tuple_(BandcampReleaseRow.item_type, BandcampReleaseRow.id)
+                > tuple_(literal(after[0].value), literal(after[1]))
+            )
         if limit is not None:
             statement = statement.limit(limit)
         return [mappers.listed_from(row) for row in (await self._session.scalars(statement))]
@@ -273,7 +282,6 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
                     "started_at": now,
                     "updated_at": now,
                     "completed_at": None,
-                    "refetch_before": None,
                 },
             )
         )
