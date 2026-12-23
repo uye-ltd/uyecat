@@ -4,9 +4,10 @@ from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 import structlog
 
-from uyecat.domain.errors import ScraperError
+from uyecat.domain.errors import PlaylistUnavailableError, ScraperError
 from uyecat.domain.models import (
     Album,
     Artist,
@@ -21,6 +22,7 @@ from uyecat.domain.models import (
 )
 from uyecat.infra.spotify import mappers
 from uyecat.infra.spotify.client import SpotifyHttpClient
+from uyecat.infra.spotify.errors import SpotifyApiError
 from uyecat.infra.spotify.pagination import iter_cursor_items, iter_items, iter_slots
 from uyecat.infra.spotify.parsing import parse
 from uyecat.infra.spotify.schemas import (
@@ -35,6 +37,7 @@ from uyecat.infra.spotify.schemas import (
 log = structlog.get_logger(__name__)
 
 PAGE_SIZE = 50
+_UNAVAILABLE = frozenset({httpx.codes.FORBIDDEN, httpx.codes.NOT_FOUND})
 
 
 class SpotifyLibraryGateway:
@@ -143,12 +146,7 @@ class SpotifyLibraryGateway:
         """Yield the playlist's tracks in order, skipping episodes and local files."""
         endpoint = f"/playlists/{playlist_id}/items"
         position = 0
-        async for item in iter_slots(
-            self._client,
-            endpoint,
-            page_size=self._page_size,
-            params={"market": self._market},
-        ):
+        async for item in self._playlist_slots(endpoint):
             position += 1
             if item is None:
                 continue
@@ -167,6 +165,20 @@ class SpotifyLibraryGateway:
                 added_by_id=entry.added_by.id if entry.added_by else None,
                 is_local=entry.is_local,
             )
+
+    async def _playlist_slots(self, endpoint: str) -> AsyncIterator[dict[str, Any] | None]:
+        try:
+            async for item in iter_slots(
+                self._client,
+                endpoint,
+                page_size=self._page_size,
+                params={"market": self._market},
+            ):
+                yield item
+        except SpotifyApiError as exc:
+            if exc.status_code in _UNAVAILABLE:
+                raise PlaylistUnavailableError(str(exc)) from exc
+            raise
 
     def _raw(
         self,

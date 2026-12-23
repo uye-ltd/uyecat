@@ -8,6 +8,7 @@ import pytest
 import respx
 
 from tests.spotify.conftest import BASE_URL
+from uyecat.domain.errors import PlaylistUnavailableError
 from uyecat.infra.spotify.client import SpotifyHttpClient
 from uyecat.infra.spotify.errors import SpotifyApiError
 from uyecat.infra.spotify.library_gateway import SpotifyLibraryGateway
@@ -169,6 +170,19 @@ async def test_one_playlist_is_fetched_directly(
 
     assert fetched.value.source_id.value == PLAYLIST_ID
     assert fetched.raw.endpoint == f"/playlists/{PLAYLIST_ID}"
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [403, 404])
+async def test_a_refused_playlist_is_told_apart_from_other_failures(
+    library: SpotifyLibraryGateway, status: int
+) -> None:
+    respx.get(f"{BASE_URL}/playlists/{PLAYLIST_ID}/items").mock(
+        return_value=httpx.Response(status, json={"error": {"message": "no"}})
+    )
+
+    with pytest.raises(PlaylistUnavailableError, match=str(status)):
+        _ = [entry async for entry in library.iter_playlist_items(PLAYLIST_ID)]
 
 
 @respx.mock

@@ -111,8 +111,9 @@ uv run uyecat library playlists --max-playlists 20
 
 A playlist whose tracks cannot be read (refused, or gone) is stepped over and counted in
 `playlists_failed`; the run ends `partial`, its stored tracks stay as they were, and the next run
-tries it again. It does not count towards `--max-playlists`. Five failures in a row end the run as
-`failed`, since that usually means the network or the login.
+tries it again. Neither these nor unchanged playlists count towards `--max-playlists`, so repeating
+the command always moves on. Five other failures in a row (not refusals of one playlist) end the run
+as `failed`, since that usually means the network or the login.
 
 ## Stopping, resuming and budgets
 

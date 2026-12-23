@@ -32,7 +32,7 @@ from uyecat.app.scan_library import (
     ScanRequest,
 )
 from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, RunLimits, StopController, StopReason
-from uyecat.domain.errors import NotAuthorizedError, ScraperError
+from uyecat.domain.errors import NotAuthorizedError, PlaylistUnavailableError, ScraperError
 from uyecat.domain.models import (
     ArtistCredit,
     EntityType,
@@ -585,6 +585,33 @@ async def test_failures_in_a_row_end_the_run(
     assert report.status is TaskStatus.failed
     assert library.items_requested == names[:MAX_CONSECUTIVE_FAILURES]
     assert report.attempt_counters["playlists_failed"] == MAX_CONSECUTIVE_FAILURES
+
+
+async def test_refused_playlists_side_by_side_do_not_hide_the_ones_behind_them(
+    library: FakeLibraryGateway,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    locked = [f"p{i}" for i in range(MAX_CONSECUTIVE_FAILURES + 1)]
+    playlists_named(library, *locked, "open")
+    library.playlist_failures = {n: PlaylistUnavailableError("403") for n in locked}
+
+    report = await make_use_case().execute(ScanRequest(source=LibrarySource.my_playlists))
+
+    assert report.status is TaskStatus.partial
+    assert library.items_requested == [*locked, "open"]
+    assert report.attempt_counters["playlists_failed"] == len(locked)
+
+
+async def test_repeating_a_budgeted_sweep_moves_past_unchanged_playlists(
+    library: FakeLibraryGateway,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    playlists_named(library, "first", "second")
+    for _ in range(2):
+        stop = StopController(RunLimits(max_units=1))
+        await make_use_case(stop=stop).execute(ScanRequest(source=LibrarySource.my_playlists))
+
+    assert library.items_requested == ["first", "second"]
 
 
 async def test_a_success_resets_the_run_of_failures(

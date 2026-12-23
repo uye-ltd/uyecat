@@ -19,7 +19,12 @@ from uyecat.app.progress import NullProgressReporter
 from uyecat.app.quota import remember
 from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
 from uyecat.app.tasks import commit_progress, finish, guard_task, reopen
-from uyecat.domain.errors import NotAuthorizedError, QuotaExhaustedError, ScraperError
+from uyecat.domain.errors import (
+    NotAuthorizedError,
+    PlaylistUnavailableError,
+    QuotaExhaustedError,
+    ScraperError,
+)
 from uyecat.domain.harvest import Derived
 from uyecat.domain.models import (
     Album,
@@ -315,26 +320,36 @@ class ScanLibraryUseCase:
                 # still right, so the whole item walk is skipped.
                 harvest.skipped_playlists = 1
             else:
-                try:
-                    await self._harvest_playlist_tracks(harvest, playlist)
-                except (QuotaExhaustedError, NotAuthorizedError):
-                    raise
-                except ScraperError as exc:
-                    log.warning(
-                        "could not read playlist",
-                        playlist=playlist.source_id.value,
-                        error=str(exc),
-                    )
-                    harvest.unread = str(exc)
-                    failures += 1
-                else:
+                failure = await self._try_playlist_tracks(harvest, playlist)
+                if failure is None:
                     failures = 0
+                elif not isinstance(failure, PlaylistUnavailableError):
+                    # A refusal is about that playlist, and several may sit side by side; only
+                    # other errors in a row mean that nothing works.
+                    failures += 1
             yield harvest
             if failures == MAX_CONSECUTIVE_FAILURES:
                 raise ScraperError(f"{failures} playlists in a row failed: {harvest.unread}")
-            # One that failed is retried by every run, so it must not use up a budget.
-            if harvest.unread is None:
+            # Failed and unchanged ones come up in every run, so they must not use up a budget,
+            # or a repeated run would never get past them.
+            if harvest.unread is None and not harvest.skipped_playlists:
                 self._stop.note_unit()
+
+    async def _try_playlist_tracks(
+        self, harvest: Harvest, playlist: Playlist
+    ) -> ScraperError | None:
+        """Read the items, returning the error of a playlist that is to be stepped over."""
+        try:
+            await self._harvest_playlist_tracks(harvest, playlist)
+        except (QuotaExhaustedError, NotAuthorizedError):
+            raise
+        except ScraperError as exc:
+            log.warning(
+                "could not read playlist", playlist=playlist.source_id.value, error=str(exc)
+            )
+            harvest.unread = str(exc)
+            return exc
+        return None
 
     async def _harvest_one_playlist(self, request: ScanRequest) -> AsyncIterator[Harvest]:
         if not request.target:

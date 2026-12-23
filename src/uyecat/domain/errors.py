@@ -13,6 +13,10 @@ class ArtistNotFoundError(ScraperError):
     """No artist matches the supplied reference."""
 
 
+class PlaylistUnavailableError(ScraperError):
+    """The source will not hand over this playlist's items; others may still be readable."""
+
+
 class CatalogUnavailableError(ScraperError):
     """The catalog source could not be reached or refused the request."""
 
