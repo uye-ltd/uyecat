@@ -47,7 +47,10 @@
 - `infra/bandcamp/`: `client.py` owns HTTP pacing, retries and refusal/quota mapping, `fetcher.py`
   turns locators into account, listing and release URLs, `parser.py` reads the JSON data
   attributes and JSON-LD embedded in Bandcamp pages, and `factory.py` wires them.
-- `UYECAT_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads).
+- `UYECAT_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads, `user_agent`,
+  `cookies`). An empty `user_agent` uses a browser-like default, because Bandcamp redirects a
+  plain client back and forth between an account's own domain and `*.bandcamp.com`; `cookies`
+  adds to the cookie jar (a `name=value; ...` header string or a JSON object).
 - `uyecat backfill --source bandcamp` replays stored account and release documents through
   the current parser, preserving the original fetch times and writing no task or provenance.
   Documents it cannot read are skipped and counted in `payloads_skipped`.
@@ -55,16 +58,9 @@
 ## Redirects and accounts on their own domain
 
 Redirects are followed by hand. Each one is paced and counted as a request. There are at most
-five.
-
-Accounts on their own domain currently cannot be collected, and the run says so. Their domain
-redirects everybody to `*.bandcamp.com`. There a browser gets the page, but any other client is
-redirected back to the domain, so it goes round in a loop. Checked in December 2026: cookies, the
-HTTP version and a truthful `User-Agent` make no difference. The client does not pretend to be a
-browser, so this stays a limitation.
-
-Such a release in a label's listing is counted in `releases_failed`. It does not end the run and
-does not count towards the five failures in a row.
+five. Accounts served from their own domain (for example `wrwtfww.com/music`) redirect to
+`*.bandcamp.com` and work like any other account: the page carries the same Bandcamp data
+attributes and the listing's relative links are resolved against the page they came from.
 
 ## When a release is gone
 

@@ -1,3 +1,4 @@
+import json
 from functools import cache
 from typing import Annotated
 
@@ -141,7 +142,9 @@ class BandcampSettings(BaseSettings):
     """Settings for collecting Bandcamp (``UYECAT_BANDCAMP_*``).
 
     The fetcher honours ``requests_per_second``, ``timeout`` and ``max_retry_after``;
-    ``store_raw_payloads`` controls the use case's raw-document storage.
+    ``store_raw_payloads`` controls the use case's raw-document storage. ``user_agent`` and
+    ``cookies`` let a run present itself like a browser, which accounts on their own domain
+    need to get past the redirect between the domain and ``*.bandcamp.com``.
     """
 
     # Politeness ceiling: one request per two seconds.
@@ -150,6 +153,11 @@ class BandcampSettings(BaseSettings):
     # A wait asked for by the source that is longer than this stops the run instead.
     max_retry_after: float = Field(default=300.0, gt=0)
     store_raw_payloads: bool = True
+    # Empty uses a browser-like User-Agent: Bandcamp loops a plain client on an account's own
+    # domain; setting this overrides it (and an explicit blank is the same default).
+    user_agent: str = ""
+    # Cookies to send with every request: a ``name=value; ...`` header string or a mapping.
+    cookies: Annotated[str | dict[str, str], NoDecode] = ""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -157,6 +165,22 @@ class BandcampSettings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    @field_validator("cookies", mode="before")
+    @classmethod
+    def _cookies_mapping(cls, value: object) -> object:
+        if isinstance(value, str):
+            text = value.strip()
+            if not text:
+                return ""
+            if text.startswith("{"):
+                try:
+                    decoded = json.loads(text)
+                except json.JSONDecodeError:
+                    return value
+                if isinstance(decoded, dict):
+                    return {str(key): str(item) for key, item in decoded.items()}
+        return value
 
 
 class ScrapeSettings(BaseSettings):

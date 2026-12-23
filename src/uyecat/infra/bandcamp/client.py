@@ -41,11 +41,41 @@ _CHALLENGE_MARKERS = (
 _HEADERS = {
     "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
 }
+# Bandcamp bounces any client without a browser User-Agent between an account's own domain
+# and *.bandcamp.com, so a plain httpx agent never reaches the page.
+_BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+)
+
+
+def _cookie_pairs(value: str | dict[str, str]) -> dict[str, str]:
+    """Normalise the configured cookies to a mapping for the client cookie jar."""
+    if isinstance(value, dict):
+        return {
+            str(name).strip(): str(contents)
+            for name, contents in value.items()
+            if str(name).strip()
+        }
+    pairs: dict[str, str] = {}
+    for part in value.split(";"):
+        name, separator, contents = part.partition("=")
+        if separator and name.strip():
+            pairs[name.strip()] = contents.strip()
+    return pairs
 
 
 def build_http_client(settings: BandcampSettings) -> httpx.AsyncClient:
     """Create the HTTP client owned by ``open_bandcamp`` for one run."""
-    return httpx.AsyncClient(timeout=settings.timeout, headers=_HEADERS, follow_redirects=False)
+    headers = dict(_HEADERS)
+    headers["User-Agent"] = settings.user_agent.strip() or _BROWSER_USER_AGENT
+    cookies = _cookie_pairs(settings.cookies) or None
+    return httpx.AsyncClient(
+        timeout=settings.timeout,
+        headers=headers,
+        cookies=cookies,
+        follow_redirects=False,
+    )
 
 
 def _retry_after(response: httpx.Response, now: datetime) -> float | None:

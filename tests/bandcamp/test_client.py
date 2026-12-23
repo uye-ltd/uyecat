@@ -324,3 +324,42 @@ def test_http_client_uses_the_configured_timeout_and_accepts_html() -> None:
     assert http.timeout.read == 12.5
     assert not http.follow_redirects  # the client follows them itself, paced
     assert "text/html" in http.headers["Accept"]
+
+
+def test_default_user_agent_is_browser_like_and_override_is_honoured() -> None:
+    default = build_http_client(make_bandcamp_settings())
+    assert default.headers["User-Agent"].startswith("Mozilla/5.0")
+    custom = build_http_client(make_bandcamp_settings(user_agent="agent/1"))
+    assert custom.headers["User-Agent"] == "agent/1"
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "cookies",
+    ["cart=abc; theme=dark", {"cart": "abc", "theme": "dark"}],
+)
+async def test_cookies_and_browser_agent_survive_the_own_domain_redirect(
+    cookies: str | dict[str, str],
+) -> None:
+    http = build_http_client(make_bandcamp_settings(cookies=cookies))
+    client = BandcampHttpClient(
+        http,
+        make_bandcamp_settings(cookies=cookies),
+        bucket=AsyncTokenBucket(1000.0),
+        sleep=Sleeper(),
+    )
+    own = "https://wrwtfww.com/music"
+    canonical = "https://wereleasewhateverthefuckwewantrecords.bandcamp.com/music"
+    respx.get(own).mock(return_value=redirect(canonical))
+    canonical_route = respx.get(canonical).mock(return_value=httpx.Response(200, text="ok"))
+
+    try:
+        document = await client.get(own, endpoint="listing")
+    finally:
+        await http.aclose()
+
+    assert document.url == canonical
+    assert document.body == "ok"
+    request = canonical_route.calls.last.request
+    assert request.headers["User-Agent"].startswith("Mozilla/5.0")
+    assert "cart=abc" in request.headers["Cookie"]
