@@ -88,8 +88,9 @@ A CHECK allows exactly these pairs. A new kind needs a migration of that CHECK a
 
 - Counters are committed in the same transaction as the data they count. A resumed task adds to
   them; `attempt_counters` holds the last attempt alone.
-- Discogs and Bandcamp tasks also count `requests`. Running a finished collection again is a
-  `succeeded` task with zero of them.
+- Discogs and Bandcamp tasks also count `requests`. Running a finished Discogs collection,
+  `bandcamp account` or `bandcamp label --account-url` again is a `succeeded` task with zero of them.
+  `bandcamp release` always fetches, and `artist` and `label` by name repeat their searches.
 - Ctrl-C, a budget or a spent allowance gives `partial`, an error gives `failed` with its text. An
   unexpected error outside Spotify is recorded by its type only, since its text may quote stored data.
 - A run that cannot begin (a malformed URL, a fetcher that is not ready) leaves no task.
@@ -160,11 +161,12 @@ select entity_type, count(*) from spotify.task_entities where task_id = '...' gr
 | | `entity_type` | `target` | `member` | `discovered` |
 |---|---|---|---|---|
 | `discogs` | `artist`, `label`, `master`, `release` | The artist or label collected | Releases it lists, editions of listed masters included | Masters, credited artists, labels |
-| `bandcamp` | `account`, `album`, `track` | The account, or the single release | Releases the account lists | Sellers |
+| `bandcamp` | `account`, `album`, `track` | The account, or the single release | Releases the account lists, and those `artist` finds on other sellers | Sellers |
 
 Albums and tracks on Bandcamp are separate id spaces, so `album` and `track` are the two types of
-release; the tracks of an album are not linked. A run links what it listed or fetched itself: a
-re-run with nothing left to do links its target only. A catalog build links nothing.
+release; the tracks of an album are not linked. A run links what it listed or fetched itself: an
+`account` or `label` re-run with nothing left to do links its target only, while `artist` also links
+the already stored releases its search finds on other sellers. A catalog build links nothing.
 
 ## Backfilling from stored payloads
 
@@ -335,10 +337,14 @@ order by year, catno;
 the reset fails after dropping the tables, the copy stays and the next `db reset` restores it.
 `db downgrade` has no such protection: going below `ab1200000009` drops the decisions.
 Going below `ab1200000011` is refused, and changes nothing, while `ops.tasks` holds tasks of a source
-other than Spotify: the older schema has no place for them. `db reset` erases them on purpose.
+other than Spotify: the older schema has no place for them. Going below `ab1200000016` is refused the
+same way while it holds `bandcamp artist` or `label` tasks. `db reset` erases them on purpose.
 
 ## Raw payloads
 
 Every response is stored as JSONB alongside the normalised tables. A new field in the Spotify API
 can therefore be backfilled with SQL instead of a second scrape. Set
 `UYECAT_STORE_RAW_PAYLOADS=false` to turn this off.
+
+Bandcamp keeps the newest document of each account and release as text, not of listing or search
+pages. `UYECAT_BANDCAMP_STORE_RAW_PAYLOADS=false` turns that off.

@@ -386,7 +386,8 @@ the initial migration drops them explicitly in `downgrade()` via its `ENUM_TYPES
 and test its rows (`tests/db/test_catalog_views.py`). A new schema must be added to
 `MANAGED_SCHEMAS` in `migrations/env.py`. `db downgrade` below `ab1200000009` drops the match
 decisions; only `db reset` carries them across. Below `ab1200000011` it refuses while other sources
-have tasks; `db reset` lifts that through `Config.attributes`, which no command line can set.
+have tasks, and below `ab1200000016` while `bandcamp artist|label` tasks exist; `db reset` lifts both
+through `Config.attributes`, which no command line can set.
 
 ### Logging
 
