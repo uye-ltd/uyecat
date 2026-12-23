@@ -3,19 +3,25 @@
 from rich.markup import escape
 from rich.table import Table
 
-from uyecat.app.scrape_bandcamp import BandcampReport
+from uyecat.app.scrape_bandcamp import SEARCH_RESULT_CAPS, BandcampReport
 from uyecat.app.stop import StopReason
 from uyecat.cli.presentation.stops import add_stop_row, resume
-from uyecat.domain.bandcamp import BandcampAccountStatus, BandcampSearchHit
+from uyecat.domain.bandcamp import (
+    BandcampAccountStatus,
+    BandcampEntityType,
+    BandcampSearchHit,
+)
 from uyecat.utils.console import get_console
 
 console = get_console()
 
 _QUOTA_HINT = "Bandcamp asked for a longer wait than this run allows"
 _SEARCH_CAP_HINT = (
-    "Bandcamp search returns at most 50 results per filter; some matches may be missing. "
-    "Use --with-features to include feature-only releases, or --account-url/--account-id "
-    "to pin the account."
+    "Bandcamp search returns at most "
+    f"{SEARCH_RESULT_CAPS[BandcampEntityType.album]} albums, "
+    f"{SEARCH_RESULT_CAPS[BandcampEntityType.account]} accounts and "
+    f"{SEARCH_RESULT_CAPS[BandcampEntityType.track]} tracks for a query; some matches may be "
+    "missing. For a capped account search, pin the account with --account-url/--account-id."
 )
 
 

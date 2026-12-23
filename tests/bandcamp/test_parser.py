@@ -2,7 +2,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests.bandcamp.conftest import FROZEN_NOW, document, load, load_json
+from tests.bandcamp.conftest import FROZEN_NOW, document, load
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampDocument,
@@ -181,6 +181,27 @@ def test_listing_reads_next_page_links_and_the_highest_page_number() -> None:
     )
 
     assert (page.has_more, page.total_pages) == (True, 4)
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        '<a href="https://blog.example.com/music?page=400">news</a>',
+        '<a href="/merch?page=400">merch</a>',
+        '<a rel="next" href="/music">next</a>',
+        '<link rel="next" href="https://label.example.com/music?page=1">',
+    ],
+)
+def test_only_a_later_page_of_this_listing_continues_it(link: str) -> None:
+    page = parse_listing(
+        BandcampDocument(
+            url="https://label.example.com/music/",
+            body="<div data-band='{\"id\": 100}'></div>"
+            f'<ol data-client-items=\'[{{"type": "album", "id": 5}}]\'></ol>{link}',
+        )
+    )
+
+    assert (page.has_more, page.total_pages) == (False, 1)
 
 
 def test_listing_without_a_next_link_on_a_later_page_has_no_more() -> None:
@@ -377,52 +398,6 @@ def test_a_page_that_is_not_bandcamps_is_a_parse_error(
         parse(document("not_release", "https://label.example.com/album/missing"))
 
 
-def test_search_results_are_mapped_to_accounts_albums_and_tracks() -> None:
-    document = BandcampDocument(
-        url="https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
-        body=load_json("search"),
-        content_type="application/json",
-    )
-
-    hits = HtmlBandcampParser().parse_search(document)
-
-    assert hits == (
-        BandcampSearchHit(
-            kind=BandcampEntityType.account,
-            id=100,
-            name="Example Artist",
-            url="https://example.bandcamp.com",
-            location="UK",
-        ),
-        BandcampSearchHit(
-            kind=BandcampEntityType.album,
-            id=5,
-            name="Album Five",
-            url="https://label.example.com/album/five",
-            account_id=200,
-            account_name="Example Artist",
-        ),
-        BandcampSearchHit(
-            kind=BandcampEntityType.track,
-            id=30,
-            name="Standalone",
-            url="https://label.example.com/track/standalone",
-            account_id=200,
-            account_name="Example Artist",
-        ),
-        BandcampSearchHit(
-            kind=BandcampEntityType.track,
-            id=31,
-            name="Album Track",
-            url="https://label.example.com/track/album-track",
-            account_id=200,
-            account_name="Example Artist",
-            album_id=5,
-            album_name="Album Five",
-        ),
-    )
-
-
 def test_html_search_page_is_parsed_with_credits_and_pagination() -> None:
     page = HtmlBandcampParser().parse_search_page(
         BandcampDocument(
@@ -486,31 +461,45 @@ def test_html_search_page_on_the_last_page_has_no_more() -> None:
     assert (page.has_more, page.total_pages) == (False, 6)
 
 
-def test_json_search_page_reports_one_page() -> None:
-    page = HtmlBandcampParser().parse_search_page(
-        BandcampDocument(
-            url="https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic",
-            body=load_json("search"),
-            content_type="application/json",
-        )
+def search_document(body: str) -> BandcampDocument:
+    return BandcampDocument(
+        url="https://bandcamp.com/search?q=x", body=body, content_type="text/html"
     )
 
-    assert page.has_more is False
-    assert page.total_pages == 1
-    assert len(page.hits) == 4
+
+def test_a_search_without_hits_is_an_empty_page() -> None:
+    page = HtmlBandcampParser().parse_search_page(search_document(load("search_empty")))
+
+    assert (page.hits, page.has_more) == ((), False)
 
 
-def test_search_errors_and_malformed_results_are_parse_errors() -> None:
-    for body in (
-        "not json",
-        "[]",
-        '{"error": true, "error_message": "bad search"}',
-        '{"auto": {}}',
-    ):
-        with pytest.raises(BandcampParseError):
-            HtmlBandcampParser().parse_search(
-                BandcampDocument(url="https://bandcamp.com/search", body=body)
-            )
+def test_a_search_with_only_fans_is_not_an_error() -> None:
+    body = (
+        '<div class="results"><ul class="result-items">'
+        '<li class="searchresult data-search" data-search=\'{"type": "f", "id": 9}\'></li>'
+        "</ul></div>"
+    )
+
+    assert HtmlBandcampParser().parse_search_page(search_document(body)).hits == ()
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("<html><title>Just a moment...</title></html>", "no results block"),
+        ("<html><h1>Down for maintenance</h1></html>", "no results block"),
+        ("", "no results block"),
+        (
+            '<div class="results"><li class="searchresult data-search"></li>'
+            '<li class="searchresult data-search" data-search="nonsense"></li>'
+            '<li class="searchresult data-search" data-search="[1]"></li></div>',
+            "no readable data",
+        ),
+    ],
+)
+def test_a_page_that_is_not_a_search_result_is_a_parse_error(body: str, message: str) -> None:
+    with pytest.raises(BandcampParseError, match=message):
+        HtmlBandcampParser().parse_search_page(search_document(body))
 
 
 def test_parser_object_exposes_all_three_ports() -> None:
@@ -520,6 +509,4 @@ def test_parser_object_exposes_all_three_ports() -> None:
     assert parser.parse_release(doc) is not None
     assert parser.parse_listing(document("listing")) is not None
     assert parser.parse_account(document("account")) is not None
-    assert parser.parse_search(
-        BandcampDocument(url="https://bandcamp.com/search", body=load_json("search"))
-    )
+    assert parser.parse_search_page(search_document(load("search_html"))).hits

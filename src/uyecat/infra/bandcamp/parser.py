@@ -68,7 +68,6 @@ class _ListingItem:
 @dataclass(frozen=True, slots=True)
 class _Link:
     href: str
-    rel: frozenset[str] = frozenset()
     is_anchor: bool = False
 
 
@@ -206,8 +205,7 @@ class _BandcampHtmlScanner(HTMLParser):
         href = (values.get("href") or "").strip()
         if not href:
             return
-        rel = frozenset((values.get("rel") or "").lower().split())
-        self.data.links.append(_Link(href=href, rel=rel, is_anchor=tag == "a"))
+        self.data.links.append(_Link(href=href, is_anchor=tag == "a"))
 
     def _start_item(self, tag: str, values: dict[str, str | None]) -> None:
         raw_id = values.get("data-item-id")
@@ -309,6 +307,7 @@ class _SearchHtmlScanner(HTMLParser):
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
+        self.has_results = False
         self.items: list[_SearchResultItem] = []
         self.page_numbers: list[int] = []
         self._current: _SearchResultItem | None = None
@@ -324,6 +323,7 @@ class _SearchHtmlScanner(HTMLParser):
         values = {name.lower(): value for name, value in attrs}
         classes = frozenset((values.get("class") or "").split())
         created = False
+        self.has_results |= "results" in classes
         if tag == "li" and "searchresult" in classes:
             self._current = _SearchResultItem(raw_search=(values.get("data-search") or "").strip())
             self.items.append(self._current)
@@ -651,27 +651,24 @@ def _page_number(url: str) -> int | None:
     return number if number is not None and number > 0 else None
 
 
-def _listing_pagination(scan: _PageData, document: BandcampDocument) -> tuple[bool, int | None]:
-    """Whether a next page is linked, and the highest page number the markup names."""
+def _listing_pagination(scan: _PageData, document: BandcampDocument) -> tuple[bool, int]:
+    """Read whether a later page is linked, and the highest page number the markup names.
+
+    Only links to this listing count: a ``?page=`` link elsewhere says nothing about it.
+    """
     current = _page_number(document.url) or 1
-    observed = {current}
-    next_linked = False
+    host = _url_host(document.url)
+    path = urlsplit(document.url).path.rstrip("/")
+    highest = current
     for link in scan.links:
         try:
             resolved = urljoin(document.url, link.href)
+            same_path = urlsplit(resolved).path.rstrip("/") == path
         except ValueError:
             continue
-        page = _page_number(resolved)
-        if page is not None:
-            observed.add(page)
-        if "next" in link.rel:
-            next_linked = True
-    has_more = next_linked or any(page > current for page in observed)
-    if not has_more:
-        return False, max(observed)
-    if len(observed) > 1 or max(observed) > current:
-        return True, max(observed)
-    return True, None
+        if same_path and _url_host(resolved) == host:
+            highest = max(highest, _page_number(resolved) or current)
+    return highest > current, highest
 
 
 def _has_release_links(scan: _PageData, document: BandcampDocument) -> bool:
@@ -1143,50 +1140,6 @@ _SEARCH_KINDS = {
 }
 
 
-def _parse_search_json(document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
-    """Read the JSON returned by Bandcamp's autocomplete search endpoint."""
-    try:
-        payload = json.loads(document.body)
-    except json.JSONDecodeError as exc:
-        raise BandcampParseError(f"malformed search JSON: {exc.msg}") from exc
-    if not isinstance(payload, dict):
-        raise BandcampParseError("search response is not a JSON object")
-    if payload.get("error"):
-        message = _clean(payload.get("error_message")) or "search refused"
-        raise BandcampParseError(f"Bandcamp search failed: {message}")
-    auto = payload.get("auto")
-    if not isinstance(auto, dict) or not isinstance(auto.get("results"), list):
-        raise BandcampParseError("search response has no results list")
-
-    hits: dict[tuple[BandcampEntityType, int], BandcampSearchHit] = {}
-    for entry in auto["results"]:
-        if not isinstance(entry, dict):
-            continue
-        kind = _SEARCH_KINDS.get(_clean(entry.get("type")).lower())
-        entry_id = _as_int(entry.get("id"))
-        if kind is None or entry_id is None:
-            continue
-        root = _clean(entry.get("item_url_root"))
-        path = _clean(entry.get("item_url_path"))
-        url = path or root
-        if not url:
-            continue
-        hit = BandcampSearchHit(
-            kind=kind,
-            id=entry_id,
-            name=_clean(entry.get("name")),
-            url=url,
-            account_id=_as_int(entry.get("band_id")),
-            account_name=_clean(entry.get("band_name")),
-            album_id=_as_int(entry.get("album_id")),
-            album_name=_clean(entry.get("album_name")),
-            is_label=bool(entry.get("is_label")),
-            location=_clean(entry.get("location")),
-        )
-        hits.setdefault((kind, entry_id), hit)
-    return tuple(hits.values())
-
-
 def _search_credit(text: str) -> tuple[str, str]:
     """Split a search subhead into the credited account and its album name."""
     cleaned = _clean(text)
@@ -1205,22 +1158,34 @@ def _search_credit(text: str) -> tuple[str, str]:
     return cleaned, ""
 
 
-def _parse_search_html(document: BandcampDocument) -> BandcampSearchPage:
+def _search_data(item: _SearchResultItem) -> dict[str, Any] | None:
+    try:
+        raw = json.loads(item.raw_search)
+    except json.JSONDecodeError:
+        return None
+    return raw if isinstance(raw, dict) else None
+
+
+def parse_search_page(document: BandcampDocument) -> BandcampSearchPage:
+    """Read one page of search results.
+
+    A page without the results block, or whose results are all unreadable, is an interstitial
+    or a redesign; reading it as "nothing found" would be saved as the answer.
+    """
     scanner = _SearchHtmlScanner()
     try:
         scanner.feed(document.body)
         scanner.close()
     except Exception as exc:
         raise BandcampParseError(f"unreadable search document: {type(exc).__name__}") from exc
+    if not (scanner.has_results or scanner.items):
+        raise BandcampParseError("not a Bandcamp search page: it has no results block")
+    readable = [(item, raw) for item in scanner.items if (raw := _search_data(item)) is not None]
+    if scanner.items and not readable:
+        raise BandcampParseError("search results carry no readable data")
 
     hits: dict[tuple[BandcampEntityType, int], BandcampSearchHit] = {}
-    for item in scanner.items:
-        try:
-            raw = json.loads(item.raw_search)
-        except json.JSONDecodeError:
-            continue
-        if not isinstance(raw, dict):
-            continue
+    for item, raw in readable:
         kind = _SEARCH_KINDS.get(_clean(raw.get("type")).lower())
         entry_id = _as_int(raw.get("id"))
         if kind is None or entry_id is None:
@@ -1258,20 +1223,8 @@ def _parse_search_html(document: BandcampDocument) -> BandcampSearchPage:
     )
 
 
-def parse_search_page(document: BandcampDocument) -> BandcampSearchPage:
-    """Read one page of search results, JSON or HTML."""
-    if "html" in document.content_type.lower() or document.body.lstrip().startswith("<"):
-        return _parse_search_html(document)
-    return BandcampSearchPage(hits=_parse_search_json(document), has_more=False, total_pages=1)
-
-
-def parse_search(document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
-    """Read the hits of one search result document."""
-    return parse_search_page(document).hits
-
-
 class HtmlBandcampParser:
-    """Object-form adapter for the four parsing functions."""
+    """Object-form adapter for the parsing functions."""
 
     def parse_account(self, document: BandcampDocument) -> BandcampAccount | None:
         return parse_account(document)
@@ -1281,9 +1234,6 @@ class HtmlBandcampParser:
 
     def parse_release(self, document: BandcampDocument) -> BandcampRelease | None:
         return parse_release(document)
-
-    def parse_search(self, document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
-        return parse_search(document)
 
     def parse_search_page(self, document: BandcampDocument) -> BandcampSearchPage:
         return parse_search_page(document)

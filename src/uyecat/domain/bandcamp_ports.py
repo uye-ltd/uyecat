@@ -32,7 +32,6 @@ from uyecat.domain.bandcamp import (
     BandcampLocator,
     BandcampRawPayload,
     BandcampRelease,
-    BandcampSearchHit,
     BandcampSearchPage,
     ListedRelease,
     SyncState,
@@ -85,9 +84,9 @@ class BandcampFetcher(Protocol):
     ) -> BandcampDocument:
         """Search Bandcamp for an account, an album, a track, or every kind.
 
-        ``page`` counts from 1. The document body is whatever shape the source's search returns
-        (JSON or HTML); the parser gives it meaning with ``parse_search_page``. ``kind`` narrows
-        the search when the caller knows what it is looking for and is only a hint to the source.
+        ``page`` counts from 1. The document body is whatever shape the source's search
+        returns; the parser gives it meaning with ``parse_search_page``. ``kind`` narrows the
+        search when the caller knows what it is looking for and is only a hint to the source.
         """
         ...
 
@@ -141,27 +140,18 @@ class BandcampParser(Protocol):
         """
         ...
 
-    def parse_search(self, document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
-        """Read the hits of one search result document.
+    def parse_search_page(self, document: BandcampDocument) -> BandcampSearchPage:
+        """Read one page of search results, including whether another page follows.
 
         Hits may be accounts (with ``is_label`` and ``location``), albums, or tracks. A
         track hit whose ``album_id`` or ``album_name`` is set belongs to an album rather than
         being a standalone release; callers use that to avoid turning every album track into
-        another release.
+        another release. ``None`` ``total_pages`` means the source did not say; ``has_more``
+        is what callers follow. An empty page ends the search whatever ``has_more`` says.
 
         Raises:
-            BandcampParseError: the document is not readable at all.
-        """
-        ...
-
-    def parse_search_page(self, document: BandcampDocument) -> BandcampSearchPage:
-        """Read one page of search results, including whether another page follows.
-
-        ``None`` ``total_pages`` means the source did not say; ``has_more`` is what callers
-        follow. An empty page ends the search whatever ``has_more`` says.
-
-        Raises:
-            BandcampParseError: the document is not readable at all.
+            BandcampParseError: the document is not readable, or is not a search result of
+                the source. Such a page is not an empty search.
         """
         ...
 

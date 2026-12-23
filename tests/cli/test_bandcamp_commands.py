@@ -93,8 +93,10 @@ def patched(monkeypatch: pytest.MonkeyPatch, seen: Seen) -> Settings:
             seen.label = request
             return seen.report
 
-        async def search_accounts(self, name: str) -> tuple[BandcampSearchHit, ...]:
-            del name
+        async def search_accounts(
+            self, name: str, *, limit: int | None = None
+        ) -> tuple[BandcampSearchHit, ...]:
+            del name, limit
             return tuple(seen.search_hits or [])
 
     monkeypatch.setattr("uyecat.cli.runner.bandcamp_context", fake_context)
@@ -195,8 +197,9 @@ def test_a_capped_search_is_shown_with_a_hint(runner: CliRunner, seen: Seen) -> 
 
     output = _text(result.output)
     assert "search_capped yes" in output
-    assert "50" in output
-    assert "--with-features" in output
+    assert "100 albums" in output
+    assert "500 tracks" in output
+    assert "--with-features" not in output
     assert "--account-url" in output
 
 

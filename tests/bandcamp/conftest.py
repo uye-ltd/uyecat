@@ -11,10 +11,6 @@ def load(name: str) -> str:
     return (FIXTURES / f"{name}.html").read_text()
 
 
-def load_json(name: str) -> str:
-    return (FIXTURES / f"{name}.json").read_text()
-
-
 def document(name: str, url: str = "https://label.example.com") -> BandcampDocument:
     return BandcampDocument(
         url=url,

@@ -5,6 +5,7 @@ name back and answers from canned data. Nothing here knows any real page format.
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
@@ -27,12 +28,13 @@ from uyecat.domain.errors import BandcampNotFoundError, BandcampParseError
 ALBUM = BandcampItemType.album
 TRACK = BandcampItemType.track
 ACCOUNT_URL = "https://label.example.com"
+OTHER_URL = "https://other.example.com"
 LABEL_ID = 100
 BAND_ID = 200
 
 
-def release_url(item_type: BandcampItemType, release_id: int) -> str:
-    return f"{ACCOUNT_URL}/{item_type.value}/{release_id}"
+def release_url(item_type: BandcampItemType, release_id: int, site: str = ACCOUNT_URL) -> str:
+    return f"{site}/{item_type.value}/{release_id}"
 
 
 def listed(item_type: BandcampItemType, release_id: int, **kwargs: object) -> ListedRelease:
@@ -85,6 +87,7 @@ class FakeBandcamp:
         default_factory=dict
     )
     not_ready: Exception | None = None
+    on_search: Callable[[str], None] | None = None
 
     @property
     def request_count(self) -> int:
@@ -128,6 +131,8 @@ class FakeBandcamp:
         key = f"search:{query}"
         detailed = f"{key}:{kind.value}" if kind is not None else key
         self.calls.append(detailed if page == 1 else f"{detailed}:page={page}")
+        if self.on_search is not None:
+            self.on_search(self.calls[-1])
         if key in self.failures:
             raise self.failures[key]
         if detailed in self.failures:
@@ -163,14 +168,6 @@ class FakeBandcamp:
         kind, number = document.body.split(":")[1:]
         return self.releases.get((BandcampItemType(kind), int(number)))
 
-    def parse_search(self, document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
-        payload = json.loads(document.body)
-        query = payload["query"]
-        kind = payload.get("kind")
-        return tuple(
-            hit for hit in self.search_hits.get(query, []) if kind is None or hit.kind.value == kind
-        )
-
     def parse_search_page(self, document: BandcampDocument) -> BandcampSearchPage:
         payload = json.loads(document.body)
         query = payload["query"]
@@ -181,4 +178,7 @@ class FakeBandcamp:
             if 1 <= page <= len(pages):
                 return pages[page - 1]
             return BandcampSearchPage()
-        return BandcampSearchPage(hits=self.parse_search(document), has_more=False, total_pages=1)
+        hits = tuple(
+            hit for hit in self.search_hits.get(query, []) if not kind or hit.kind.value == kind
+        )
+        return BandcampSearchPage(hits=hits, has_more=False, total_pages=1)

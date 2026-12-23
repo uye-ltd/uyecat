@@ -1,6 +1,7 @@
 """Bandcamp name searches: all releases of an artist or label account in a real database."""
 
 from collections.abc import Callable
+from dataclasses import replace
 
 import pytest
 from sqlalchemy import select
@@ -11,6 +12,7 @@ from tests.app.fakes_bandcamp import (
     ALBUM,
     BAND_ID,
     LABEL_ID,
+    OTHER_URL,
     TRACK,
     FakeBandcamp,
     full,
@@ -21,6 +23,7 @@ from tests.db import test_scrape_bandcamp as account_case
 from uyecat.app.dto import ScrapeRequest
 from uyecat.app.resume import BandcampResumeSpec, prepare_resume
 from uyecat.app.scrape_bandcamp import (
+    SEARCH_RESULT_CAPS,
     BandcampArtistRequest,
     BandcampLabelRequest,
     BandcampReport,
@@ -65,8 +68,20 @@ def artist_world() -> FakeBandcamp:
         ],
         releases={
             (ALBUM, 5): full(ALBUM, 5, account_id=LABEL_ID, title="Own album"),
-            (ALBUM, 20): full(ALBUM, 20, account_id=BAND_ID, title="External album"),
-            (TRACK, 30): full(TRACK, 30, account_id=BAND_ID, title="External track"),
+            (ALBUM, 20): full(
+                ALBUM,
+                20,
+                account_id=BAND_ID,
+                url=release_url(ALBUM, 20, OTHER_URL),
+                title="External album",
+            ),
+            (TRACK, 30): full(
+                TRACK,
+                30,
+                account_id=BAND_ID,
+                url=release_url(TRACK, 30, OTHER_URL),
+                title="External track",
+            ),
         },
         search_hits={
             "Artist Name": [
@@ -81,39 +96,34 @@ def artist_world() -> FakeBandcamp:
                     5,
                     "Own album",
                     release_url(ALBUM, 5),
-                    account_id=LABEL_ID,
                     account_name="Artist Name",
                 ),
                 BandcampSearchHit(
                     BandcampEntityType.album,
                     20,
                     "External album",
-                    release_url(ALBUM, 20),
-                    account_id=BAND_ID,
+                    release_url(ALBUM, 20, OTHER_URL),
                     account_name="Artist Name",
                 ),
                 BandcampSearchHit(
                     BandcampEntityType.album,
                     21,
                     "Somebody else",
-                    release_url(ALBUM, 21),
-                    account_id=BAND_ID,
+                    release_url(ALBUM, 21, OTHER_URL),
                     account_name="Other Artist",
                 ),
                 BandcampSearchHit(
                     BandcampEntityType.track,
                     30,
                     "External track",
-                    release_url(TRACK, 30),
-                    account_id=BAND_ID,
+                    release_url(TRACK, 30, OTHER_URL),
                     account_name="Artist Name",
                 ),
                 BandcampSearchHit(
                     BandcampEntityType.track,
                     31,
                     "Album track",
-                    release_url(TRACK, 31),
-                    account_id=BAND_ID,
+                    release_url(TRACK, 31, OTHER_URL),
                     account_name="Artist Name",
                     album_id=20,
                 ),
@@ -122,7 +132,6 @@ def artist_world() -> FakeBandcamp:
                     5,
                     "Own standalone track",
                     release_url(TRACK, 5),
-                    account_id=LABEL_ID,
                     account_name="Artist Name",
                 ),
             ]
@@ -225,7 +234,9 @@ async def test_artist_search_follows_all_result_pages(
     run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     world = artist_world()
-    world.releases[(ALBUM, 22)] = full(ALBUM, 22, account_id=BAND_ID, title="Page Two Album")
+    world.releases[(ALBUM, 22)] = full(
+        ALBUM, 22, account_id=BAND_ID, url=release_url(ALBUM, 22, OTHER_URL), title="Page Two Album"
+    )
     world.search_pages[("Artist Name", "album")] = (
         BandcampSearchPage(
             hits=(
@@ -233,8 +244,7 @@ async def test_artist_search_follows_all_result_pages(
                     BandcampEntityType.album,
                     20,
                     "External album",
-                    release_url(ALBUM, 20),
-                    account_id=BAND_ID,
+                    release_url(ALBUM, 20, OTHER_URL),
                     account_name="Artist Name",
                 ),
             ),
@@ -247,8 +257,7 @@ async def test_artist_search_follows_all_result_pages(
                     BandcampEntityType.album,
                     22,
                     "Page Two Album",
-                    release_url(ALBUM, 22),
-                    account_id=BAND_ID,
+                    release_url(ALBUM, 22, OTHER_URL),
                     account_name="Artist Name",
                 ),
             ),
@@ -265,32 +274,128 @@ async def test_artist_search_follows_all_result_pages(
     assert ("album", 22, "Page Two Album", BAND_ID) in await release_keys(session_factory)
 
 
-async def test_a_capped_search_is_counted_and_reported(
-    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
-) -> None:
-    world = artist_world()
-    hits = world.search_hits["Artist Name"]
-    hits.extend(
+def paged(hits: list[BandcampSearchHit]) -> tuple[BandcampSearchPage, ...]:
+    """Serve *hits* eighteen to a page, as Bandcamp does."""
+    chunks = [tuple(hits[start : start + 18]) for start in range(0, len(hits), 18)]
+    return tuple(
+        BandcampSearchPage(hits=chunk, has_more=number < len(chunks), total_pages=len(chunks))
+        for number, chunk in enumerate(chunks, start=1)
+    )
+
+
+def strangers(kind: BandcampEntityType, count: int) -> list[BandcampSearchHit]:
+    return [
         BandcampSearchHit(
-            BandcampEntityType.account,
+            kind,
             1000 + index,
             f"Other {index}",
             f"https://other{index}.example.com",
+            account_name=f"Other {index}",
         )
-        for index in range(49)
-    )
+        for index in range(count)
+    ]
+
+
+@pytest.mark.parametrize("short_by", [0, 1])
+@pytest.mark.parametrize("kind", list(BandcampEntityType))
+async def test_a_search_is_capped_once_all_its_pages_reach_the_cap(
+    run_artist: Callable[..., object], kind: BandcampEntityType, short_by: int
+) -> None:
+    world = artist_world()
+    own = [hit for hit in world.search_hits["Artist Name"] if hit.kind is kind]
+    filler = strangers(kind, SEARCH_RESULT_CAPS[kind] - short_by - len(own))
+    world.search_pages[("Artist Name", kind.value)] = paged(own + filler)
 
     report: BandcampReport = await run_artist(world)  # type: ignore[misc]
 
     assert report.status is TaskStatus.succeeded
-    assert report.counters["searches_capped"] == 1
-    assert report.search_capped is True
-    assert report.as_dict()["search_capped"] is True
-    assert await release_keys(session_factory) == [
-        ("album", 5, "Own album", LABEL_ID),
-        ("album", 20, "External album", BAND_ID),
-        ("track", 30, "External track", BAND_ID),
+    assert report.counters.get("searches_capped", 0) == 1 - short_by
+    assert report.search_capped is not bool(short_by)
+    assert report.as_dict()["search_capped"] is not bool(short_by)
+
+
+@pytest.mark.parametrize("searched", ["account", "album"])
+async def test_a_stop_between_search_pages_saves_no_part_of_the_search(
+    session_factory: async_sessionmaker[AsyncSession], searched: str
+) -> None:
+    world = artist_world()
+    kind = BandcampEntityType(searched)
+    own = [hit for hit in world.search_hits["Artist Name"] if hit.kind is kind]
+    world.search_pages[("Artist Name", searched)] = paged(own + strangers(kind, 30))
+    stop = StopController(NO_LIMITS, meter=account_case.RunMeter(world))
+    world.on_search = lambda _: stop.request(StopReason.interrupted) if searching() else None
+
+    def searching() -> bool:
+        return world.calls[-1] == f"search:Artist Name:{searched}"
+
+    def use_case(stop: StopController) -> ScrapeBandcampUseCase:
+        return ScrapeBandcampUseCase(
+            world,
+            world,
+            lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+            stop=stop,
+        )
+
+    first = await use_case(stop).execute_artist(BandcampArtistRequest("Artist Name"))
+
+    assert (first.status, first.stop_reason) == (TaskStatus.partial, StopReason.interrupted)
+    assert world.count(f"search:Artist Name:{searched}:page=2") == 0
+    async with session_factory() as session:
+        params = (await session.scalars(select(TaskRow))).one().params
+    assert "artist_releases" not in params
+    assert ("resolved_account_url" in params) is (searched != "account")
+
+    assert first.task_id is not None
+    spec = await prepare_resume(
+        lambda _=None: SqlAlchemyUnitOfWork(session_factory),
+        first.task_id,
+        False,
+        ScrapeRequest(reference=""),
+    )
+    assert isinstance(spec, BandcampResumeSpec)
+    assert isinstance(spec.request, BandcampArtistRequest)
+    world.on_search = None
+    again = StopController(NO_LIMITS, meter=account_case.RunMeter(world))
+
+    second = await use_case(again).execute_artist(spec.request, existing_task=spec.task)
+
+    assert second.status is TaskStatus.succeeded
+    assert world.count(f"search:Artist Name:{searched}:page=2") == 1
+    assert [row[:2] for row in await release_keys(session_factory)] == [
+        ("album", 5),
+        ("album", 20),
+        ("track", 30),
     ]
+
+
+@pytest.mark.parametrize(
+    ("limit", "interrupted", "requests", "expected"),
+    [(10, False, 1, 10), (20, False, 2, 20), (None, False, 3, 54), (None, True, 1, 18)],
+)
+async def test_preview_reads_no_more_pages_than_it_needs(
+    session_factory: async_sessionmaker[AsyncSession],
+    limit: int | None,
+    interrupted: bool,
+    requests: int,
+    expected: int,
+) -> None:
+    world = artist_world()
+    world.search_pages[("Artist Name", "account")] = paged(
+        strangers(BandcampEntityType.account, 54)
+    )
+    stop = StopController(NO_LIMITS, meter=account_case.RunMeter(world))
+    if interrupted:
+        stop.request(StopReason.interrupted)
+    use_case = ScrapeBandcampUseCase(
+        world,
+        world,
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+        stop=stop,
+    )
+
+    hits = await use_case.search_accounts("Artist Name", limit=limit)
+
+    assert (len(hits), world.request_count) == (expected, requests)
 
 
 async def test_artist_task_keeps_target_and_member_provenance(
@@ -555,24 +660,30 @@ async def test_stored_releases_left_after_the_budget_do_not_cut_a_run_short(
 
 def match_world() -> FakeBandcamp:
     world = artist_world()
-    world.releases[(ALBUM, 41)] = full(ALBUM, 41, account_id=BAND_ID, title="Collab")
-    world.releases[(ALBUM, 42)] = full(ALBUM, 42, account_id=BAND_ID, title="Song for Artist Name")
+    world.releases[(ALBUM, 41)] = full(
+        ALBUM, 41, account_id=BAND_ID, url=release_url(ALBUM, 41, OTHER_URL), title="Collab"
+    )
+    world.releases[(ALBUM, 42)] = full(
+        ALBUM,
+        42,
+        account_id=BAND_ID,
+        url=release_url(ALBUM, 42, OTHER_URL),
+        title="Song for Artist Name",
+    )
     world.search_hits["Artist Name"].extend(
         [
             BandcampSearchHit(
                 BandcampEntityType.album,
                 41,
                 "Collab",
-                release_url(ALBUM, 41),
-                account_id=BAND_ID,
+                release_url(ALBUM, 41, OTHER_URL),
                 account_name="Other Artist & Artist Name",
             ),
             BandcampSearchHit(
                 BandcampEntityType.album,
                 42,
                 "Song for Artist Name",
-                release_url(ALBUM, 42),
-                account_id=BAND_ID,
+                release_url(ALBUM, 42, OTHER_URL),
                 account_name="Other Artist",
             ),
         ]
@@ -692,11 +803,57 @@ async def test_skipped_external_releases_are_linked_and_counted(
     assert await task_links(session_factory, report) == [("album", 20), ("track", 30)]
 
 
+async def store_seller(session_factory: async_sessionmaker[AsyncSession]) -> None:
+    async with SqlAlchemyBandcampUnitOfWork(session_factory) as uow:
+        await uow.bandcamp.upsert_accounts(
+            [BandcampAccount(id=BAND_ID, host="other.example.com", name="Other")]
+        )
+        await uow.commit()
+
+
+async def test_a_gone_external_release_of_an_unknown_seller_is_only_counted(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    world = artist_world()
+    world.missing.add((ALBUM, 20))
+    del world.releases[(TRACK, 30)]
+    world.missing.add((TRACK, 30))
+
+    report: BandcampReport = await run_artist(world)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert report.counters["releases_gone"] == 2
+    assert [row[:2] for row in await release_keys(session_factory)] == [("album", 5)]
+    assert await task_links(session_factory, report) == [("album", 5)]
+
+
+@pytest.mark.parametrize("named_by_hit", [False, True])
+async def test_a_gone_external_release_is_recorded_for_its_seller(
+    run_artist: Callable[..., object],
+    session_factory: async_sessionmaker[AsyncSession],
+    named_by_hit: bool,
+) -> None:
+    world = artist_world()
+    world.missing.add((ALBUM, 20))
+    hits = world.search_hits["Artist Name"]
+    if named_by_hit:
+        world.search_hits["Artist Name"] = [
+            replace(hit, account_id=BAND_ID) if hit.id == 20 else hit for hit in hits
+        ]
+    else:
+        await store_seller(session_factory)
+
+    await run_artist(world)  # type: ignore[misc]
+
+    assert ("album", 20, "External album", BAND_ID) in await release_keys(session_factory)
+
+
 async def test_a_gone_external_release_is_not_asked_again_without_force(
     run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     world = artist_world()
     world.missing.add((ALBUM, 20))
+    await store_seller(session_factory)
     await run_artist(world)  # type: ignore[misc]
 
     report: BandcampReport = await run_artist(world)  # type: ignore[misc]

@@ -104,8 +104,7 @@ def _search(ctx: Context, query: str, limit: int) -> None:
     fmt = resolve_format(ctx)
 
     async def handler(context: BandcampContext) -> tuple[BandcampSearchHit, ...]:
-        hits = await _use_case(context).search_accounts(query)
-        return hits[:limit]
+        return await _use_case(context).search_accounts(query, limit=limit)
 
     hits = run_with_bandcamp(handler)
     payload = [

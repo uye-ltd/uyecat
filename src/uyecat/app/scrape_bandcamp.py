@@ -12,6 +12,9 @@ Releases are fetched outside any transaction and committed one at a time. One th
 counted and stepped over, so it cannot block the queue; it stays due for the next run.
 ``MAX_CONSECUTIVE_FAILURES`` in a row end the run.
 
+A search is asked about stopping between its pages, and an unfinished one saves nothing with
+the task, so a resume searches again.
+
 A request budget only takes effect after a run has stored something, because a budget spent on
 searches alone would be spent the same way by every re-run.
 
@@ -32,10 +35,10 @@ data they describe; ``bandcamp.sync_state`` is only the bookmark. A run that can
 malformed URL or a fetcher that is not ready, leaves no task.
 """
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Final
 from uuid import UUID, uuid4
 
 import structlog
@@ -98,9 +101,13 @@ from uyecat.domain.ports import ProgressReporter
 
 log = structlog.get_logger(__name__)
 
-# The public search endpoint returns at most this many results per filter; reaching it may
-# mean some releases were left out, so the run logs a warning rather than pretending otherwise.
-SEARCH_RESULT_CAP = 50
+# Bandcamp serves no more hits than this for one query; a search that reaches it may have left
+# some out, so the run says so.
+SEARCH_RESULT_CAPS: Final[Mapping[BandcampEntityType, int]] = {
+    BandcampEntityType.account: 100,
+    BandcampEntityType.album: 100,
+    BandcampEntityType.track: 500,
+}
 SEARCHES_CAPPED = "searches_capped"
 RELEASES_FAILED = "releases_failed"
 
@@ -190,6 +197,16 @@ class BandcampReport:
 
 def _entity_type(item_type: BandcampItemType) -> BandcampEntityType:
     return BandcampEntityType(item_type.value)
+
+
+def _served_by(hit: BandcampSearchHit, host: str) -> bool:
+    """Whether a hit that names no seller is on *host*, which makes it that account's own."""
+    if not host or hit.account_id is not None or not hit.url:
+        return False
+    try:
+        return host_of(hit.url) == host
+    except ScraperError:
+        return False
 
 
 async def _write_release(
@@ -417,46 +434,65 @@ class ScrapeBandcampUseCase:
 
     # -- search by name ------------------------------------------------------------------
 
-    async def search_accounts(self, name: str) -> tuple[BandcampSearchHit, ...]:
+    async def search_accounts(
+        self, name: str, *, limit: int | None = None
+    ) -> tuple[BandcampSearchHit, ...]:
         """Search Bandcamp accounts live without storing anything."""
         if not name.strip():
             raise BandcampError("Bandcamp search needs a non-empty name")
-        hits = await self._search(name, BandcampEntityType.account)
-        return tuple(hit for hit in hits if hit.kind is BandcampEntityType.account)
+        hits = await self._search(name, BandcampEntityType.account, limit=limit)
+        accounts = [hit for hit in hits or () if hit.kind is BandcampEntityType.account]
+        return tuple(accounts[:limit])
 
     async def _search(
         self,
         query: str,
-        kind: BandcampEntityType | None = None,
+        kind: BandcampEntityType,
         *,
         run: TaskRun | None = None,
-    ) -> tuple[BandcampSearchHit, ...]:
+        limit: int | None = None,
+    ) -> tuple[BandcampSearchHit, ...] | None:
+        """Read a search page by page, up to *limit* hits of *kind*.
+
+        ``None`` when a run is asked to stop between pages, as part of a search must not be
+        taken for its answer. A preview has no run and stores nothing, so it keeps what it has.
+        """
         found: dict[tuple[BandcampEntityType, int], BandcampSearchHit] = {}
         page_no = 1
-        capped = False
+        served = 0
         while True:
+            if page_no > 1 and self._stopped():
+                if run is not None:
+                    return None
+                break
             document = await self._fetcher.search(query, kind=kind, page=page_no)
             page = self._parser.parse_search_page(document)
+            served += len(page.hits)
             if run is not None:
                 run.counters["search_hits"] += len(page.hits)
             for hit in page.hits:
                 found.setdefault((hit.kind, hit.id), hit)
-            if len(page.hits) >= SEARCH_RESULT_CAP and not page.has_more:
-                capped = True
+            if limit is not None and sum(hit.kind is kind for hit in found.values()) >= limit:
                 break
-            if not page.has_more or not page.hits:
+            if not page.has_more:
+                if served >= SEARCH_RESULT_CAPS[kind]:
+                    self._note_capped(query, kind, run)
+                break
+            if not page.hits:
                 break
             page_no += 1
-        if capped:
-            if run is not None:
-                run.counters[SEARCHES_CAPPED] += 1
-            log.warning(
-                "bandcamp search reached the result cap; some matches may be omitted",
-                query=query,
-                kind=kind.value if kind is not None else "all",
-                cap=SEARCH_RESULT_CAP,
-            )
         return tuple(found.values())
+
+    @staticmethod
+    def _note_capped(query: str, kind: BandcampEntityType, run: TaskRun | None) -> None:
+        if run is not None:
+            run.counters[SEARCHES_CAPPED] += 1
+        log.warning(
+            "bandcamp search reached the result cap; some matches may be omitted",
+            query=query,
+            kind=kind.value,
+            cap=SEARCH_RESULT_CAPS[kind],
+        )
 
     async def _persist_task_params(self, run: TaskRun) -> None:
         async with self._uow_factory(run.task.id) as uow:
@@ -471,7 +507,8 @@ class ScrapeBandcampUseCase:
         account_url: str | None,
         account_id: int | None,
         run: TaskRun,
-    ) -> BandcampSearchHit:
+    ) -> BandcampSearchHit | None:
+        """Find the account to collect; ``None`` when stopped while searching for it."""
         resolved_url = run.task.params.get("resolved_account_url")
         resolved_id = run.task.params.get("resolved_account_id")
         if isinstance(resolved_url, str) and resolved_url and isinstance(resolved_id, int):
@@ -493,6 +530,8 @@ class ScrapeBandcampUseCase:
             )
         else:
             hits = await self._search(name, BandcampEntityType.account, run=run)
+            if hits is None:
+                return None
             if account_id is not None:
                 hit = next((candidate for candidate in hits if candidate.id == account_id), None)
             else:
@@ -523,6 +562,8 @@ class ScrapeBandcampUseCase:
             account_id=request.account_id,
             run=run,
         )
+        if account is None:
+            return
         report.account_id = account.id or None
         await self._run_account(
             BandcampAccountRequest(
@@ -548,6 +589,8 @@ class ScrapeBandcampUseCase:
             account_id=request.account_id,
             run=run,
         )
+        if account is None:
+            return
         report.account_id = account.id or None
         await self._run_account(
             BandcampAccountRequest(
@@ -585,13 +628,12 @@ class ScrapeBandcampUseCase:
         for entity_kind in (BandcampEntityType.album, BandcampEntityType.track):
             if self._stopped():
                 return None
-            for hit in await self._search(request.name, entity_kind, run=run):
-                if own_account_host and hit.account_id is None and hit.url:
-                    try:
-                        if host_of(hit.url) == own_account_host:
-                            continue
-                    except ScraperError:
-                        pass
+            hits = await self._search(request.name, entity_kind, run=run)
+            if hits is None:
+                return None
+            for hit in hits:
+                if _served_by(hit, own_account_host):
+                    continue
                 if not external_hit(
                     request.name,
                     entity_kind,
@@ -627,7 +669,7 @@ class ScrapeBandcampUseCase:
             self._progress.set_total(self._progress_total)
         for hit in hits:
             item_type = BandcampItemType(hit.kind.value)
-            if not await self._fetch_search_release(hit, item_type, request, run, own_account_id):
+            if not await self._fetch_search_release(hit, item_type, request, run):
                 return
 
     async def _stored_release(
@@ -674,26 +716,38 @@ class ScrapeBandcampUseCase:
         hit: BandcampSearchHit,
         item_type: BandcampItemType,
         stored: BandcampRelease | None,
-        seller_id: int,
         run: TaskRun,
     ) -> None:
-        stub = BandcampRelease(
-            item_type=item_type,
-            id=hit.id,
-            account_id=seller_id,
-            title=hit.name,
-            artist=hit.account_name,
-            url=hit.url,
-            is_stub=True,
-        )
+        """Count a searched release the source no longer has, and remember it if possible.
+
+        Remembering needs the seller, which a search hit does not name. With none known,
+        nothing is stored, at the cost of asking again in a later run.
+        """
         async with self._uow_factory(run.task.id) as uow:
-            if stored is None:
-                await uow.bandcamp.upsert_release(stub)
-            await uow.bandcamp.mark_gone(item_type, hit.id)
-            await uow.provenance.link_entities(
-                run.task.id,
-                [bandcamp_release(item_type, hit.id, TaskEntityRole.member)],
-            )
+            seller_id = hit.account_id
+            if seller_id is None and stored is not None:
+                seller_id = stored.account_id
+            if seller_id is None:
+                seller = await uow.bandcamp.get_account_by_host(host_of(hit.url))
+                seller_id = seller.id if seller is not None else None
+            if seller_id is not None:
+                if stored is None:
+                    await uow.bandcamp.upsert_release(
+                        BandcampRelease(
+                            item_type=item_type,
+                            id=hit.id,
+                            account_id=seller_id,
+                            title=hit.name,
+                            artist=hit.account_name,
+                            url=hit.url,
+                            is_stub=True,
+                        )
+                    )
+                await uow.bandcamp.mark_gone(item_type, hit.id)
+                await uow.provenance.link_entities(
+                    run.task.id,
+                    [bandcamp_release(item_type, hit.id, TaskEntityRole.member)],
+                )
             run.counters["releases_gone"] += 1
             await run.commit(uow)
         self._progressed = True
@@ -705,7 +759,6 @@ class ScrapeBandcampUseCase:
         item_type: BandcampItemType,
         request: BandcampArtistRequest,
         run: TaskRun,
-        own_account_id: int,
     ) -> bool:
         """Store or link one searched release. False when the run was asked to stop."""
         if not hit.url:
@@ -741,9 +794,8 @@ class ScrapeBandcampUseCase:
         is_feature = artist_match(request.name, hit) == "feature"
         if release is not None and is_feature:
             release = replace(release, is_feature=True)
-        seller_id = hit.account_id if hit.account_id is not None else own_account_id
         if release is None or document is None:
-            await self._mark_search_gone(hit, item_type, stored, seller_id, run)
+            await self._mark_search_gone(hit, item_type, stored, run)
             return True
         async with self._uow_factory(run.task.id) as uow:
             await _write_release(uow, release, document, raw=request.store_raw_payloads)
@@ -843,6 +895,7 @@ class ScrapeBandcampUseCase:
         if state is not None and state.completed_at is not None:
             return True
         page = state.next_page if state else 1
+        seen: set[tuple[BandcampItemType, int]] = set()
         while True:
             if self._stopped():
                 return False
@@ -858,8 +911,11 @@ class ScrapeBandcampUseCase:
                 recorded_page = page
                 self._progress_total = max(self._progress_total, run.counters["releases_listed"])
                 self._progress.set_total(self._progress_total)
-            # An empty page ends the listing whatever it claims, or it would never end.
-            has_more = listing.has_more and bool(listing.releases)
+            # A page with nothing new ends the listing whatever it claims: a source that
+            # ignores the page number would otherwise never end.
+            keys = {listed.key for listed in listing.releases}
+            has_more = listing.has_more and not keys <= seen
+            seen |= keys
             async with self._uow_factory(run.task.id) as uow:
                 await uow.bandcamp.record_listing_page(
                     account_id,

@@ -459,6 +459,25 @@ async def test_a_listing_that_ends_early_still_ends(
     assert world.count("listing:") == 2
 
 
+async def test_a_listing_that_repeats_its_page_ends(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    world = build_world()
+    page = BandcampListingPage(releases=(listed(ALBUM, 5),), has_more=True)
+    world.pages = [page, page, page]
+    use_case = ScrapeBandcampUseCase(
+        world,
+        world,
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+        stop=StopController(NO_LIMITS, meter=RunMeter(world)),
+    )
+
+    report = await use_case.execute_account(BandcampAccountRequest(ACCOUNT_URL))
+
+    assert report.status is TaskStatus.succeeded
+    assert world.count("listing:") == 2
+
+
 async def test_a_listing_that_shrinks_while_paged_ends_at_the_last_page(
     run: Callable[..., object],
     world: FakeBandcamp,
