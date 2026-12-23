@@ -123,7 +123,9 @@ class BandcampHttpClient:
                 return self._document(response, endpoint)
             if response.status_code == httpx.codes.TOO_MANY_REQUESTS:
                 retry_after = _retry_after(response, self._now())
-                if retry_after is None:
+                # A wait under a second never uses up the time budget (`0`, a past date),
+                # so like a missing header it counts as an attempt and backs off.
+                if retry_after is None or retry_after < 1:
                     retry_after = self._backoff_delay(attempt)
                     if last:
                         raise self._rate_limit_error(retry_after, endpoint or url)

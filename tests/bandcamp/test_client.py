@@ -170,6 +170,23 @@ async def test_a_long_retry_after_stops_as_quota_exhausted() -> None:
 
 
 @respx.mock
+@pytest.mark.parametrize("retry_after", ["0", "Thu, 01 Jan 2026 00:00:00 GMT", "0.001"])
+async def test_a_retry_after_that_waits_for_nothing_uses_up_the_retries(retry_after: str) -> None:
+    sleeper = Sleeper()
+    client = make_client(sleeper)
+    throttled = httpx.Response(429, headers={"Retry-After": retry_after})
+    # The success at the end caps the run: an endless retry fails the test instead of hanging it.
+    route = respx.get(URL).mock(side_effect=[*[throttled] * 10, httpx.Response(200, text="ok")])
+
+    with pytest.raises(BandcampRateLimitError):
+        await client.get(URL, endpoint="listing")
+
+    assert route.call_count == 4
+    assert len(sleeper.delays) == 3
+    assert all(delay >= 0.5 for delay in sleeper.delays)
+
+
+@respx.mock
 async def test_429_without_header_backs_off_and_retries() -> None:
     sleeper = Sleeper()
     client = make_client(sleeper, max_retry_after=300)
