@@ -220,6 +220,16 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
             .values(gone_at=self._clock())
         )
 
+    async def mark_feature(self, item_type: BandcampItemType, release_id: int) -> None:
+        await self._session.execute(
+            update(BandcampReleaseRow)
+            .where(
+                BandcampReleaseRow.item_type == item_type.value,
+                BandcampReleaseRow.id == release_id,
+            )
+            .values(is_feature=True)
+        )
+
     async def get_sync_state(self, account_id: int) -> SyncState | None:
         row = await self._session.get(BandcampSyncStateRow, account_id)
         if row is None:

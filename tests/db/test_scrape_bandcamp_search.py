@@ -24,6 +24,7 @@ from uyecat.app.dto import ScrapeRequest
 from uyecat.app.resume import BandcampResumeSpec, prepare_resume
 from uyecat.app.scrape_bandcamp import (
     SEARCH_RESULT_CAPS,
+    BandcampAccountRequest,
     BandcampArtistRequest,
     BandcampLabelRequest,
     BandcampReport,
@@ -957,3 +958,38 @@ async def execute(
     if isinstance(request, BandcampArtistRequest):
         return await case.execute_artist(request)
     return await case.execute_label(request)
+
+
+async def test_with_features_marks_a_release_already_stored_by_an_account_walk(
+    run_artist: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    release = match_world().releases[(ALBUM, 42)]
+    assert release is not None
+    seller = FakeBandcamp(
+        account=BandcampAccount(id=BAND_ID, host="other.example.com", name="Other"),
+        pages=[
+            BandcampListingPage(
+                releases=(replace(listed(ALBUM, 42), url=release.url),),
+                has_more=False,
+                total_pages=1,
+            )
+        ],
+        releases={(ALBUM, 42): release},
+    )
+    await use_case(session_factory, seller).execute_account(BandcampAccountRequest(OTHER_URL))
+    world = match_world()
+
+    report: BandcampReport = await run_artist(world, with_features=True)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert world.count("release:album:42") == 0
+    assert report.counters["feature_releases"] == 1
+    assert ("album", 42) in await task_links(session_factory, report)
+    async with session_factory() as session:
+        stored = await session.get(BandcampReleaseRow, ("album", 42))
+    assert stored is not None
+    assert stored.is_feature is True
+
+    again: BandcampReport = await run_artist(world, with_features=True)  # type: ignore[misc]
+
+    assert "feature_releases" not in again.counters

@@ -769,6 +769,7 @@ class ScrapeBandcampUseCase:
         if not hit.url:
             return True
         stored = await self._stored_release(run, item_type, hit.id)
+        is_feature = artist_match(request.name, hit) == "feature"
         if self._current_release(stored, run.task):
             async with self._uow_factory(run.task.id) as uow:
                 await uow.provenance.link_entities(
@@ -776,6 +777,14 @@ class ScrapeBandcampUseCase:
                     [bandcamp_release(item_type, hit.id, TaskEntityRole.member)],
                 )
                 run.counters["releases_skipped"] += 1
+                # Stored by a walk or a release command, which cannot tell a feature.
+                if (
+                    is_feature
+                    and stored is not None
+                    and not (stored.is_stub or stored.gone_at or stored.is_feature)
+                ):
+                    await uow.bandcamp.mark_feature(item_type, hit.id)
+                    run.counters["feature_releases"] += 1
                 await run.commit(uow)
             self._progress.advance()
             return True
@@ -796,7 +805,6 @@ class ScrapeBandcampUseCase:
             return True
         self._failures = 0
         release, document = fetched if fetched is not None else (None, None)
-        is_feature = artist_match(request.name, hit) == "feature"
         if release is not None and is_feature:
             release = replace(release, is_feature=True)
         if release is None or document is None:

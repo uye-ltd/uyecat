@@ -207,6 +207,10 @@ class BandcampRepository(Protocol):
         """Remember that a release does not exist (any more), so it is not asked again."""
         ...
 
+    async def mark_feature(self, item_type: BandcampItemType, release_id: int) -> None:
+        """Remember that a stored release was found as a feature of a searched artist."""
+        ...
+
     async def get_sync_state(self, account_id: int) -> SyncState | None: ...
 
     async def reset_sync_state(self, account_id: int) -> None:

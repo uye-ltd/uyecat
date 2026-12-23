@@ -237,6 +237,10 @@ class TaskScopedBandcampRepository:
         await self._inner.mark_gone(item_type, release_id)
         await self._link([bandcamp_release(item_type, release_id)])
 
+    async def mark_feature(self, item_type: BandcampItemType, release_id: int) -> None:
+        await self._inner.mark_feature(item_type, release_id)
+        await self._link([bandcamp_release(item_type, release_id)])
+
     # --- plain delegation ---------------------------------------------------
 
     async def unfetched_releases(
