@@ -188,6 +188,21 @@ def _entity_type(item_type: BandcampItemType) -> BandcampEntityType:
     return BandcampEntityType(item_type.value)
 
 
+async def _write_release(
+    uow: BandcampUnitOfWork,
+    release: BandcampRelease,
+    document: BandcampDocument,
+    *,
+    raw: bool,
+) -> None:
+    """Store a fetched release and, with *raw*, the document it was read from."""
+    await uow.bandcamp.upsert_release(release)
+    if raw:
+        await uow.bandcamp.upsert_raw_payloads(
+            [BandcampRawPayload(_entity_type(release.item_type), release.id, document)]
+        )
+
+
 class ScrapeBandcampUseCase:
     def __init__(
         self,
@@ -385,11 +400,7 @@ class ScrapeBandcampUseCase:
         report.item_type = release.item_type
         report.release_id = release.id
         async with self._uow_factory(run.task.id) as uow:
-            await uow.bandcamp.upsert_release(release)
-            if request.store_raw_payloads:
-                await uow.bandcamp.upsert_raw_payloads(
-                    [BandcampRawPayload(_entity_type(release.item_type), release.id, document)]
-                )
+            await _write_release(uow, release, document, raw=request.store_raw_payloads)
             await uow.provenance.link_entities(
                 run.task.id,
                 [bandcamp_release(release.item_type, release.id, TaskEntityRole.target)],
@@ -700,11 +711,7 @@ class ScrapeBandcampUseCase:
             await self._mark_search_gone(hit, item_type, stored, seller_id, run)
             return True
         async with self._uow_factory(run.task.id) as uow:
-            await uow.bandcamp.upsert_release(release)
-            if request.store_raw_payloads:
-                await uow.bandcamp.upsert_raw_payloads(
-                    [BandcampRawPayload(_entity_type(release.item_type), release.id, document)]
-                )
+            await _write_release(uow, release, document, raw=request.store_raw_payloads)
             await uow.provenance.link_entities(
                 run.task.id,
                 [bandcamp_release(release.item_type, release.id, TaskEntityRole.member)],
@@ -908,11 +915,7 @@ class ScrapeBandcampUseCase:
                 run.counters["releases_gone"] += 1
             else:
                 release, document = fetched
-                await uow.bandcamp.upsert_release(release)
-                if request.store_raw_payloads:
-                    await uow.bandcamp.upsert_raw_payloads(
-                        [BandcampRawPayload(_entity_type(release.item_type), release.id, document)]
-                    )
+                await _write_release(uow, release, document, raw=request.store_raw_payloads)
                 run.counters["releases_fetched"] += 1
             # A member: it was listed, perhaps by an earlier task.
             await uow.provenance.link_entities(

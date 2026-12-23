@@ -187,8 +187,6 @@ class _BandcampHtmlScanner(HTMLParser):
         content = values.get("content")
         if property_name and content is not None:
             data.meta.setdefault(property_name, content)
-        if "data-band-id" in values and data.band_id_attr is None:
-            data.band_id_attr = _as_int(values.get("data-band-id"))
 
     def _start_item(self, tag: str, values: dict[str, str | None]) -> None:
         raw_id = values.get("data-item-id")
@@ -484,10 +482,7 @@ def _listed_from_parts(
         if match is not None:
             raw_type, raw_number = match.groups()
             if parsed_type is None:
-                try:
-                    parsed_type = BandcampItemType(raw_type)
-                except ValueError:
-                    parsed_type = None
+                parsed_type = BandcampItemType(raw_type)
             if parsed_id is None:
                 parsed_id = int(raw_number)
     if parsed_type is None or parsed_id is None:
@@ -835,8 +830,6 @@ def parse_search(document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
         root = _clean(entry.get("item_url_root"))
         path = _clean(entry.get("item_url_path"))
         url = path or root
-        if not url and kind is BandcampEntityType.account:
-            url = root
         if not url:
             continue
         hit = BandcampSearchHit(
