@@ -65,6 +65,25 @@ def test_a_containing_name_is_refused_when_exact_is_required() -> None:
     assert picked("Amplify", [account(1, "Amplify Records")], exact=True) is None
 
 
+@pytest.mark.parametrize(
+    ("name", "account_name", "expected"),
+    [
+        ("Amplify", "Amplify Records", 1),
+        ("Amplify Records", "Amplify", 1),
+        ("Autechre", "Au", None),
+        ("Au", "Autechre", None),
+        ("Air", "Airhead", None),
+        ("Black Dog", "Black Sheep Dog", None),
+        ("Кино", "Группа Кино", 1),
+        ("Кино", "Киноклуб", None),
+    ],
+)
+def test_a_containing_name_is_made_of_whole_words(
+    name: str, account_name: str, expected: int | None
+) -> None:
+    assert picked(name, [account(1, account_name)]) == expected
+
+
 def release(
     *,
     kind: BandcampEntityType = BandcampEntityType.album,
@@ -99,6 +118,52 @@ def release(
 )
 def test_how_a_hit_names_the_artist(hit: BandcampSearchHit, expected: str | None) -> None:
     assert artist_match("Autechre", hit) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "account_name", "expected"),
+    [
+        ("Air", "Air & Friend", "collaboration"),
+        ("Air", "Friend, Air", "collaboration"),
+        ("Air", "Friend x Air", "collaboration"),
+        ("Air", "Friend VS. Air", "collaboration"),
+        ("Air", "Friend ft Air", "collaboration"),
+        ("Air", "Friend (feat. Air)", "collaboration"),
+        ("Air", "Air [featuring Friend]", "collaboration"),
+        ("Air", "Air Traffic Controller", None),
+        ("Air", "Airhead", None),
+        ("Air", "Fairmont", None),
+        ("Air", "Air (UK)", None),
+        ("Malcolm", "Malcolm X", None),
+        ("Malcolm X", "Malcolm X & Friend", "collaboration"),
+        ("Simon & Garfunkel", "Simon & Garfunkel, Friend", "collaboration"),
+        ("Simon & Garfunkel", "Simon and Garfunkel", "main"),
+        ("Simon & Garfunkel", "Garfunkel & Simon", None),
+        ("Кино", "Алиса / Кино", "collaboration"),
+        ("Кино", "Киноклуб", None),
+        ("!!!", "!!! + Friend", "collaboration"),
+    ],
+)
+def test_which_credits_are_collaborations(
+    name: str, account_name: str, expected: str | None
+) -> None:
+    assert artist_match(name, release(account_name=account_name)) == expected
+
+
+@pytest.mark.parametrize(
+    ("hit", "expected"),
+    [
+        (release(name="Air (Remix)"), "feature"),
+        (release(album_name="Songs for Air"), "feature"),
+        (release(name="Airhead"), None),
+    ],
+)
+def test_a_feature_is_whole_words_of_a_title(hit: BandcampSearchHit, expected: str | None) -> None:
+    assert artist_match("Air", hit) == expected
+
+
+def test_a_feature_does_not_span_the_track_and_album_titles() -> None:
+    assert artist_match("Bel Air", release(name="Bel", album_name="Air Songs")) is None
 
 
 def test_a_blank_name_matches_no_release() -> None:

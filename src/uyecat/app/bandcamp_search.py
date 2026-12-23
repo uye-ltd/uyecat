@@ -1,10 +1,36 @@
 """Pure decisions about Bandcamp search results: which to follow, and how to keep them."""
 
+import re
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Final
 
 from uyecat.domain.bandcamp import BandcampEntityType, BandcampSearchHit
 from uyecat.domain.normalization import normalize_name
+
+_BRACKETED_FEATURING: Final = re.compile(
+    r"[(\[]\s*((?:feat\.?|ft\.?|featuring)\s[^()\[\]]*)[)\]]", re.IGNORECASE
+)
+# Words split a credit only between two names, so the "X" of "Malcolm X & Friend" stays part
+# of the name.
+_CREDIT_SEPARATOR: Final = re.compile(
+    r"[,;/+&\u00d7|]"
+    r"|(?<=\s)(?:and|x|vs\.?|with|feat\.?|ft\.?|featuring)(?=\s+[^\s,;/+&\u00d7|])",
+    re.IGNORECASE,
+)
+
+
+def _is_word_run(part: Sequence[str], whole: Sequence[str]) -> bool:
+    """Whether *part* is a non-empty contiguous run of *whole*."""
+    size = len(part)
+    return bool(size) and any(
+        whole[start : start + size] == part for start in range(len(whole) - size + 1)
+    )
+
+
+def _credited_names(credit: str) -> list[str]:
+    unbracketed = _BRACKETED_FEATURING.sub(r" \1 ", credit)
+    keys = (normalize_name(part) for part in _CREDIT_SEPARATOR.split(unbracketed))
+    return [key for key in keys if key]
 
 
 def pick_account(
@@ -25,7 +51,13 @@ def pick_account(
         candidate = fold(hit.name)
         if hit.kind is not BandcampEntityType.account or not candidate:
             continue
-        if candidate == key or (contains and (key in candidate or candidate in key)):
+        if candidate == key or (
+            contains
+            and (
+                _is_word_run(key.split(), candidate.split())
+                or _is_word_run(candidate.split(), key.split())
+            )
+        ):
             ranked.append(((candidate != key, hit.is_label is not prefer_label), hit))
     return min(ranked, key=lambda item: item[0])[1] if ranked else None
 
@@ -74,13 +106,12 @@ def artist_match(name: str, hit: BandcampSearchHit) -> str | None:
     key = normalize_name(name)
     if not key:
         return None
-    account = normalize_name(hit.account_name)
-    if account == key:
+    if normalize_name(hit.account_name) == key:
         return "main"
-    if account and key in account:
+    if _is_word_run(_credited_names(name), _credited_names(hit.account_name)):
         return "collaboration"
-    title = normalize_name(f"{hit.name} {hit.album_name}")
-    if key in title:
+    titles = (hit.name, hit.album_name)
+    if any(_is_word_run(key.split(), normalize_name(title).split()) for title in titles):
         return "feature"
     return None
 

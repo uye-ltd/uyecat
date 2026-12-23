@@ -19,7 +19,7 @@
   matching releases from other accounts too. `bandcamp label <name>` resolves the account and
   walks its entire listing, which is how a label's own catalogue is collected.
 - The account is chosen by name, ignoring case and punctuation: an equal name beats one that
-  merely contains the other, and among those `label` prefers label accounts and `artist` the
+  merely contains the other as whole words ("Au" is not in "Autechre"), and among those `label` prefers label accounts and `artist` the
   others (a preference only, since not every label is flagged as one). If no name matches, the
   run fails instead of taking the first search result; `bandcamp search artist|label <name>`
   lists the candidates and `--account-url` picks one.
@@ -28,7 +28,8 @@
   resolved account and external search hits are saved on the task, so `task resume` does not
   repeat the searches. The public search endpoint caps each filter at 50 results; reaching
   the cap logs a warning and the account's own listing walk still covers its whole catalogue.
-  Artist search defaults to main credits and collaborations; `--strict` keeps only exact main
+  Artist search defaults to main credits and collaborations (the artist is one of the names in
+  a list such as "A & B" or "B feat. A"); `--strict` keeps only exact main
   artist matches, while `--with-features` also includes title-only guest/remix matches and marks
   those releases `is_feature = true` (reported as `feature_releases`).
 - `bandcamp status [--account <id|name|host>]` shows stored accounts and their listing
