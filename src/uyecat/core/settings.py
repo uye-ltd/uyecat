@@ -143,8 +143,9 @@ class BandcampSettings(BaseSettings):
 
     The fetcher honours ``requests_per_second``, ``timeout`` and ``max_retry_after``;
     ``store_raw_payloads`` controls the use case's raw-document storage. ``user_agent`` and
-    ``cookies`` let a run present itself like a browser, which accounts on their own domain
-    need to get past the redirect between the domain and ``*.bandcamp.com``.
+    ``cookies`` let a run present itself like a browser. Accounts on their own domain need that
+    of the User-Agent to get past the redirect between the domain and ``*.bandcamp.com``;
+    cookies are never sent to such a domain.
     """
 
     # Politeness ceiling: one request per two seconds.

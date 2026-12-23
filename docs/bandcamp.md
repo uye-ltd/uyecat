@@ -16,13 +16,14 @@
   never retried (the only second attempt is the optional TRAWL fallback below, inside the same
   fetch).
 - After a stopped run, `task resume <id>` is the way to go on after `--force` and for
-  `bandcamp artist`. Re-running a `--force` command starts over. Re-running an `artist` command
-  repeats the searches.
+  `bandcamp artist`. Re-running a `--force` command starts over. Re-running an `artist` or `label`
+  command repeats the searches; `--account-url` spares the account search, but `artist` still
+  searches for releases.
 - A request budget only takes effect once the run has stored something. So a run may spend a few
   requests more than `--max-requests`, but it does not stop with nothing done.
 - Accounts are read from `/music`, whatever URL of the account's host `bandcamp account` is
-  given. An account with one release redirects `/music` to that release. It is collected like
-  any other account.
+  given; a query string such as `?filter_band=` is ignored. An account with one release redirects
+  `/music` to that release. It is collected like any other account.
 - `bandcamp artist <name>` resolves the account through Bandcamp's public search, walks that
   account, then searches albums and standalone tracks (tracks with no parent album) and fetches
   matching releases from other accounts too. `bandcamp label <name>` resolves the account and
@@ -45,14 +46,16 @@
   Artist search defaults to main credits and collaborations (the artist is one of the names in
   a list such as "A & B" or "B feat. A"); `--strict` keeps only exact main
   artist matches, while `--with-features` also includes title-only guest/remix matches and marks
-  those releases `is_feature = true` (reported as `feature_releases`).
+  those releases `is_feature = true` (reported as `feature_releases`). One already stored is marked
+  too, and that run counts it in both `releases_skipped` and `feature_releases`.
 - `bandcamp status [--account <id|name|host>]` shows stored accounts and their listing
   progress/counts locally. Long runs draw a progress bar (`--output-format json` suppresses
   it); artist reports include `search_hits`, `external_releases`, `searches_capped` and
   `releases_skipped`. A task whose search hit a cap carries `search_capped = true`
   in JSON and an explicit warning/hint in text output.
 - Every run that begins is a task in `ops.tasks` with links in `bandcamp.task_entities`;
-  `task resume` continues one.
+  `task resume` continues one. A malformed URL, `--account-url` included, is refused before a task
+  exists.
 - `infra/bandcamp/`: `client.py` owns HTTP pacing, retries and refusal/quota mapping, `fetcher.py`
   turns locators into account, listing and release URLs, `parser.py` reads the JSON data
   attributes and JSON-LD embedded in Bandcamp pages, and `factory.py` wires them. The listing
@@ -63,17 +66,21 @@
 - `UYECAT_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads, `user_agent`,
   `cookies`, `trawl_url`, `trawl_timeout`). An empty `user_agent` uses a browser-like default,
   because Bandcamp redirects a plain client back and forth between an account's own domain and
-  `*.bandcamp.com`; `cookies` adds to the cookie jar (a `name=value; ...` header string or a
-  JSON object). They are sent only to `bandcamp.com` and its subdomains, never to an account's
-  own domain, which redirects to `*.bandcamp.com` anyway. When `UYECAT_BANDCAMP_TRAWL_URL` is
-  set (for example `http://trawl:8191`), a direct Bandcamp request answered with a refusal or challenge is
-  retried once through TRAWL's native `POST /scrape` endpoint, with `trawl_timeout` seconds as
-  its `maxTimeout` (our own timeout is that plus a margin); normal requests still go straight to
-  Bandcamp. The cookies go in the request's `cookies` field, since TRAWL drops a `Cookie`
-  header, and a challenge page it returns is still a refusal.
+  `*.bandcamp.com`; `cookies` adds to the cookie jar (a `name=value; ...` header string or a JSON
+  object; a value starting with `{` that is not valid JSON is a configuration error). They are sent
+  only to `bandcamp.com` and its subdomains, never to an account's own domain, which redirects to
+  `*.bandcamp.com` anyway. When `UYECAT_BANDCAMP_TRAWL_URL` is set (for example
+  `http://trawl:8191`), a direct Bandcamp request answered with a refusal or challenge is retried
+  once through TRAWL's native `POST /scrape` endpoint, with `trawl_timeout` seconds as its
+  `maxTimeout` (our own timeout is that plus a margin); normal requests still go straight to
+  Bandcamp. The cookies go in the request's `cookies` field, since TRAWL drops a `Cookie` header,
+  and a challenge page it returns is still a refusal. A failure of TRAWL itself (unreachable, an
+  error answer, no page) is an ordinary failure, not a refusal: for a release it counts in
+  `releases_failed`.
 - `uyecat backfill --source bandcamp` replays stored account and release documents through
   the current parser, preserving the original fetch times and writing no task or provenance.
-  Documents it cannot read are skipped and counted in `payloads_skipped`.
+  Documents it cannot read, or older than the stored row (a later run with raw payloads off), are
+  skipped and counted in `payloads_skipped`.
 
 ## Redirects and accounts on their own domain
 

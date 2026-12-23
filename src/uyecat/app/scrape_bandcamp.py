@@ -18,9 +18,9 @@ the task, so a resume searches again.
 A request budget only takes effect after a run has stored something, because a budget spent on
 searches alone would be spent the same way by every re-run.
 
-A finished run has nothing in any queue, so running it again costs no requests. ``--force``
-restarts the listing and makes every listed release due for a refetch, and that too is
-resumable by a plain re-run.
+A finished account run has nothing in any queue, so running it again costs no requests.
+``--force`` restarts the listing and makes every listed release due for a refetch, and that
+too is resumable by a plain re-run.
 
 A release the source no longer has (the fetcher says not found, or the parser returns
 ``None``) is recorded as gone, counted, and not asked for again; it does not fail the run.
