@@ -148,3 +148,30 @@ async def test_a_page_instead_of_json_is_reported(
 
     with pytest.raises(SpotifyAuthError, match="not JSON"):
         await provider.token()
+
+
+@respx.mock
+async def test_a_failure_without_a_message_names_its_type(
+    provider: ClientCredentialsTokenProvider,
+) -> None:
+    respx.post(TOKEN_URL).mock(side_effect=httpx.ConnectTimeout(""))
+
+    with pytest.raises(SpotifyAuthError, match=r"token request failed: ConnectTimeout$"):
+        await provider.token()
+
+
+@pytest.mark.parametrize("content_type", ["text/html; charset=utf-8", "text/plain"])
+@respx.mock
+async def test_an_html_refusal_is_reported_by_its_status(
+    provider: ClientCredentialsTokenProvider, content_type: str
+) -> None:
+    respx.post(TOKEN_URL).mock(
+        return_value=httpx.Response(
+            406,
+            text="<!DOCTYPE html><html><body>Not acceptable</body></html>",
+            headers={"content-type": content_type},
+        )
+    )
+
+    with pytest.raises(SpotifyAuthError, match=r"token request rejected with 406$"):
+        await provider.token()

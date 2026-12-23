@@ -35,7 +35,9 @@ async def request_token(
             response = await http.post(settings.token_url, data=data, headers=headers)
         except httpx.HTTPError as exc:
             if attempt == policy.max_retries:
-                raise SpotifyAuthError(f"token request failed: {exc}") from exc
+                # Timeouts often carry no message, so the type has to say what happened.
+                cause = ": ".join(filter(None, [type(exc).__name__, str(exc)]))
+                raise SpotifyAuthError(f"token request failed: {cause}") from exc
             reason = type(exc).__name__
         else:
             if response.status_code not in RETRIABLE_STATUS or attempt == policy.max_retries:
@@ -48,9 +50,9 @@ async def request_token(
 
 def _payload(response: httpx.Response) -> dict[str, Any]:
     if response.status_code != httpx.codes.OK:
-        raise SpotifyAuthError(
-            f"token request rejected with {response.status_code}: {error_message(response)}"
-        )
+        # An error page is markup, not a reason.
+        detail = "" if _is_html(response) else f": {error_message(response)}"
+        raise SpotifyAuthError(f"token request rejected with {response.status_code}{detail}")
     try:
         payload = response.json()
     except ValueError as exc:
@@ -58,3 +60,8 @@ def _payload(response: httpx.Response) -> dict[str, Any]:
     if not isinstance(payload, dict) or not payload.get("access_token"):
         raise SpotifyAuthError("token response contained no access_token")
     return payload
+
+
+def _is_html(response: httpx.Response) -> bool:
+    content_type = response.headers.get("content-type", "")
+    return "html" in content_type or response.text.lstrip().startswith("<")
