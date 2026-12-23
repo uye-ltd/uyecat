@@ -1,7 +1,6 @@
 """HTTP transport for Bandcamp pages: pacing, retries and refusal mapping."""
 
 import asyncio
-import random
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
@@ -14,15 +13,14 @@ from uyecat.core.settings import BandcampSettings
 from uyecat.domain.bandcamp import BandcampDocument
 from uyecat.domain.errors import BandcampBlockedError, BandcampNotFoundError
 from uyecat.infra.bandcamp.errors import BandcampHttpError, BandcampRateLimitError
+from uyecat.infra.http.client import RetryPolicy
 from uyecat.infra.http.ratelimit import AsyncTokenBucket
 
 log = structlog.get_logger(__name__)
 
 Sleep = Callable[[float], Awaitable[None]]
 
-MAX_RETRIES = 3
-BACKOFF_BASE = 0.5
-BACKOFF_MAX = 30.0
+_POLICY = RetryPolicy(max_retries=3, backoff_base=0.5, backoff_max=30.0)
 _RETRIABLE_STATUS = frozenset({429, *range(500, 600)})
 _BLOCKED_STATUS = frozenset({401, 403, 451})
 _NOT_FOUND_STATUS = frozenset({404, 410})
@@ -107,7 +105,7 @@ class BandcampHttpClient:
         attempt = 0
         rate_waited = 0.0
         while True:
-            last = attempt >= MAX_RETRIES
+            last = attempt >= _POLICY.max_retries
             try:
                 response = await self._send(method, url, payload)
             except httpx.HTTPError as exc:
@@ -126,7 +124,7 @@ class BandcampHttpClient:
                 # A wait under a second never uses up the time budget (`0`, a past date),
                 # so like a missing header it counts as an attempt and backs off.
                 if retry_after is None or retry_after < 1:
-                    retry_after = self._backoff_delay(attempt)
+                    retry_after = _POLICY.delay(attempt)
                     if last:
                         raise self._rate_limit_error(retry_after, endpoint or url)
                     attempt += 1
@@ -192,13 +190,8 @@ class BandcampHttpClient:
                 f"Bandcamp presented a challenge for {endpoint or str(response.url)}"
             )
 
-    @staticmethod
-    def _backoff_delay(attempt: int) -> float:
-        jitter = random.uniform(0, BACKOFF_BASE)  # noqa: S311 - not a security decision
-        return min(BACKOFF_MAX, BACKOFF_BASE * 2**attempt) + jitter
-
     async def _back_off(self, attempt: int, endpoint: str, reason: str) -> None:
-        delay = self._backoff_delay(attempt)
+        delay = _POLICY.delay(attempt)
         log.warning(
             "bandcamp request retry",
             endpoint=endpoint,
