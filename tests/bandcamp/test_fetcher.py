@@ -43,11 +43,8 @@ def fetcher(**overrides: object) -> HttpBandcampFetcher:
         ("https://label.example.com", 1, "https://label.example.com/music"),
         ("https://label.example.com/", 1, "https://label.example.com/music"),
         ("https://label.example.com/music", 1, "https://label.example.com/music"),
-        (
-            "https://label.example.com/music?from=x",
-            2,
-            "https://label.example.com/music?from=x&page=2",
-        ),
+        ("https://label.example.com/music?from=x", 2, "https://label.example.com/music?page=2"),
+        ("https://label.example.com/music?filter_band=123", 1, "https://label.example.com/music"),
         ("https://label.example.com/band?page=4", 1, "https://label.example.com/music"),
         ("https://label.example.com/album/five", 1, "https://label.example.com/music"),
         ("https://label.example.com/music/", 2, "https://label.example.com/music?page=2"),

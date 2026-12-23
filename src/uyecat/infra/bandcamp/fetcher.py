@@ -1,6 +1,6 @@
 """Transport for the ``BandcampFetcher`` port."""
 
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import urlencode, urlsplit, urlunsplit
 
 from uyecat.domain.bandcamp import (
     BandcampDocument,
@@ -28,14 +28,9 @@ def _validated(url: str) -> str:
 def listing_url(url: str, page: int) -> str:
     """Turn any URL of an account into its ``/music`` page: an account is a whole host."""
     parts = urlsplit(_validated(url))
-    query = [
-        (key, value)
-        for key, value in parse_qsl(parts.query, keep_blank_values=True)
-        if key != "page"
-    ]
-    if page > 1:
-        query.append(("page", str(page)))
-    return urlunsplit((parts.scheme, parts.netloc, "/music", urlencode(query), ""))
+    # Any other parameter, ``filter_band`` for one, may narrow what is listed.
+    query = urlencode({"page": page}) if page > 1 else ""
+    return urlunsplit((parts.scheme, parts.netloc, "/music", query, ""))
 
 
 class HttpBandcampFetcher:
