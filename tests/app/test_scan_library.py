@@ -11,6 +11,7 @@ from tests.app.fakes import (
     FakeGateway,
     FakeLibraryGateway,
     FakeUnitOfWork,
+    RecordingProgress,
 )
 from tests.db.factories import (
     ALBUM_ID,
@@ -639,3 +640,34 @@ async def test_an_unreadable_playlist_does_not_use_up_the_playlist_budget(
     await make_use_case(stop=stop).execute(ScanRequest(source=LibrarySource.my_playlists))
 
     assert library.items_requested == ["locked", "open"]
+
+
+# --- progress ----------------------------------------------------------------
+
+
+async def test_each_stored_batch_advances_the_progress(
+    library: FakeLibraryGateway,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("uyecat.app.scan_library.BATCH_SIZE", 2)
+    library.followed = [make_artist(source_id=sid(f"artist-{i}"), name=f"A{i}") for i in range(4)]
+    progress = RecordingProgress()
+
+    await make_use_case(progress=progress).execute(
+        ScanRequest(source=LibrarySource.followed_artists)
+    )
+
+    assert progress.calls == [("advance", 2), ("advance", 2)]
+
+
+async def test_each_playlist_advances_the_progress_by_one(
+    library: FakeLibraryGateway,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    playlists_named(library, "first", "second")
+    progress = RecordingProgress()
+
+    await make_use_case(progress=progress).execute(ScanRequest(source=LibrarySource.my_playlists))
+
+    assert progress.calls == [("advance", 1), ("advance", 1)]

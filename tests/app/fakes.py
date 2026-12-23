@@ -673,6 +673,19 @@ class FakeLibraryGateway:
 
 
 @dataclass
+class RecordingProgress:
+    """Remembers what a use case told its progress reporter."""
+
+    calls: list[tuple[str, int]] = field(default_factory=list)
+
+    def set_total(self, total: int) -> None:
+        self.calls.append(("total", total))
+
+    def advance(self, step: int = 1) -> None:
+        self.calls.append(("advance", step))
+
+
+@dataclass
 class FakeTokenStore:
     tokens: dict[str, UserToken] = field(default_factory=dict)
 

@@ -47,14 +47,16 @@ class RichProgressReporter:
         self._progress.stop()
 
     def set_total(self, total: int) -> None:
-        if self._task_id is None:
-            self._task_id = self._progress.add_task(self._label, total=total)
-        else:
-            self._progress.update(self._task_id, total=total)
+        self._progress.update(self._task(), total=total)
 
     def advance(self, step: int = 1) -> None:
-        if self._task_id is not None:
-            self._progress.advance(self._task_id, step)
+        self._progress.advance(self._task(), step)
+
+    def _task(self) -> TaskID:
+        # Some walks never learn their size; they still show a count, out of "?".
+        if self._task_id is None:
+            self._task_id = self._progress.add_task(self._label, total=None)
+        return self._task_id
 
 
 @contextmanager

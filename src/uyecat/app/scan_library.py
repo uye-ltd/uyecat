@@ -192,12 +192,17 @@ class ScanLibraryUseCase:
                 async for harvest in self._harvest(request):
                     await self._persist(task, request, harvest, counters)
                     unread = harvest.unread or unread
-                    if request.source not in (LibrarySource.my_playlists, LibrarySource.playlist):
-                        self._stop.note_unit(
+                    if request.source in (LibrarySource.my_playlists, LibrarySource.playlist):
+                        self._progress.advance(len(harvest.playlists))
+                    else:
+                        items = (
                             len(harvest.artists)
                             + len(harvest.albums)
                             + (len(harvest.tracks) if not harvest.albums else 0)
                         )
+                        if items:
+                            self._progress.advance(items)
+                        self._stop.note_unit(items)
                     if self._stop.check():
                         break
             except QuotaExhaustedError as exc:

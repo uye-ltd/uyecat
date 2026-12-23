@@ -6,7 +6,12 @@ from uuid import UUID
 
 import pytest
 
-from tests.app.fakes import FakeCatalogRepository, FakeGateway, FakeUnitOfWork
+from tests.app.fakes import (
+    FakeCatalogRepository,
+    FakeGateway,
+    FakeUnitOfWork,
+    RecordingProgress,
+)
 from tests.db.factories import (
     ALBUM_ID,
     GUEST_ID,
@@ -303,3 +308,21 @@ async def test_an_album_another_task_stored_is_confirmed_by_its_stored_label(
     assert report.status is TaskStatus.succeeded
     assert gateway.album_batches == []
     assert role_of(repository, ALBUM_ID) is TaskEntityRole.member
+
+
+# --- progress ----------------------------------------------------------------
+
+
+async def test_the_total_grows_with_the_candidates(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory
+) -> None:
+    gateway.label_hits[LABEL] = [
+        SearchPage(source_ids=(sid("a"), sid("b"))),
+        SearchPage(source_ids=(sid("c"),)),
+    ]
+    progress = RecordingProgress()
+    use_case = ScrapeLabelUseCase(gateway, uow_factory, batch_size=2, progress=progress)
+
+    await use_case.execute(LabelRequest(label=LABEL))
+
+    assert progress.calls == [("total", 2), ("advance", 2), ("total", 3), ("advance", 1)]
