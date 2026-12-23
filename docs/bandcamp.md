@@ -13,14 +13,16 @@
   without a URL) is counted in `releases_failed` and stepped over: the run ends `partial` and the
   next run tries it again; five failures in a row end the run as `failed`. A refused access
   (`BandcampBlockedError`) ends the run as `failed` at once, keeping what was committed, and is
-  never retried.
+  never retried (the only second attempt is the optional TRAWL fallback below, inside the same
+  fetch).
 - After a stopped run, `task resume <id>` is the way to go on after `--force` and for
   `bandcamp artist`. Re-running a `--force` command starts over. Re-running an `artist` command
   repeats the searches.
 - A request budget only takes effect once the run has stored something. So a run may spend a few
   requests more than `--max-requests`, but it does not stop with nothing done.
-- Accounts are read from `/music`. An account with one release redirects `/music` to that
-  release. It is collected like any other account.
+- Accounts are read from `/music`, whatever URL of the account's host `bandcamp account` is
+  given. An account with one release redirects `/music` to that release. It is collected like
+  any other account.
 - `bandcamp artist <name>` resolves the account through Bandcamp's public search, walks that
   account, then searches albums and standalone tracks (tracks with no parent album) and fetches
   matching releases from other accounts too. `bandcamp label <name>` resolves the account and
@@ -33,11 +35,13 @@
 - `bandcamp search artist|label <name>` prints live account candidates without writing.
   `--exact`, `--account-url` and `--account-id` pin the account for `artist`/`label`; the
   resolved account and external search hits are saved on the task, so `task resume` does not
-  repeat the searches. Search reads Bandcamp's HTML results page by page (the request carries
-  the empty `Cookie: identity` the page accepts) and follows the page list until the end, so an
-  artist's external albums and tracks are not limited to the JSON endpoint's 50 results. A
-  source that still returns one capped page of 50 is reported through `searches_capped` /
-  `search_capped`.
+  repeat the searches. Search reads Bandcamp's HTML result pages, 18 hits each,
+  following the page list (a request carries an empty `identity` cookie unless one is
+  configured, as a search without any is answered with a challenge).
+  Bandcamp serves at most 100 albums, 100 accounts and 500 tracks per query; reaching that is
+  reported through `searches_capped` / `search_capped`. A page that is not a results page is an
+  error, not an empty search. A run can be stopped between search pages; an unfinished search
+  is not saved and is repeated on resume.
   Artist search defaults to main credits and collaborations (the artist is one of the names in
   a list such as "A & B" or "B feat. A"); `--strict` keeps only exact main
   artist matches, while `--with-features` also includes title-only guest/remix matches and marks
@@ -45,7 +49,7 @@
 - `bandcamp status [--account <id|name|host>]` shows stored accounts and their listing
   progress/counts locally. Long runs draw a progress bar (`--output-format json` suppresses
   it); artist reports include `search_hits`, `external_releases`, `searches_capped` and
-  `releases_skipped`. A task whose search was capped at 50 results carries `search_capped = true`
+  `releases_skipped`. A task whose search hit a cap carries `search_capped = true`
   in JSON and an explicit warning/hint in text output.
 - Every run that begins is a task in `ops.tasks` with links in `bandcamp.task_entities`;
   `task resume` continues one.
@@ -60,10 +64,13 @@
   `cookies`, `trawl_url`, `trawl_timeout`). An empty `user_agent` uses a browser-like default,
   because Bandcamp redirects a plain client back and forth between an account's own domain and
   `*.bandcamp.com`; `cookies` adds to the cookie jar (a `name=value; ...` header string or a
-  JSON object). When `UYECAT_BANDCAMP_TRAWL_URL` is set (for example
-  `http://trawl:8191`), a direct Bandcamp request answered with a refusal or challenge is
+  JSON object). They are sent only to `bandcamp.com` and its subdomains, never to an account's
+  own domain, which redirects to `*.bandcamp.com` anyway. When `UYECAT_BANDCAMP_TRAWL_URL` is
+  set (for example `http://trawl:8191`), a direct Bandcamp request answered with a refusal or challenge is
   retried once through TRAWL's native `POST /scrape` endpoint, with `trawl_timeout` seconds as
-  its `maxTimeout`; normal requests still go straight to Bandcamp.
+  its `maxTimeout` (our own timeout is that plus a margin); normal requests still go straight to
+  Bandcamp. The cookies go in the request's `cookies` field, since TRAWL drops a `Cookie`
+  header, and a challenge page it returns is still a refusal.
 - `uyecat backfill --source bandcamp` replays stored account and release documents through
   the current parser, preserving the original fetch times and writing no task or provenance.
   Documents it cannot read are skipped and counted in `payloads_skipped`.
@@ -84,6 +91,10 @@ A release is recorded as `gone` only when:
 
 A page that is not Bandcamp's at all is a failure. The release stays due.
 
+A search hit names no seller. If a release found by `bandcamp artist` on another host is gone
+and neither a stored release nor a stored account of that host gives the seller, it is only
+counted in `releases_gone`, nothing is stored, and a later run asks about it again.
+
 ## The two extension points
 
 Both are written so the source can be pages, an official API or an export file: the interface
@@ -92,11 +103,10 @@ contains no HTML notion.
 - `BandcampFetcher.fetch(locator) -> BandcampDocument`: a locator (kind account / listing /
   release, a URL-like string, a page number) in, a text document out. It owns the transport,
   the rate limit (`requests_per_second`), the timeout and `request_count`.
-- `BandcampParser`: `parse_account`, `parse_listing`, `parse_release`, `parse_search` and
+- `BandcampParser`: `parse_account`, `parse_listing`, `parse_release` and
   `parse_search_page`, document in, domain object out. Search reads Bandcamp's HTML results
-  (pagination counted from `ul.pagelist`) as well as the JSON autocomplete shape; hits are
-  account, album and track references, with track hits carrying `album_id` or `album_name` when
-  they belong to an album.
+  (pagination counted from `ul.pagelist`); hits are account, album and track references, with
+  track hits carrying `album_id` or `album_name` when they belong to an album.
 
 The full contract (what `None` means, which errors to raise, how listing pagination works) is in
 the docstrings of `domain/bandcamp_ports.py`. Two points deserve repeating:

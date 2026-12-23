@@ -3,6 +3,8 @@
 import asyncio
 import json
 from collections.abc import Iterator
+from html import escape
+from typing import Any
 
 import httpx
 import pytest
@@ -57,6 +59,93 @@ async def _release_keys(dsn: str) -> list[tuple[str, int, bool, bool]]:
             return [tuple(row) for row in rows]
     finally:
         await engine.dispose()
+
+
+async def _query(dsn: str, sql: str) -> list[tuple[Any, ...]]:
+    engine = create_async_engine(dsn)
+    try:
+        async with engine.connect() as connection:
+            return [tuple(row) for row in await connection.execute(text(sql))]
+    finally:
+        await engine.dispose()
+
+
+def _attribute(value: object) -> str:
+    return escape(json.dumps(value))
+
+
+def _search_page(*hits: tuple[str, int, str, str], page_count: int = 1) -> str:
+    """Build a results page of ``(type, id, heading, url)`` hits; releases are by Band."""
+    items = "".join(
+        f'<li class="searchresult data-search" '
+        f'data-search="{_attribute({"type": kind, "id": hit_id})}"><div class="result-info">'
+        f'<div class="itemtype">{"ARTIST" if kind == "b" else "ALBUM"}</div>'
+        f'<div class="heading"><a href="{url}">{heading}</a></div>'
+        f'<div class="subhead">{"London" if kind == "b" else "by Band"}</div>'
+        f'<div class="itemurl">{url}</div></div></li>'
+        for kind, hit_id, heading, url in hits
+    )
+    results = (
+        f'<ul class="result-items">{items}</ul>'
+        if items
+        else '<div class="noresults-header">No matching results</div>'
+    )
+    pages = "".join(
+        f'<li><a class="pagenum" href="?page={number}">{number}</a></li>'
+        for number in range(1, page_count + 1)
+    )
+    return (
+        f'<html><body><div class="results">{results}</div>'
+        f'<ul class="pagelist">{pages}</ul></body></html>'
+    )
+
+
+def _release_page(release_id: int, title: str, seller_id: int) -> str:
+    tralbum = {
+        "item_type": "album",
+        "id": release_id,
+        "artist": "Band",
+        "current": {"id": release_id, "title": title, "selling_band_id": seller_id},
+    }
+    return f'<html><body><div data-tralbum="{_attribute(tralbum)}"></div></body></html>'
+
+
+_ACCOUNT_URL = "https://label.example.com"
+_MUSIC_PAGE = (
+    f'<html><body><div data-band="{_attribute({"id": 100, "name": "Band"})}"></div>'
+    '<ol><li data-item-id="album-5" data-band-id="100">'
+    '<a href="/album/five"><p class="title">Five</p></a></li></ol></body></html>'
+)
+_CHALLENGE_PAGE = "<html><head><title>Client Challenge</title></head><body></body></html>"
+
+
+def _artist_site(request: httpx.Request, *, challenged: bool = False) -> httpx.Response:
+    """Band's account, what search says about it, and releases sold by others."""
+    host, path = request.url.host, request.url.path
+    if host == "bandcamp.com":
+        kind = request.url.params["item_type"]
+        if kind == "b":
+            body = _search_page(("b", 100, "Band", _ACCOUNT_URL))
+        elif challenged:
+            body = _CHALLENGE_PAGE
+        elif kind == "t":
+            body = _search_page()
+        elif "page" not in request.url.params:
+            body = _search_page(("a", 5, "Five", f"{_ACCOUNT_URL}/album/five"), page_count=2)
+        else:
+            body = _search_page(
+                ("a", 7, "Seven", "https://other.example.org/album/seven"),
+                ("a", 8, "Eight", "https://unknown.example.net/album/eight"),
+                page_count=2,
+            )
+        return httpx.Response(200, text=body)
+    pages = {
+        ("label.example.com", "/music"): _MUSIC_PAGE,
+        ("label.example.com", "/album/five"): _release_page(5, "Five", 100),
+        ("other.example.org", "/album/seven"): _release_page(7, "Seven", 300),
+    }
+    page = pages.get((host, path))
+    return httpx.Response(404) if page is None else httpx.Response(200, text=page)
 
 
 @pytest.fixture
@@ -188,3 +277,43 @@ def test_a_refused_account_is_a_failed_task_and_exits_one(runner: CliRunner, dat
     counts = asyncio.run(_row_counts(database))
     assert counts["ops.tasks"] == 1
     assert counts["bandcamp.accounts"] == 0
+
+
+def test_artist_collects_the_account_and_releases_sold_by_others(
+    runner: CliRunner, database: str
+) -> None:
+    with respx.mock() as mock:
+        mock.route().mock(side_effect=_artist_site)
+        result = runner.invoke(app, ["--output-format", "json", "bandcamp", "artist", "Band"])
+        requests = [call.request for call in mock.calls]
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["status"] == "succeeded"
+    assert payload["account_id"] == 100
+    assert payload["counters"]["releases_gone"] == 1
+    assert payload["counters"]["external_releases"] == 1
+    assert asyncio.run(
+        _query(database, "SELECT id, account_id, is_stub FROM bandcamp.releases ORDER BY id")
+    ) == [(5, 100, False), (7, 300, False)]
+    searches = [request for request in requests if request.url.host == "bandcamp.com"]
+    assert [
+        (request.url.params["item_type"], request.url.params.get("page")) for request in searches
+    ] == [("b", None), ("a", None), ("a", "2"), ("t", None)]
+    assert all("identity=" in request.headers.get("cookie", "") for request in searches)
+    assert [request.url.path for request in requests].count("/music") == 1
+
+
+def test_a_challenge_instead_of_search_results_fails_and_saves_no_search(
+    runner: CliRunner, database: str
+) -> None:
+    with respx.mock() as mock:
+        mock.route().mock(side_effect=lambda request: _artist_site(request, challenged=True))
+        result = runner.invoke(app, ["bandcamp", "artist", "Band"])
+
+    assert result.exit_code == 1, result.output
+    ((status, params),) = asyncio.run(_query(database, "SELECT status, params FROM ops.tasks"))
+    assert status == "failed"
+    assert params["resolved_account_id"] == 100
+    assert "artist_releases" not in params
+    assert asyncio.run(_release_keys(database)) == [("album", 5, False, False)]

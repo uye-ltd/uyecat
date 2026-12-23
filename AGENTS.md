@@ -112,9 +112,11 @@ src/uyecat/
     spotify/                     auth (app-only), user_auth + pkce + callback (PKCE),
                                  token_endpoint, client, pagination, parsing, schemas, mappers,
                                  gateway (catalog), library_gateway (/me/*), refs
-    http/                        shared by every source: RetryingHttpClient, AsyncTokenBucket
+    http/                        RetryingHttpClient (Spotify, Discogs); RetryPolicy and
+                                 AsyncTokenBucket (every source)
     discogs/                     client (token, 429/5xx), schemas, mappers, gateway, errors
-    bandcamp/                    client, fetcher, parser, factory.open_bandcamp
+    bandcamp/                    client, fetcher, parser, cookies, trawl (optional fallback),
+                                 factory.open_bandcamp
     db/                          engine, models, identity, mappers, per-capability repositories,
                                  repository_set, uow_base, uow, token_store
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow

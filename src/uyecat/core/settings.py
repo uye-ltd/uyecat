@@ -156,7 +156,8 @@ class BandcampSettings(BaseSettings):
     # Empty uses a browser-like User-Agent: Bandcamp loops a plain client on an account's own
     # domain; setting this overrides it (and an explicit blank is the same default).
     user_agent: str = ""
-    # Cookies to send with every request: a ``name=value; ...`` header string or a mapping.
+    # Cookies for bandcamp.com and its subdomains only: a ``name=value; ...`` header string or
+    # a mapping.
     cookies: Annotated[str | dict[str, str], NoDecode] = ""
     # Optional TRAWL instance used only as a fallback when Bandcamp refuses or challenges a
     # direct request; empty keeps direct HTTP only.

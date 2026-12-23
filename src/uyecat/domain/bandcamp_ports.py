@@ -66,7 +66,8 @@ class BandcampFetcher(Protocol):
         Raises:
             BandcampNotFoundError: nothing exists there (the HTTP 404 equivalent).
             BandcampBlockedError: access is refused or challenged. The run stops, committed
-                work is kept, and it is **not** retried and not worked around.
+                work is kept, and the use case never retries. The fetcher raises it only after
+                any fallback it is configured with has failed too.
             QuotaExhaustedError: the source asks to be left alone for longer than this run
                 will wait; the run ends as ``partial`` and a re-run continues it.
             BandcampRedirectError: the URL redirects in a loop or too many times. Not
