@@ -115,7 +115,8 @@ class BandcampParser(Protocol):
         release answers, is a listing of that release.
 
         Raises:
-            BandcampParseError: the document is not readable at all.
+            BandcampParseError: the document is not readable, or is not a page of the source.
+                Such a page is not an empty listing.
         """
         ...
 
@@ -130,7 +131,8 @@ class BandcampParser(Protocol):
         wrong id.
 
         Raises:
-            BandcampParseError: the document is not readable at all.
+            BandcampParseError: the document is not readable, or is not a page of the source.
+                Such a page says nothing about the release, which is not gone.
         """
         ...
 

@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 import pytest
 
 from tests.bandcamp.conftest import FROZEN_NOW, document, load_json
@@ -11,7 +13,7 @@ from uyecat.domain.bandcamp import (
     ListedRelease,
 )
 from uyecat.domain.errors import BandcampParseError
-from uyecat.infra.bandcamp.parser import HtmlBandcampParser, parse_listing
+from uyecat.infra.bandcamp.parser import HtmlBandcampParser, parse_listing, parse_release
 
 
 def account() -> BandcampAccount | None:
@@ -268,13 +270,21 @@ def test_release_without_a_seller_is_a_parse_error() -> None:
         HtmlBandcampParser().parse_release(broken)
 
 
-def test_a_document_without_release_data_is_none() -> None:
-    assert (
-        HtmlBandcampParser().parse_release(
-            document("not_release", "https://label.example.com/album/missing")
-        )
-        is None
+def test_a_bandcamp_page_without_release_data_is_none() -> None:
+    page = BandcampDocument(
+        url="https://label.example.com/album/missing",
+        body="<div data-band='{\"id\": 100}'></div>",
     )
+
+    assert HtmlBandcampParser().parse_release(page) is None
+
+
+@pytest.mark.parametrize("parse", [parse_release, parse_listing])
+def test_a_page_that_is_not_bandcamps_is_a_parse_error(
+    parse: Callable[[BandcampDocument], object],
+) -> None:
+    with pytest.raises(BandcampParseError, match="not a Bandcamp page"):
+        parse(document("not_release", "https://label.example.com/album/missing"))
 
 
 def test_search_results_are_mapped_to_accounts_albums_and_tracks() -> None:

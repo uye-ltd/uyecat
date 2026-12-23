@@ -280,6 +280,15 @@ def _scan(document: BandcampDocument) -> _PageData:
     return scanner.data
 
 
+def _require_bandcamp_page(scan: _PageData, *, has_items: bool = False) -> None:
+    """Refuse a page with nothing of Bandcamp's in it: an interstitial or a redesign.
+
+    Such a page says nothing about what exists, so it must not read as "no release there".
+    """
+    if not (scan.tralbums or scan.bands or has_items):
+        raise BandcampParseError("not a Bandcamp page: it carries no page data")
+
+
 def _clean(value: object) -> str:
     if value is None:
         return ""
@@ -500,6 +509,7 @@ def _listed_from_parts(
 def parse_listing(document: BandcampDocument) -> BandcampListingPage:
     """Read an account's listing page."""
     scan = _scan(document)
+    _require_bandcamp_page(scan, has_items=bool(scan.client_items or scan.items))
     releases: dict[tuple[BandcampItemType, int], ListedRelease] = {}
 
     for raw in scan.client_items:
@@ -774,7 +784,9 @@ def _release_from_tralbum(
 
 def parse_release(document: BandcampDocument) -> BandcampRelease | None:
     """Read one album or track from its page."""
-    return _page_release(_scan(document), document)
+    scan = _scan(document)
+    _require_bandcamp_page(scan)
+    return _page_release(scan, document)
 
 
 def _page_release(scan: _PageData, document: BandcampDocument) -> BandcampRelease | None:
@@ -786,7 +798,7 @@ def _page_release(scan: _PageData, document: BandcampDocument) -> BandcampReleas
         parsed = _release_from_tralbum(tralbum, scan, json_ld, document)
         if parsed is not None:
             return parsed
-    # A page without release data is a deleted/hidden release or not a release at all.
+    # A Bandcamp page without release data is a deleted/hidden release or not a release.
     return None
 
 
