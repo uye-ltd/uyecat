@@ -77,8 +77,3 @@ class HttpBandcampFetcher:
             "fan_id": None,
         }
         return await self._client.post_json(SEARCH_URL, payload, endpoint="search")
-
-
-# Shorter aliases for callers that prefer the domain-first spelling.
-BandcampHttpFetcher = HttpBandcampFetcher
-BandcampFetcher = HttpBandcampFetcher

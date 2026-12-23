@@ -39,6 +39,7 @@ from uyecat.domain.catalog import CatalogContent
 from uyecat.domain.discogs import DiscogsEntityType, DiscogsTarget
 from uyecat.domain.errors import (
     BandcampBlockedError,
+    BandcampError,
     CatalogBuildError,
     CatalogBusyError,
     QuotaExhaustedError,
@@ -54,7 +55,6 @@ from uyecat.domain.models import (
     TaskSource,
     TaskStatus,
 )
-from uyecat.infra.bandcamp.placeholders import PlaceholderFetcher
 from uyecat.infra.db.bandcamp.models import BandcampTaskEntityRow
 from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
 from uyecat.infra.db.catalog.repository import SqlAlchemyCatalogStore
@@ -505,7 +505,7 @@ async def test_a_bandcamp_run_that_cannot_begin_writes_and_changes_nothing(
     session_factory: Factory, world: FakeBandcamp, bad_url: bool
 ) -> None:
     request = BandcampAccountRequest("not a url" if bad_url else ACCOUNT_URL)
-    fetcher = world if bad_url else PlaceholderFetcher()
+    fetcher = world if bad_url else FakeBandcamp(not_ready=BandcampError("no fetcher"))
 
     report = await bandcamp(session_factory, world, request, fetcher=fetcher)
 

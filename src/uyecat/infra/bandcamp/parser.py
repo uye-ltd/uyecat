@@ -838,8 +838,3 @@ class HtmlBandcampParser:
 
     def parse_search(self, document: BandcampDocument) -> tuple[BandcampSearchHit, ...]:
         return parse_search(document)
-
-
-# A shorter alias for callers that prefer the domain-first spelling.
-BandcampHtmlParser = HtmlBandcampParser
-BandcampParser = HtmlBandcampParser

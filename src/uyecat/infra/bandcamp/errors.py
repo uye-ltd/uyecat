@@ -2,20 +2,6 @@ from datetime import UTC, datetime
 
 from uyecat.domain.errors import BandcampError, QuotaExhaustedError
 
-NOT_IMPLEMENTED_MESSAGE = (
-    "Bandcamp collection is not available: no fetcher or parser is installed, so nothing was "
-    "requested or stored. Implement the BandcampFetcher and BandcampParser ports "
-    "(uyecat.domain.bandcamp_ports) and plug them in at "
-    "uyecat.infra.bandcamp.factory.open_bandcamp; see docs/bandcamp.md."
-)
-
-
-class BandcampNotImplementedError(BandcampError):
-    """Raised by the placeholder fetcher and parser: there is no implementation to run."""
-
-    def __init__(self, message: str = NOT_IMPLEMENTED_MESSAGE) -> None:
-        super().__init__(message)
-
 
 class BandcampHttpError(BandcampError):
     """A non-success HTTP response that is not a not-found, block or quota refusal."""
