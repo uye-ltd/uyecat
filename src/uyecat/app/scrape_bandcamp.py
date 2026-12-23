@@ -843,7 +843,8 @@ class ScrapeBandcampUseCase:
         parsed = self._parser.parse_account(document)
         if parsed is None:
             raise BandcampNotFoundError(f"no account found at {request.url}")
-        account = replace(parsed, host=parsed.host or host)
+        # The host asked for, not the one a redirect led to: it is what the next run looks up.
+        account = replace(parsed, host=host)
         async with self._uow_factory(run.task.id) as uow:
             await uow.bandcamp.upsert_accounts([account])
             if request.store_raw_payloads:

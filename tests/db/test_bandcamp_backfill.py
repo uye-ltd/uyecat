@@ -284,3 +284,25 @@ async def test_backfill_does_not_bring_a_gone_release_back(
         row = await session.get(BandcampReleaseRow, ("album", 5))
     assert row is not None
     assert (row.title, row.gone_at) == ("Five", before.gone_at)
+
+
+async def test_backfill_keeps_the_host_the_account_was_asked_by(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await seed(factory)
+    async with SqlAlchemyBandcampUnitOfWork(factory) as uow:
+        # The stored document is the page the request was redirected to.
+        await uow.bandcamp.upsert_accounts(
+            [BandcampAccount(id=100, name="Old name", host="asked.bandcamp.com")]
+        )
+        await uow.commit()
+
+    await BandcampBackfillUseCase(
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(factory, task_id=task_id),
+        HtmlBandcampParser(),
+    ).execute()
+
+    async with factory() as session:
+        account = await SqlAlchemyBandcampRepository(session).get_account(100)
+    assert account is not None
+    assert (account.name, account.host) == ("Example Label", "asked.bandcamp.com")

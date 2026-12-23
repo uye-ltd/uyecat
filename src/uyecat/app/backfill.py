@@ -171,7 +171,7 @@ class BandcampBackfillUseCase:
                     if isinstance(parsed, BandcampAccount):
                         counters["accounts"] += 1
                         if not dry_run:
-                            await uow.bandcamp.upsert_accounts([parsed])
+                            await self._write_account(uow, parsed)
                     else:
                         counters["releases"] += 1
                         if not dry_run:
@@ -188,6 +188,13 @@ class BandcampBackfillUseCase:
             counters=dict(counters),
             dry_run=dry_run,
         )
+
+    async def _write_account(self, uow: BandcampUnitOfWork, account: BandcampAccount) -> None:
+        existing = await uow.bandcamp.get_account(account.id)
+        if existing is not None and existing.host:
+            # A document only knows where a redirect ended, not which host was asked for.
+            account = replace(account, host=existing.host)
+        await uow.bandcamp.upsert_accounts([account])
 
     async def _write_release(self, uow: BandcampUnitOfWork, release: BandcampRelease) -> None:
         existing = await uow.bandcamp.get_release(release.item_type, release.id)

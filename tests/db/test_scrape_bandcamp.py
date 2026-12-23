@@ -1,6 +1,7 @@
 """The Bandcamp use case against a real database and a fake fetcher and parser."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Self
 
 import pytest
@@ -706,3 +707,36 @@ def test_report_dict_carries_ids_and_counters_only() -> None:
 
     assert report.as_dict()["counters"] == {"a": 2, "b": 1}
     assert report.as_dict()["item_type"] == "album"
+
+
+async def test_an_account_that_redirects_is_found_again_by_the_host_asked_for(
+    run: Callable[..., object],
+    world: FakeBandcamp,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    assert world.account is not None
+    # What the parser reports after a redirect to the account's own domain.
+    world.account = replace(world.account, host="own-domain.example.com")
+
+    await run()  # type: ignore[misc]
+    again: BandcampReport = await run()  # type: ignore[misc]
+
+    assert again.requests == 0
+    async with session_factory() as session:
+        account = await session.get(BandcampAccountRow, LABEL_ID)
+    assert account is not None
+    assert account.host == "label.example.com"
+
+
+async def test_an_account_asked_for_by_a_second_host_is_then_known_by_it(
+    run: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    other = BandcampAccountRequest("https://own-domain.example.com")
+    await run()  # type: ignore[misc]
+
+    first: BandcampReport = await run(other)  # type: ignore[misc]
+    second: BandcampReport = await run(other)  # type: ignore[misc]
+
+    # One request to learn it is the same account, whose releases are already stored.
+    assert (first.requests, second.requests) == (1, 0)
+    assert await count(session_factory, BandcampAccountRow) == 2
