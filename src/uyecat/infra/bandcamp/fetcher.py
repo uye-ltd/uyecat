@@ -13,9 +13,6 @@ from uyecat.domain.errors import BandcampError
 from uyecat.infra.bandcamp.client import BandcampHttpClient
 
 SEARCH_URL = "https://bandcamp.com/search"
-# Bandcamp's HTML search is served to a browser; the empty identity cookie is what its
-# search page accepts from a non-browser client.
-_SEARCH_HEADERS = {"Cookie": "identity"}
 _SEARCH_FILTERS = {
     BandcampEntityType.account: "b",
     BandcampEntityType.album: "a",
@@ -29,12 +26,8 @@ def _validated(url: str) -> str:
 
 
 def listing_url(url: str, page: int) -> str:
-    """Turn an account or arbitrary locator URL into the account's ``/music`` page."""
-    base = _validated(url)
-    parts = urlsplit(base)
-    path = parts.path.rstrip("/")
-    if not path.endswith("/music"):
-        path = f"{path}/music" if path else "/music"
+    """Turn any URL of an account into its ``/music`` page: an account is a whole host."""
+    parts = urlsplit(_validated(url))
     query = [
         (key, value)
         for key, value in parse_qsl(parts.query, keep_blank_values=True)
@@ -42,7 +35,7 @@ def listing_url(url: str, page: int) -> str:
     ]
     if page > 1:
         query.append(("page", str(page)))
-    return urlunsplit((parts.scheme, parts.netloc, path, urlencode(query), ""))
+    return urlunsplit((parts.scheme, parts.netloc, "/music", urlencode(query), ""))
 
 
 class HttpBandcampFetcher:
@@ -50,6 +43,8 @@ class HttpBandcampFetcher:
 
     def __init__(self, client: BandcampHttpClient) -> None:
         self._client = client
+        # The last account page read, by URL: the first listing page is the same one.
+        self._account_page: tuple[str, BandcampDocument] | None = None
 
     @property
     def request_count(self) -> int:
@@ -61,12 +56,19 @@ class HttpBandcampFetcher:
     async def fetch(self, locator: BandcampLocator) -> BandcampDocument:
         if locator.kind is BandcampDocumentKind.listing:
             url = listing_url(locator.url, locator.page)
+            remembered = self._account_page
+            if remembered is not None and remembered[0] == url:
+                self._account_page = None
+                return remembered[1]
         elif locator.kind is BandcampDocumentKind.account:
             # The home page may be set to one of the albums, /music is the account's own.
             url = listing_url(locator.url, 1)
         else:
             url = _validated(locator.url)
-        return await self._client.get(url, endpoint=locator.kind.value)
+        document = await self._client.get(url, endpoint=locator.kind.value)
+        if locator.kind is BandcampDocumentKind.account:
+            self._account_page = (url, document)
+        return document
 
     async def search(
         self,
@@ -84,4 +86,4 @@ class HttpBandcampFetcher:
         if page > 1:
             params.append(("page", str(page)))
         url = f"{SEARCH_URL}?{urlencode(params)}"
-        return await self._client.get(url, endpoint="search", headers=_SEARCH_HEADERS)
+        return await self._client.get(url, endpoint="search")

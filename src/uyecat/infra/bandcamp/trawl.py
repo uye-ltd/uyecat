@@ -5,7 +5,6 @@ native ``/scrape`` endpoint returns the page HTML plus the final URL and target 
 so the rest of the Bandcamp client keeps its normal pacing, budget and error mapping.
 """
 
-import json
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -16,17 +15,21 @@ import structlog
 from uyecat.core.settings import BandcampSettings
 from uyecat.domain.bandcamp import BandcampDocument
 from uyecat.domain.errors import BandcampBlockedError, BandcampNotFoundError
-from uyecat.infra.bandcamp.errors import BandcampHttpError
+from uyecat.infra.bandcamp.cookies import build_cookies
+from uyecat.infra.bandcamp.errors import BLOCKED_STATUS, NOT_FOUND_STATUS, BandcampHttpError
 
 log = structlog.get_logger(__name__)
 
-_BLOCKED_STATUS = frozenset({401, 403, 451})
-_NOT_FOUND_STATUS = frozenset({404, 410})
+# ``maxTimeout`` is TRAWL's whole budget, after which it answers with the reason: we must
+# still be listening then.
+TRAWL_TIMEOUT_MARGIN = 10.0
 
 
 def build_trawl_http_client(settings: BandcampSettings) -> httpx.AsyncClient:
     """Create the HTTP client used to talk to the configured TRAWL instance."""
-    return httpx.AsyncClient(timeout=settings.trawl_timeout, follow_redirects=True)
+    return httpx.AsyncClient(
+        timeout=settings.trawl_timeout + TRAWL_TIMEOUT_MARGIN, follow_redirects=True
+    )
 
 
 class TrawlClient:
@@ -43,6 +46,17 @@ class TrawlClient:
         self._settings = settings
         self._base_url = settings.trawl_url.strip().rstrip("/")
         self._now = now
+        # TRAWL drops a ``Cookie`` header but takes this list and scopes it itself. Built
+        # from the settings: cookies a challenge sets are tied to our own client.
+        self._cookies = [
+            {
+                "name": cookie.name,
+                "value": cookie.value or "",
+                "domain": cookie.domain,
+                "path": cookie.path,
+            }
+            for cookie in build_cookies(settings).jar
+        ]
 
     @property
     def endpoint(self) -> str:
@@ -50,26 +64,13 @@ class TrawlClient:
             return self._base_url
         return f"{self._base_url}/scrape"
 
-    async def scrape(
-        self,
-        url: str,
-        *,
-        method: str = "GET",
-        payload: dict[str, Any] | None = None,
-        headers: dict[str, str] | None = None,
-        endpoint: str = "",
-    ) -> BandcampDocument:
+    async def scrape(self, url: str, *, endpoint: str = "") -> BandcampDocument:
         body: dict[str, Any] = {
             "url": url,
-            "method": method,
             "maxTimeout": int(self._settings.trawl_timeout * 1000),
             "solveEmbeddedCaptchas": False,
+            "cookies": self._cookies,
         }
-        if headers:
-            body["headers"] = headers
-        if payload is not None:
-            body["body"] = _json_body(payload)
-            body["headers"] = {**(headers or {}), "Content-Type": "application/json"}
         try:
             response = await self._http.post(self.endpoint, json=body)
         except httpx.HTTPError as exc:
@@ -109,9 +110,9 @@ class TrawlClient:
 
     @staticmethod
     def _check_status(status: int, endpoint: str) -> None:
-        if status in _NOT_FOUND_STATUS:
+        if status in NOT_FOUND_STATUS:
             raise BandcampNotFoundError(f"{status} {endpoint}")
-        if status in _BLOCKED_STATUS:
+        if status in BLOCKED_STATUS:
             raise BandcampBlockedError(
                 f"TRAWL could not clear Bandcamp access ({status}) for {endpoint}"
             )
@@ -129,10 +130,6 @@ class TrawlClient:
             if isinstance(detail, str) and detail.strip():
                 message = detail.strip()
         return BandcampHttpError(response.status_code, message, endpoint)
-
-
-def _json_body(payload: dict[str, Any]) -> str:
-    return json.dumps(payload)
 
 
 def _as_int(value: object) -> int | None:

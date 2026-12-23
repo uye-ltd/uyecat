@@ -18,10 +18,11 @@ from uyecat.domain.errors import (
 )
 from uyecat.infra.bandcamp.client import BandcampHttpClient, build_http_client
 from uyecat.infra.bandcamp.errors import BandcampHttpError, BandcampRateLimitError
-from uyecat.infra.bandcamp.trawl import TrawlClient
+from uyecat.infra.bandcamp.trawl import TrawlClient, build_trawl_http_client
 from uyecat.infra.http.ratelimit import AsyncTokenBucket
 
 URL = "https://label.example.com/music"
+TRAWL_URL = "http://trawl.example.com:8191/scrape"
 
 
 class Sleeper:
@@ -60,10 +61,11 @@ def make_client(
     )
 
 
-def make_trawl() -> TrawlClient:
+def make_trawl(**overrides: object) -> TrawlClient:
     settings = make_bandcamp_settings(
         trawl_url="http://trawl.example.com:8191",
         trawl_timeout=12.5,
+        **overrides,
     )
     return TrawlClient(httpx.AsyncClient(timeout=5.0), settings, now=lambda: FROZEN_NOW)
 
@@ -355,7 +357,7 @@ async def test_a_blocked_request_falls_back_to_trawl(refusal: int | str) -> None
     trawl = make_trawl()
     client = make_client(Sleeper(), trawl=trawl)
     try:
-        document = await client.get(URL, endpoint="listing", headers={"Cookie": "identity"})
+        document = await client.get(URL, endpoint="listing")
     finally:
         await trawl._http.aclose()
 
@@ -367,10 +369,9 @@ async def test_a_blocked_request_falls_back_to_trawl(refusal: int | str) -> None
     payload = json.loads(trawl_route.calls.last.request.content)
     assert payload == {
         "url": URL,
-        "method": "GET",
         "maxTimeout": 12500,
         "solveEmbeddedCaptchas": False,
-        "headers": {"Cookie": "identity"},
+        "cookies": [{"name": "identity", "value": "", "domain": "bandcamp.com", "path": "/search"}],
     }
 
 
@@ -454,3 +455,80 @@ async def test_cookies_and_browser_agent_survive_the_own_domain_redirect(
     request = canonical_route.calls.last.request
     assert request.headers["User-Agent"].startswith("Mozilla/5.0")
     assert "cart=abc" in request.headers["Cookie"]
+
+
+@respx.mock
+async def test_trawl_is_given_the_configured_cookies_scoped_to_bandcamp() -> None:
+    respx.get(URL).mock(
+        return_value=httpx.Response(403, headers={"Set-Cookie": "challenge=1; Path=/"})
+    )
+    route = respx.post(TRAWL_URL).mock(return_value=httpx.Response(200, json={"html": "ok"}))
+    client = make_client(Sleeper(), trawl=make_trawl(cookies="cart=abc; identity=me"))
+
+    await client.get(URL, endpoint="listing")
+
+    body = json.loads(route.calls.last.request.content)
+    assert "headers" not in body
+    assert sorted(body["cookies"], key=lambda cookie: cookie["name"]) == [
+        {"name": "cart", "value": "abc", "domain": ".bandcamp.com", "path": "/"},
+        {"name": "identity", "value": "me", "domain": ".bandcamp.com", "path": "/"},
+    ]
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("answer", "error", "message"),
+    [
+        ({"html": "<title>Client Challenge</title>"}, BandcampBlockedError, "challenge"),
+        ({"html": "", "statusCode": 404}, BandcampNotFoundError, "404"),
+        ({"html": "", "statusCode": 410}, BandcampNotFoundError, "410"),
+        ({"html": "", "statusCode": 403}, BandcampBlockedError, "403"),
+        ({"html": "", "statusCode": 500}, BandcampHttpError, "target returned an error"),
+        ({"statusCode": 200}, BandcampHttpError, "no page HTML"),
+        ("not json", BandcampHttpError, "non-JSON"),
+        (httpx.ConnectError("boom"), BandcampHttpError, "TRAWL transport failed"),
+    ],
+)
+async def test_what_trawl_cannot_deliver_is_an_error(
+    answer: dict[str, object] | str | Exception, error: type[Exception], message: str
+) -> None:
+    respx.get(URL).mock(return_value=httpx.Response(403))
+    route = respx.post(TRAWL_URL)
+    if isinstance(answer, Exception):
+        route.mock(side_effect=answer)
+    elif isinstance(answer, str):
+        route.mock(return_value=httpx.Response(200, text=answer))
+    else:
+        route.mock(return_value=httpx.Response(200, json=answer))
+    client = make_client(Sleeper(), trawl=make_trawl())
+
+    with pytest.raises(error, match=message):
+        await client.get(URL, endpoint="listing")
+
+    assert route.call_count == 1
+
+
+async def test_the_trawl_http_client_outlasts_the_budget_given_to_trawl() -> None:
+    async with build_trawl_http_client(make_bandcamp_settings(trawl_timeout=12.5)) as http:
+        assert http.timeout.read == 22.5
+
+
+@respx.mock
+async def test_cookies_are_never_sent_to_a_foreign_host() -> None:
+    settings = make_bandcamp_settings(cookies="cart=abc; identity=me")
+    hops = [
+        respx.get("https://label.bandcamp.com/music").mock(
+            return_value=redirect("https://foreign.example.com/music")
+        ),
+        respx.get("https://foreign.example.com/music").mock(
+            return_value=redirect("https://evilbandcamp.com/search")
+        ),
+        respx.get("https://evilbandcamp.com/search").mock(return_value=httpx.Response(200)),
+    ]
+    async with build_http_client(settings) as http:
+        client = BandcampHttpClient(http, settings, bucket=AsyncTokenBucket(1000.0))
+        await client.get("https://label.bandcamp.com/music")
+
+    own, *foreign = (hop.calls.last.request for hop in hops)
+    assert "cart=abc" in own.headers["Cookie"]
+    assert all("Cookie" not in request.headers for request in foreign)

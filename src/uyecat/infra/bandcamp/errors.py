@@ -2,6 +2,9 @@ from datetime import UTC, datetime
 
 from uyecat.domain.errors import BandcampError, QuotaExhaustedError
 
+BLOCKED_STATUS = frozenset({401, 403, 451})
+NOT_FOUND_STATUS = frozenset({404, 410})
+
 
 class BandcampHttpError(BandcampError):
     """A non-success HTTP response that is not a not-found, block or quota refusal."""

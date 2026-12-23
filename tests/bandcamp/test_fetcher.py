@@ -13,7 +13,7 @@ from uyecat.domain.bandcamp import (
 )
 from uyecat.domain.bandcamp_ports import BandcampFetcher, BandcampParser
 from uyecat.domain.errors import BandcampError, InvalidBandcampUrlError
-from uyecat.infra.bandcamp.client import BandcampHttpClient
+from uyecat.infra.bandcamp.client import BandcampHttpClient, build_http_client
 from uyecat.infra.bandcamp.factory import open_bandcamp
 from uyecat.infra.bandcamp.fetcher import HttpBandcampFetcher, listing_url
 from uyecat.infra.bandcamp.parser import HtmlBandcampParser
@@ -26,10 +26,10 @@ class NoSleep:
         del seconds
 
 
-def fetcher() -> HttpBandcampFetcher:
-    settings = make_bandcamp_settings()
+def fetcher(**overrides: object) -> HttpBandcampFetcher:
+    settings = make_bandcamp_settings(**overrides)
     client = BandcampHttpClient(
-        httpx.AsyncClient(timeout=5.0),
+        build_http_client(settings),
         settings,
         bucket=AsyncTokenBucket(1000.0),
         sleep=NoSleep(),
@@ -48,7 +48,9 @@ def fetcher() -> HttpBandcampFetcher:
             2,
             "https://label.example.com/music?from=x&page=2",
         ),
-        ("https://label.example.com/band?page=4", 1, "https://label.example.com/band/music"),
+        ("https://label.example.com/band?page=4", 1, "https://label.example.com/music"),
+        ("https://label.example.com/album/five", 1, "https://label.example.com/music"),
+        ("https://label.example.com/music/", 2, "https://label.example.com/music?page=2"),
     ],
 )
 def test_listing_url_points_at_the_music_page_and_page_number(
@@ -130,7 +132,45 @@ async def test_search_reads_the_filtered_html_page_with_the_identity_cookie(
     assert request.url.params["q"] == "Benedict Drew"
     assert request.url.params.get("item_type") == expected_filter
     assert "page" not in request.url.params
-    assert request.headers["Cookie"] == "identity"
+    assert request.headers["Cookie"] == "identity="
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    ("cookies", "expected"),
+    [
+        ("cart=abc", ["cart=abc", "identity="]),
+        ("cart=abc; identity=me", ["cart=abc", "identity=me"]),
+    ],
+)
+async def test_search_sends_the_configured_cookies_and_one_identity(
+    cookies: str, expected: list[str]
+) -> None:
+    route = respx.get(host="bandcamp.com", path="/search").mock(return_value=httpx.Response(200))
+
+    await fetcher(cookies=cookies).search("Benedict Drew")
+
+    sent = route.calls.last.request.headers["Cookie"].split("; ")
+    assert sorted(sent) == expected
+
+
+@respx.mock
+async def test_the_account_page_serves_the_first_listing_page_exactly_once() -> None:
+    route = respx.get("https://label.example.com/music").mock(
+        return_value=httpx.Response(200, text="ok")
+    )
+    fetch = fetcher()
+    home = "https://label.example.com"
+
+    account = await fetch.fetch(BandcampLocator(BandcampDocumentKind.account, home))
+    reused = await fetch.fetch(BandcampLocator(BandcampDocumentKind.listing, home))
+
+    assert reused is account
+    assert (route.call_count, fetch.request_count) == (1, 1)
+
+    await fetch.fetch(BandcampLocator(BandcampDocumentKind.listing, home))
+
+    assert route.call_count == 2
 
 
 @respx.mock
