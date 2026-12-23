@@ -1,7 +1,7 @@
 import pytest
 from rich.console import Console
 
-from uyecat.utils.console import ConsoleConfig, get_console
+from uyecat.utils.console import ConsoleConfig, get_console, get_error_console
 
 _DEFAULT_TAB_SIZE = 8
 _CONSOLE_WIDTH = 120
@@ -32,3 +32,18 @@ def test_console_config_env_var_override(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv("UYECAT_CONSOLE_WIDTH", str(_CONSOLE_WIDTH))
     config = ConsoleConfig()
     assert config.width == _CONSOLE_WIDTH
+
+
+def test_the_error_console_writes_to_stderr_whatever_the_config_says(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("UYECAT_CONSOLE_STDERR", "false")
+    get_error_console.cache_clear()
+    try:
+        get_error_console().print("trouble")
+    finally:
+        get_error_console.cache_clear()
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "trouble" in captured.err

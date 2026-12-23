@@ -30,11 +30,9 @@ from uyecat.core.container import AppContext, AuthMode
 from uyecat.core.settings import ScrapeSettings, parse_album_groups
 from uyecat.domain.models import DeepScope, LibraryStatus, TaskStatus
 from uyecat.infra.spotify.refs import parse_playlist_ref
-from uyecat.utils.console import get_console
 from uyecat.utils.output import render_output
 
 app = Typer(help="Read your own Spotify account: library sources and playlists.")
-console = get_console()
 log = structlog.get_logger(__name__)
 
 MaxRequests = Annotated[
@@ -165,7 +163,7 @@ def deepen(
             full_tracks=full_tracks,
             dry_run=dry_run,
         )
-        with progress_for(fmt, console, "Artists") as progress:
+        with progress_for(fmt, "Artists") as progress:
             use_case = DeepenUseCase(
                 ScrapeArtistUseCase(
                     context.gateway,
@@ -268,7 +266,7 @@ def _run(
             store_raw_payloads=context.settings.scrape.store_raw_payloads,
             fetch_album_tracks=context.settings.scrape.fetch_tracks,
         )
-        with progress_for(fmt, console, "Items") as progress:
+        with progress_for(fmt, "Items") as progress:
             use_case = ScanLibraryUseCase(
                 context.library,
                 context.uow_factory,

@@ -24,7 +24,7 @@ from uyecat.core.container import (
 )
 from uyecat.core.settings import Settings, get_settings
 from uyecat.domain.errors import ScraperError
-from uyecat.utils.console import get_console
+from uyecat.utils.console import get_error_console
 from uyecat.utils.output import OutputFormat
 
 log = structlog.get_logger(__name__)
@@ -56,7 +56,7 @@ def _run[C: _Stoppable, T](
     try:
         return asyncio.run(main())
     except ScraperError as exc:
-        get_console().print(f"[danger]{escape(str(exc))}[/danger]")
+        get_error_console().print(f"[danger]{escape(str(exc))}[/danger]")
         raise typer.Exit(1) from exc
 
 
@@ -117,7 +117,7 @@ def stop_on_signals(stop: StopController) -> Iterator[None]:
     def handle(received: signal.Signals) -> None:
         loop.remove_signal_handler(received)  # a second press gets the default behaviour
         stop.request(StopReason.interrupted)
-        get_console().print(
+        get_error_console().print(
             "[warning]finishing the current item, then stopping; press again to abort[/warning]"
         )
 

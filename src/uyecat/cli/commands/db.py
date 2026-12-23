@@ -13,7 +13,7 @@ from typer import Argument, Option, Typer
 
 from uyecat.cli.runner import run_with_context
 from uyecat.domain.errors import ScraperError
-from uyecat.utils.console import get_console
+from uyecat.utils.console import get_console, get_error_console
 from uyecat.utils.misc import find_project_root
 
 app = Typer(help="Manage the database schema.")
@@ -38,7 +38,7 @@ def _reported() -> Iterator[None]:
     try:
         yield
     except (CommandError, ScraperError) as exc:
-        console.print(f"[danger]{escape(str(exc))}[/danger]")
+        get_error_console().print(f"[danger]{escape(str(exc))}[/danger]")
         raise typer.Exit(1) from exc
 
 
@@ -109,7 +109,7 @@ def reset(
             command.downgrade(config, "base")
     except BaseException:
         # One transaction for all migrations: everything is still there, so drop the copy.
-        console.print("[danger]The reset failed before dropping anything.[/danger]")
+        get_error_console().print("[danger]The reset failed before dropping anything.[/danger]")
         run_with_context(lambda ctx: ctx.reset_stash.restore())
         raise
     try:
@@ -117,7 +117,7 @@ def reset(
             command.upgrade(config, "head")
         kept = run_with_context(lambda ctx: ctx.reset_stash.restore())
     except BaseException:
-        console.print(RESET_FAILED)
+        get_error_console().print(RESET_FAILED)
         raise
     if kept.logins:
         console.print(f"[info]Kept {kept.logins} stored login(s).[/info]")

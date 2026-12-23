@@ -20,11 +20,9 @@ from uyecat.core.settings import get_settings, parse_album_groups, settings_for_
 from uyecat.domain.models import TaskStatus
 from uyecat.infra.spotify.errors import SpotifyUndocumentedError
 from uyecat.infra.spotify.labels import UNDOCUMENTED_LABEL_FILTER
-from uyecat.utils.console import get_console
 from uyecat.utils.output import render_output
 
 app = Typer(help="Pull catalog data from Spotify into Postgres.")
-console = get_console()
 log = structlog.get_logger(__name__)
 
 
@@ -80,7 +78,7 @@ def scrape_artist(
             store_raw_payloads=scrape.store_raw_payloads,
             dry_run=dry_run,
         )
-        with progress_for(fmt, console, "Releases") as progress:
+        with progress_for(fmt, "Releases") as progress:
             use_case = ScrapeArtistUseCase(
                 context.gateway,
                 context.uow_factory,
@@ -166,7 +164,7 @@ def scrape_label(
             store_raw_payloads=scrape.store_raw_payloads,
             dry_run=dry_run,
         )
-        with progress_for(fmt, console, "Candidates") as progress:
+        with progress_for(fmt, "Candidates") as progress:
             use_case = ScrapeLabelUseCase(
                 context.gateway,
                 context.uow_factory,

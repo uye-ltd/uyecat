@@ -183,7 +183,7 @@ def _resume_discogs(spec: DiscogsResumeSpec) -> DiscogsReport:
 
 def _resume_bandcamp(spec: BandcampResumeSpec, fmt: OutputFormat) -> BandcampReport:
     async def handler(context: BandcampContext) -> BandcampReport:
-        with progress_for(fmt, console, "Releases") as progress:
+        with progress_for(fmt, "Releases") as progress:
             use_case = ScrapeBandcampUseCase(
                 context.fetcher,
                 context.parser,
@@ -204,7 +204,7 @@ def _resume_bandcamp(spec: BandcampResumeSpec, fmt: OutputFormat) -> BandcampRep
 
 def _resume_spotify(spec: ResumeSpec, fmt: OutputFormat) -> ResumeReport:
     async def handler(context: AppContext) -> ResumeReport:
-        with progress_for(fmt, console, "Items") as progress:
+        with progress_for(fmt, "Items") as progress:
             return await ResumeTaskUseCase(
                 context.gateway,
                 context.library,

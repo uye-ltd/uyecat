@@ -15,6 +15,7 @@ from rich.progress import (
 
 from uyecat.app.progress import NullProgressReporter
 from uyecat.domain.ports import ProgressReporter
+from uyecat.utils.console import get_error_console
 from uyecat.utils.output import OutputFormat
 from uyecat.utils.progress import generate_progress_bar
 
@@ -33,6 +34,10 @@ class RichProgressReporter:
             transient=True,
         )
         self._task_id: TaskID | None = None
+
+    @property
+    def console(self) -> Console:
+        return self._progress.console
 
     def __enter__(self) -> Self:
         self._progress.start()
@@ -60,14 +65,14 @@ class RichProgressReporter:
 
 
 @contextmanager
-def progress_for(fmt: OutputFormat, console: Console, label: str) -> Iterator[ProgressReporter]:
+def progress_for(fmt: OutputFormat, label: str) -> Iterator[ProgressReporter]:
     """Give a human a progress bar and a machine nothing at all.
 
-    Rich writes the bar to stdout, which is where the JSON goes, so drawing one would put
-    stray lines in front of the document a caller is trying to parse.
+    The bar is drawn on stderr, on the console that prints the warnings: Rich keeps a message
+    above a live bar only when both go through the same console.
     """
     if fmt is OutputFormat.json:
         yield NullProgressReporter()
         return
-    with RichProgressReporter(console, label) as reporter:
+    with RichProgressReporter(get_error_console(), label) as reporter:
         yield reporter

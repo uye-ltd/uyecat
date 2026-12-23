@@ -23,10 +23,7 @@ from uyecat.core.container import BandcampContext
 from uyecat.domain.bandcamp import BandcampAccountStatus, BandcampSearchHit
 from uyecat.domain.models import TaskStatus
 from uyecat.domain.ports import ProgressReporter
-from uyecat.utils.console import get_console
 from uyecat.utils.output import OutputFormat, render_output
-
-console = get_console()
 
 app = Typer(
     help=(
@@ -191,7 +188,7 @@ def collect_account(
             refresh=refresh,
             store_raw_payloads=context.settings.bandcamp.store_raw_payloads,
         )
-        with progress_for(fmt, console, "Releases") as progress:
+        with progress_for(fmt, "Releases") as progress:
             return await _use_case(context, progress).execute_account(request)
 
     report = run_with_bandcamp(
@@ -234,7 +231,7 @@ def collect_artist(
             strict=strict,
             with_features=with_features,
         )
-        with progress_for(fmt, console, "Releases") as progress:
+        with progress_for(fmt, "Releases") as progress:
             return await _use_case(context, progress).execute_artist(request)
 
     report = run_with_bandcamp(
@@ -268,7 +265,7 @@ def collect_label(
             account_url=account_url,
             account_id=account_id,
         )
-        with progress_for(fmt, console, "Releases") as progress:
+        with progress_for(fmt, "Releases") as progress:
             return await _use_case(context, progress).execute_label(request)
 
     report = run_with_bandcamp(
@@ -289,7 +286,7 @@ def collect_release(
         request = BandcampReleaseRequest(
             url=url, store_raw_payloads=context.settings.bandcamp.store_raw_payloads
         )
-        with progress_for(fmt, console, "Releases") as progress:
+        with progress_for(fmt, "Releases") as progress:
             return await _use_case(context, progress).execute_release(request)
 
     _finish(run_with_bandcamp(handler), fmt)

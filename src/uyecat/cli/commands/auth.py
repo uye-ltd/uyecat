@@ -11,8 +11,8 @@ from uyecat.infra.spotify import pkce
 from uyecat.infra.spotify.callback import wait_for_code
 from uyecat.infra.spotify.errors import SpotifyAuthError
 from uyecat.infra.spotify.user_auth import UserToken
-from uyecat.utils.console import get_console
-from uyecat.utils.output import render_output
+from uyecat.utils.console import get_console, get_error_console
+from uyecat.utils.output import OutputFormat, render_output
 
 app = Typer(help="Authorize this machine against your Spotify account.")
 console = get_console()
@@ -52,7 +52,7 @@ def login(
 
         challenge = pkce.generate_challenge()
         url = pkce.authorize_url(settings.client_id, settings.redirect_uri, wanted, challenge)
-        _prompt(url, no_browser=no_browser)
+        _prompt(url, fmt, no_browser=no_browser)
 
         code = await wait_for_code(
             settings.redirect_host,
@@ -103,11 +103,13 @@ def logout(ctx: Context) -> None:
     )
 
 
-def _prompt(url: str, *, no_browser: bool) -> None:
-    console.print("[info]Opening Spotify authorization in your browser…[/info]")
-    console.print(url, soft_wrap=True)
+def _prompt(url: str, fmt: OutputFormat, *, no_browser: bool) -> None:
+    # The URL has to be seen, but must not end up in front of the JSON document.
+    out = get_error_console() if fmt is OutputFormat.json else console
+    out.print("[info]Opening Spotify authorization in your browser…[/info]")
+    out.print(url, soft_wrap=True)
     if no_browser or not webbrowser.open(url):
-        console.print("[warning]Open the URL above manually to continue.[/warning]")
+        out.print("[warning]Open the URL above manually to continue.[/warning]")
 
 
 def _payload(token: UserToken) -> dict[str, object]:

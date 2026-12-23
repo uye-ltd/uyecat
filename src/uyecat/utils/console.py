@@ -81,3 +81,10 @@ class ConsoleConfig(BaseSettings):
 @cache
 def get_console() -> Console:
     return Console(**ConsoleConfig().model_dump())
+
+
+@cache
+def get_error_console() -> Console:
+    """Where status and error messages go, so that stdout stays parseable."""
+    # An explicit `file` would win over `stderr`.
+    return Console(**ConsoleConfig().model_copy(update={"stderr": True, "file": None}).model_dump())
