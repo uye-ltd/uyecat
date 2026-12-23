@@ -73,5 +73,4 @@ the docstrings of `domain/bandcamp_ports.py`. Two points deserve repeating:
    with fields missing. The use-case tests with fakes (`tests/db/test_scrape_bandcamp.py`) need
    no change.
 
-The placeholders remain as a fallback for a run with nothing plugged in; `tests/db/test_bandcamp_cli.py`
-exercises the wired implementation end to end.
+`tests/db/test_bandcamp_cli.py` exercises the wired implementation end to end.

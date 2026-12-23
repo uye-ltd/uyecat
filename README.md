@@ -1,8 +1,8 @@
 # uyecat
 
 Collect music catalogs into a local PostgreSQL database: Spotify (artists, releases, tracks,
-credits, your library) and Discogs (artists and labels). `catalog build` links the same artists,
-labels and releases across the sources.
+credits, your library), Discogs (artists and labels) and Bandcamp (accounts and releases).
+`catalog build` links the same artists, labels and releases across the sources.
 
 Built on [Typer](https://typer.tiangolo.com/) with Rich output, structlog logging, Pydantic
 Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
@@ -203,7 +203,10 @@ src/uyecat/
   app/            Use cases, task lifecycle, queries, provenance decorator
   domain/          Entities, ports (Protocols), errors — no I/O, no frameworks
   infra/
-    spotify/       Auth (app + PKCE), HTTP client, rate limiting, pagination, gateways
+    http/          Pacing and retries shared by the API clients
+    spotify/       Auth (app + PKCE), client, pagination, schemas, gateways
+    discogs/       Client, schemas, gateway
+    bandcamp/      Client, fetcher, page parser
     db/            SQLAlchemy models, source-aware identity, repositories, unit of work
   core/            Settings and the composition root
   utils/           Console, logging, output formatting

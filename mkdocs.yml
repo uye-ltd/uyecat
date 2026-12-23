@@ -1,5 +1,5 @@
 site_name: uyecat
-site_description: Scrape Spotify catalog metadata for artists, releases and tracks into Postgres
+site_description: Collect Spotify, Discogs and Bandcamp music catalogs into Postgres and link them together
 repo_url: https://github.com/uye-ltd/uyecat
 repo_name: uye-ltd/uyecat
 

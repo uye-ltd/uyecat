@@ -22,7 +22,7 @@ from uyecat.utils.console import get_console
 from uyecat.utils.log import show_http_logs
 from uyecat.utils.output import OutputFormat
 
-app = Typer(help="Collect music catalogs from Spotify and Discogs into Postgres.")
+app = Typer(help="Collect music catalogs from Spotify, Discogs and Bandcamp into Postgres.")
 app.add_typer(scrape_app, name="scrape")
 app.add_typer(library_app, name="library")
 app.add_typer(auth_app, name="auth")

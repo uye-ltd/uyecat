@@ -46,4 +46,4 @@ class SpotifyRateLimitError(SpotifyApiError, QuotaExhaustedError):
 
 
 class SpotifyEndpointRetiredError(SpotifyApiError):
-    """A deprecated endpoint is no longer available to this app (HTTP 403/404/410)."""
+    """A deprecated endpoint is no longer available to this app (HTTP 403/410)."""

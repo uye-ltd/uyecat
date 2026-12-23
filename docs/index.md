@@ -1,8 +1,8 @@
 # uyecat
 
 Collect music catalogs into a local PostgreSQL database: Spotify (artists, releases, tracks,
-credits, your library) and Discogs (artists and labels). `catalog build` links the same artists,
-labels and releases across the sources.
+credits, your library), Discogs (artists and labels) and Bandcamp (accounts and releases).
+`catalog build` links the same artists, labels and releases across the sources.
 
 Built on [Typer](https://typer.tiangolo.com/) with Rich output, structlog logging, Pydantic
 Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
@@ -20,7 +20,7 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 - [Catalog](catalog.md) — linking artists, labels and releases across sources.
 - [Spotify API Notes](spotify_api.md) — deprecations, rate limits, market behaviour.
 - [Discogs API Notes](discogs_api.md) — limits, terms, how a walk resumes.
-- [Bandcamp](bandcamp.md) .
+- [Bandcamp](bandcamp.md) — collecting accounts and releases, choosing an account by name.
 - [Configuration](configuration.md) — every environment variable.
 - [API Reference](reference/index.md) — generated from the source.
 
@@ -50,7 +50,7 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 | `task show <uuid>` | One task: its parameters, counters and the entities it found |
 | `task resume <uuid>` | Continue an incomplete task with the same UUID; needs only its own source's credentials |
 | `show stats` | Row counts per table and the most recent scrape tasks |
-| `backfill` | Replay stored API responses through the current mappers; no API calls |
+| `backfill` | Replay stored API responses through the current mappers (`--source spotify\|bandcamp`); no API calls |
 | `catalog build` | Link the same artists, labels and releases across the sources; offline, prints counters |
 | `catalog review` | Suggested matches awaiting your word (`--kind`, `--limit`); Discogs as ids and links only |
 | `catalog link\|reject <kind> <source:key> <source:key>` | Say that two records are the same, or are not; applied by the next build |
@@ -86,7 +86,7 @@ src/uyecat/
     http/          Pacing and retries shared by the API clients
     spotify/       Auth, client, pagination, schemas, gateways
     discogs/       Client, schemas, gateway
-    bandcamp/      
+    bandcamp/      Client, fetcher, page parser
     db/            SQLAlchemy models, repositories, unit of work
   core/            Settings and the composition root
   utils/           Console, logging, output formatting

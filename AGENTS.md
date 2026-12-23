@@ -82,6 +82,7 @@ src/uyecat/
     scrape_label.py              ScrapeLabelUseCase — search candidates, confirm, store
     scrape_discogs.py            ScrapeDiscogsUseCase — listing, masters' editions, releases
     scrape_bandcamp.py           ScrapeBandcampUseCase — account, listing, releases via the ports
+    bandcamp_search.py           Pure choices over search hits: which account, which releases
     build_catalog.py             BuildCatalogUseCase — read all sources, match, replace the catalog
     catalog_content.py           Clusters -> catalog rows; stable ids (assign_ids)
     decide.py                    ReviewMatchesUseCase / DecideMatchUseCase — match decisions
@@ -113,7 +114,7 @@ src/uyecat/
                                  gateway (catalog), library_gateway (/me/*), refs
     http/                        shared by every source: RetryingHttpClient, AsyncTokenBucket
     discogs/                     client (token, 429/5xx), schemas, mappers, gateway, errors
-    bandcamp/                    client, fetcher, parser, factory.open_bandcamp, placeholders
+    bandcamp/                    client, fetcher, parser, factory.open_bandcamp
     db/                          engine, models, identity, mappers, per-capability repositories,
                                  repository_set, uow_base, uow, token_store
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow

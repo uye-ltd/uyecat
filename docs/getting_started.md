@@ -67,6 +67,8 @@ uv run uyecat --version
 uv run uyecat --authors
 ```
 
+Errors, warnings and the progress bar go to stderr, so stdout holds only the result.
+
 ## A first scrape
 
 ```bash
@@ -241,6 +243,7 @@ apply it to what you already have instead of scraping again:
 ```bash
 uv run uyecat backfill --dry-run
 uv run uyecat backfill
+uv run uyecat backfill --source bandcamp   # the default is spotify
 ```
 
 It makes no API calls, so it also works when Spotify's daily quota is spent.

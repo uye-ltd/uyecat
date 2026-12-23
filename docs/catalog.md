@@ -7,7 +7,8 @@ source. The tables and views are described in the [data model](data_model.md#cat
 
 ## Workflow
 
-1. **Collect**: `scrape artist`, `library …`, `discogs artist|label`. Any order, any time.
+1. **Collect**: `scrape artist`, `library …`, `discogs artist|label`,
+   `bandcamp account|artist|label`. Any order, any time.
 2. **Build**: `catalog build`. It prints counters only.
 3. **Review**: `catalog review` lists matches that were suggested but not made.
 4. **Decide**: `catalog link` or `catalog reject`, with the command the review prints.
