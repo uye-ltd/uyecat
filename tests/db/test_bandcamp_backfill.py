@@ -1,5 +1,7 @@
 """Offline replay of stored Bandcamp documents through the current parser."""
 
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -16,6 +18,7 @@ from uyecat.domain.bandcamp import (
 )
 from uyecat.infra.bandcamp.parser import HtmlBandcampParser
 from uyecat.infra.db.bandcamp.models import (
+    BandcampAccountRow,
     BandcampRawPayloadRow,
     BandcampReleaseRow,
     BandcampTaskEntityRow,
@@ -28,6 +31,9 @@ from uyecat.infra.db.models import TaskRow
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
 ALBUM = BandcampItemType.album
+# Rows seeded as collected before their documents were fetched, so a replay applies.
+EARLIER = FROZEN_NOW - timedelta(days=1)
+LATER = FROZEN_NOW + timedelta(days=1)
 
 
 @pytest.fixture
@@ -40,10 +46,12 @@ def factory(
 async def seed(factory: async_sessionmaker[AsyncSession]) -> None:
     async with SqlAlchemyBandcampUnitOfWork(factory) as uow:
         await uow.bandcamp.upsert_accounts(
-            [BandcampAccount(id=100, name="Old name", host="label.example.com")]
+            [BandcampAccount(id=100, name="Old name", host="label.example.com", fetched_at=EARLIER)]
         )
         await uow.bandcamp.upsert_release(
-            BandcampRelease(item_type=ALBUM, id=5, account_id=100, title="Old title")
+            BandcampRelease(
+                item_type=ALBUM, id=5, account_id=100, title="Old title", fetched_at=EARLIER
+            )
         )
         await uow.bandcamp.upsert_raw_payloads(
             [
@@ -293,7 +301,11 @@ async def test_backfill_keeps_the_host_the_account_was_asked_by(
     async with SqlAlchemyBandcampUnitOfWork(factory) as uow:
         # The stored document is the page the request was redirected to.
         await uow.bandcamp.upsert_accounts(
-            [BandcampAccount(id=100, name="Old name", host="asked.bandcamp.com")]
+            [
+                BandcampAccount(
+                    id=100, name="Old name", host="asked.bandcamp.com", fetched_at=EARLIER
+                )
+            ]
         )
         await uow.commit()
 
@@ -337,3 +349,61 @@ async def test_backfill_goes_on_past_a_document_the_parser_cannot_read(
         release = await SqlAlchemyBandcampRepository(session).get_release(ALBUM, 5)
     assert release is not None
     assert release.title == "Five"
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+async def test_backfill_leaves_rows_newer_than_their_documents(
+    factory: async_sessionmaker[AsyncSession], dry_run: bool
+) -> None:
+    await seed(factory)
+    # Collected again with the raw payloads switched off: the documents stayed old.
+    async with SqlAlchemyBandcampUnitOfWork(factory) as uow:
+        await uow.bandcamp.upsert_accounts(
+            [BandcampAccount(id=100, name="New name", fetched_at=LATER)]
+        )
+        await uow.bandcamp.upsert_release(
+            BandcampRelease(
+                item_type=ALBUM, id=5, account_id=100, title="New title", fetched_at=LATER
+            )
+        )
+        await uow.commit()
+
+    report = await BandcampBackfillUseCase(
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(factory, task_id=task_id),
+        HtmlBandcampParser(),
+    ).execute(dry_run=dry_run)
+
+    assert (report.payloads_read, report.payloads_skipped, report.counters) == (2, 2, {})
+    async with factory() as session:
+        repo = SqlAlchemyBandcampRepository(session)
+        account = await repo.get_account(100)
+        release = await repo.get_release(ALBUM, 5)
+    assert account is not None
+    assert (account.name, account.fetched_at) == ("New name", LATER)
+    assert release is not None
+    assert (release.title, release.tracks, release.fetched_at) == ("New title", (), LATER)
+
+
+async def test_backfill_replays_a_document_over_a_row_of_the_same_time_or_a_stub(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await seed(factory)
+    async with SqlAlchemyBandcampUnitOfWork(factory) as uow:
+        await uow.bandcamp.upsert_release(
+            BandcampRelease(
+                item_type=ALBUM, id=5, account_id=100, title="Same time", fetched_at=FROZEN_NOW
+            )
+        )
+        await uow.commit()
+    async with factory() as session:
+        row = await session.get(BandcampAccountRow, 100)
+        assert row is not None
+        row.is_stub, row.fetched_at = True, None
+        await session.commit()
+
+    report = await BandcampBackfillUseCase(
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(factory, task_id=task_id),
+        HtmlBandcampParser(),
+    ).execute()
+
+    assert (report.payloads_skipped, report.counters) == (0, {"accounts": 1, "releases": 1})

@@ -135,12 +135,24 @@ def _stamp(derived: Derived, fetched_at: datetime) -> Derived:
     )
 
 
+def _is_newer(
+    stored: BandcampAccount | BandcampRelease, parsed: BandcampAccount | BandcampRelease
+) -> bool:
+    """Tell whether *stored* was fetched after the document; a stub was never fetched."""
+    if stored.is_stub or stored.fetched_at is None or parsed.fetched_at is None:
+        return False
+    return stored.fetched_at > parsed.fetched_at
+
+
 class BandcampBackfillUseCase:
     """Replay stored Bandcamp documents through the current parser.
 
     Bandcamp ``raw_payloads`` holds the newest account and release documents verbatim, so a
     parser fix can be applied without hitting the network. The original fetch timestamp is
     kept, and no task or provenance links are written, exactly like the Spotify backfill.
+
+    A row fetched after its document is left alone and the document counted as skipped:
+    with raw payloads switched off a later run updates rows but not documents.
     """
 
     def __init__(
@@ -182,15 +194,15 @@ class BandcampBackfillUseCase:
                         parsed = None
                     if parsed is None:
                         skipped += 1
-                        continue
-                    if isinstance(parsed, BandcampAccount):
-                        counters["accounts"] += 1
-                        if not dry_run:
-                            await self._write_account(uow, parsed)
-                    else:
+                    elif isinstance(parsed, BandcampAccount):
+                        if await self._replay_account(uow, parsed, dry_run=dry_run):
+                            counters["accounts"] += 1
+                        else:
+                            skipped += 1
+                    elif await self._replay_release(uow, parsed, dry_run=dry_run):
                         counters["releases"] += 1
-                        if not dry_run:
-                            await self._write_release(uow, parsed)
+                    else:
+                        skipped += 1
                 if not dry_run:
                     await uow.commit()
             read += len(page)
@@ -204,19 +216,34 @@ class BandcampBackfillUseCase:
             dry_run=dry_run,
         )
 
-    async def _write_account(self, uow: BandcampUnitOfWork, account: BandcampAccount) -> None:
+    async def _replay_account(
+        self, uow: BandcampUnitOfWork, account: BandcampAccount, *, dry_run: bool
+    ) -> bool:
+        """Write the account unless the stored row is newer; say whether it applies."""
         existing = await uow.bandcamp.get_account(account.id)
-        if existing is not None and existing.host:
-            # A document only knows where a redirect ended, not which host was asked for.
-            account = replace(account, host=existing.host)
-        await uow.bandcamp.upsert_accounts([account])
+        if existing is not None:
+            if _is_newer(existing, account):
+                return False
+            if existing.host:
+                # A document only knows where a redirect ended, not which host was asked for.
+                account = replace(account, host=existing.host)
+        if not dry_run:
+            await uow.bandcamp.upsert_accounts([account])
+        return True
 
-    async def _write_release(self, uow: BandcampUnitOfWork, release: BandcampRelease) -> None:
+    async def _replay_release(
+        self, uow: BandcampUnitOfWork, release: BandcampRelease, *, dry_run: bool
+    ) -> bool:
+        """Write the release unless the stored row is newer; say whether it applies."""
         existing = await uow.bandcamp.get_release(release.item_type, release.id)
         if existing is not None:
+            if _is_newer(existing, release):
+                return False
             # The document predates what was learned since: replaying it must not undo that.
             release = replace(release, gone_at=existing.gone_at)
-        await uow.bandcamp.upsert_release(release)
+        if not dry_run:
+            await uow.bandcamp.upsert_release(release)
+        return True
 
     def _parse(self, payload: BandcampRawPayload) -> BandcampAccount | BandcampRelease | None:
         if payload.entity_type is BandcampEntityType.account:
