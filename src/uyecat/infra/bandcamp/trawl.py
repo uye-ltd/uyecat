@@ -73,7 +73,7 @@ class TrawlClient:
         }
         try:
             response = await self._http.post(self.endpoint, json=body)
-        except httpx.HTTPError as exc:
+        except (httpx.HTTPError, httpx.InvalidURL) as exc:
             raise BandcampHttpError(
                 0, f"TRAWL transport failed: {type(exc).__name__}", endpoint or url
             ) from exc

@@ -525,6 +525,13 @@ async def test_what_trawl_cannot_deliver_is_an_error(
     assert route.call_count == 1
 
 
+async def test_a_trawl_url_httpx_cannot_read_is_an_error() -> None:
+    settings = make_bandcamp_settings(trawl_url="http://trawl.example.com:abc")
+    async with build_trawl_http_client(settings) as http:
+        with pytest.raises(BandcampHttpError, match="TRAWL transport failed"):
+            await TrawlClient(http, settings).scrape(URL)
+
+
 async def test_the_trawl_http_client_outlasts_the_budget_given_to_trawl() -> None:
     async with build_trawl_http_client(make_bandcamp_settings(trawl_timeout=12.5)) as http:
         assert http.timeout.read == 22.5

@@ -44,6 +44,18 @@ def test_cookies_may_be_given_as_a_json_object(monkeypatch: pytest.MonkeyPatch) 
     assert settings.cookies == {"cart": "abc"}
 
 
+@pytest.mark.parametrize("cookies", ['{"identity": "s3cret"', "{identity=s3cret}"])
+def test_broken_json_cookies_are_refused_without_being_shown(
+    monkeypatch: pytest.MonkeyPatch, cookies: str
+) -> None:
+    monkeypatch.setenv("UYECAT_BANDCAMP_COOKIES", cookies)
+
+    with pytest.raises(ValidationError, match="not valid JSON") as excinfo:
+        BandcampSettings(_env_file=None)  # type: ignore[call-arg]
+
+    assert "s3cret" not in str(excinfo.value)
+
+
 def test_a_non_positive_rate_is_refused() -> None:
     with pytest.raises(ValidationError):
         make_bandcamp_settings(requests_per_second=0)

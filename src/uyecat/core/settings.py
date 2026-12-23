@@ -170,6 +170,7 @@ class BandcampSettings(BaseSettings):
         env_prefix="UYECAT_BANDCAMP_",
         extra="ignore",
         case_sensitive=False,
+        hide_input_in_errors=True,  # cookies hold a session
     )
 
     @field_validator("cookies", mode="before")
@@ -183,7 +184,8 @@ class BandcampSettings(BaseSettings):
                 try:
                     decoded = json.loads(text)
                 except json.JSONDecodeError:
-                    return value
+                    # Read as a header string this would make a cookie with a garbage name.
+                    raise ValueError("cookies start with '{' but are not valid JSON") from None
                 if isinstance(decoded, dict):
                     return {str(key): str(item) for key, item in decoded.items()}
         return value
