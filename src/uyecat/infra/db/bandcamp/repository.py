@@ -93,7 +93,10 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
                 "id",
             )
             return
-        await self._upsert(BandcampReleaseRow, [mappers.release_row(release, now)])
+        # Only an artist search can tell a feature; a walk of the seller's account cannot.
+        await self._upsert(
+            BandcampReleaseRow, [mappers.release_row(release, now)], sticky=("is_feature",)
+        )
         await self._replace_release_children(
             release.item_type,
             release.id,

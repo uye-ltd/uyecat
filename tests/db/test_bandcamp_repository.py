@@ -1,5 +1,6 @@
 """Bandcamp repository against a real database."""
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import pytest
@@ -481,6 +482,19 @@ async def test_feature_flag_round_trips_with_the_release(
     await session.commit()
 
     stored = await repo.get_release(ALBUM, 11)
+
+    assert stored is not None
+    assert stored.is_feature is True
+
+
+async def test_a_refetch_keeps_the_feature_marker(
+    repo: SqlAlchemyBandcampRepository, session: AsyncSession
+) -> None:
+    await repo.upsert_release(replace(release(), is_feature=True))
+    await repo.upsert_release(release())
+    await session.commit()
+
+    stored = await repo.get_release(ALBUM, 10)
 
     assert stored is not None
     assert stored.is_feature is True

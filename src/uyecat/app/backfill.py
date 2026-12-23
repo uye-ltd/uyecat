@@ -193,11 +193,7 @@ class BandcampBackfillUseCase:
         existing = await uow.bandcamp.get_release(release.item_type, release.id)
         if existing is not None:
             # The document predates what was learned since: replaying it must not undo that.
-            release = replace(
-                release,
-                is_feature=release.is_feature or existing.is_feature,
-                gone_at=existing.gone_at,
-            )
+            release = replace(release, gone_at=existing.gone_at)
         await uow.bandcamp.upsert_release(release)
 
     def _parse(self, payload: BandcampRawPayload) -> BandcampAccount | BandcampRelease | None:
