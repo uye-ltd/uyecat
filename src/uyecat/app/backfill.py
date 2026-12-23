@@ -11,7 +11,11 @@ from uyecat.domain.bandcamp import (
     BandcampRawPayload,
     BandcampRelease,
 )
-from uyecat.domain.bandcamp_ports import BandcampParser, BandcampUnitOfWorkFactory
+from uyecat.domain.bandcamp_ports import (
+    BandcampParser,
+    BandcampUnitOfWork,
+    BandcampUnitOfWorkFactory,
+)
 from uyecat.domain.harvest import Derived
 from uyecat.domain.models import RawCursor
 from uyecat.domain.ports import PayloadDecoder, UnitOfWork, UnitOfWorkFactory
@@ -139,21 +143,27 @@ class BandcampBackfillUseCase:
         uow_factory: BandcampUnitOfWorkFactory,
         parser: BandcampParser,
         *,
-        batch_size: int = 500,
+        batch_size: int = 50,
     ) -> None:
+        # A document is a whole page, ~190 KB, so far fewer fit in a batch than API payloads.
         self._uow_factory = uow_factory
         self._parser = parser
         self._batch_size = max(1, batch_size)
 
     async def execute(self, *, dry_run: bool = False) -> BackfillReport:
         async with self._uow_factory() as uow:
-            payloads = await uow.bandcamp.raw_payloads()
+            through_id = await uow.bandcamp.max_raw_payload_id()
         counters: Counter[str] = Counter()
-        skipped = 0
-        for start in range(0, len(payloads), self._batch_size):
-            batch = payloads[start : start + self._batch_size]
+        read = skipped = after_id = 0
+        while True:
+            # A failed page rolls back; earlier pages are already committed.
             async with self._uow_factory() as uow:
-                for payload in batch:
+                page = await uow.bandcamp.raw_payload_page(
+                    after_id=after_id, through_id=through_id, limit=self._batch_size
+                )
+                if not page:
+                    break
+                for payload in page:
                     parsed = self._parse(payload)
                     if parsed is None:
                         skipped += 1
@@ -165,18 +175,30 @@ class BandcampBackfillUseCase:
                     else:
                         counters["releases"] += 1
                         if not dry_run:
-                            existing = await uow.bandcamp.get_release(parsed.item_type, parsed.id)
-                            if existing is not None and existing.is_feature:
-                                parsed = replace(parsed, is_feature=True)
-                            await uow.bandcamp.upsert_release(parsed)
+                            await self._write_release(uow, parsed)
                 if not dry_run:
                     await uow.commit()
+            read += len(page)
+            last_id = page[-1].row_id
+            assert last_id is not None
+            after_id = last_id
         return BackfillReport(
-            payloads_read=len(payloads),
+            payloads_read=read,
             payloads_skipped=skipped,
             counters=dict(counters),
             dry_run=dry_run,
         )
+
+    async def _write_release(self, uow: BandcampUnitOfWork, release: BandcampRelease) -> None:
+        existing = await uow.bandcamp.get_release(release.item_type, release.id)
+        if existing is not None:
+            # The document predates what was learned since: replaying it must not undo that.
+            release = replace(
+                release,
+                is_feature=release.is_feature or existing.is_feature,
+                gone_at=existing.gone_at,
+            )
+        await uow.bandcamp.upsert_release(release)
 
     def _parse(self, payload: BandcampRawPayload) -> BandcampAccount | BandcampRelease | None:
         if payload.entity_type is BandcampEntityType.account:

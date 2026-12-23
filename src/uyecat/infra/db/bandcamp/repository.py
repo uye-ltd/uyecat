@@ -382,9 +382,18 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
             )
         return statuses
 
-    async def raw_payloads(self) -> list[BandcampRawPayload]:
-        statement = select(BandcampRawPayloadRow).order_by(
-            BandcampRawPayloadRow.entity_type, BandcampRawPayloadRow.entity_id
+    async def max_raw_payload_id(self) -> int:
+        statement = select(func.coalesce(func.max(BandcampRawPayloadRow.id), 0))
+        return (await self._session.execute(statement)).scalar_one()
+
+    async def raw_payload_page(
+        self, *, after_id: int, through_id: int, limit: int
+    ) -> list[BandcampRawPayload]:
+        statement = (
+            select(BandcampRawPayloadRow)
+            .where(BandcampRawPayloadRow.id > after_id, BandcampRawPayloadRow.id <= through_id)
+            .order_by(BandcampRawPayloadRow.id)
+            .limit(limit)
         )
         rows = (await self._session.scalars(statement)).all()
         return [
@@ -397,6 +406,7 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
                     content_type=row.content_type,
                     fetched_at=row.fetched_at,
                 ),
+                row_id=row.id,
             )
             for row in rows
         ]

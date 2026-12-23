@@ -212,8 +212,14 @@ class BandcampRepository(Protocol):
 
     async def upsert_raw_payloads(self, payloads: Sequence[BandcampRawPayload]) -> None: ...
 
-    async def raw_payloads(self) -> list[BandcampRawPayload]:
-        """All stored raw documents, newest per entity, for offline re-parsing."""
+    async def max_raw_payload_id(self) -> int:
+        """Return the highest stored ``row_id``, 0 when there is none."""
+        ...
+
+    async def raw_payload_page(
+        self, *, after_id: int, through_id: int, limit: int
+    ) -> list[BandcampRawPayload]:
+        """Read documents with ``after_id < row_id <= through_id``, in ``row_id`` order."""
         ...
 
     async def get_account(self, account_id: int) -> BandcampAccount | None: ...

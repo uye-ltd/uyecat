@@ -41,8 +41,8 @@ def release_row(release: BandcampRelease, now: datetime) -> dict[str, Any]:
         "url": release.url,
         "is_stub": False,
         "fetched_at": release.fetched_at or now,
-        # A release that was fetched is, by definition, no longer gone.
-        "gone_at": None,
+        # A freshly fetched release carries none; a replay passes on the stored one.
+        "gone_at": release.gone_at,
         "is_feature": release.is_feature,
     }
 

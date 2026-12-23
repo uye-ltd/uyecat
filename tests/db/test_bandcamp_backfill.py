@@ -1,13 +1,14 @@
 """Offline replay of stored Bandcamp documents through the current parser."""
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.bandcamp.conftest import FROZEN_NOW, document
 from uyecat.app.backfill import BandcampBackfillUseCase
 from uyecat.domain.bandcamp import (
     BandcampAccount,
+    BandcampDocument,
     BandcampEntityType,
     BandcampItemType,
     BandcampRawPayload,
@@ -196,3 +197,90 @@ async def test_backfill_preserves_the_feature_marker(
         row = await session.get(BandcampReleaseRow, ("album", 5))
     assert row is not None
     assert row.is_feature is True
+
+
+async def test_backfill_holds_only_one_page_of_documents_at_a_time(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await seed(factory)
+    loaded: list[int] = []
+    seen_at_parse: list[int] = []
+
+    class Spy(HtmlBandcampParser):
+        def parse_account(self, document: BandcampDocument) -> BandcampAccount | None:
+            seen_at_parse.append(len(loaded))
+            return super().parse_account(document)
+
+    def on_load(row: BandcampRawPayloadRow, _context: object) -> None:
+        loaded.append(row.id)
+
+    event.listen(BandcampRawPayloadRow, "load", on_load)
+    try:
+        report = await BandcampBackfillUseCase(
+            lambda task_id=None: SqlAlchemyBandcampUnitOfWork(factory, task_id=task_id),
+            Spy(),
+            batch_size=1,
+        ).execute()
+    finally:
+        event.remove(BandcampRawPayloadRow, "load", on_load)
+
+    assert seen_at_parse == [1]
+    assert (report.payloads_read, len(loaded)) == (2, 2)
+
+
+async def test_backfill_accepts_a_release_stored_before_its_account(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    async with SqlAlchemyBandcampUnitOfWork(factory) as uow:
+        await uow.bandcamp.upsert_raw_payloads(
+            [
+                BandcampRawPayload(
+                    BandcampEntityType.album,
+                    5,
+                    document("album", "https://label.example.com/album/five"),
+                )
+            ]
+        )
+        await uow.bandcamp.upsert_raw_payloads(
+            [
+                BandcampRawPayload(
+                    BandcampEntityType.account,
+                    100,
+                    document("account", "https://label.example.com"),
+                )
+            ]
+        )
+        await uow.commit()
+
+    await BandcampBackfillUseCase(
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(factory, task_id=task_id),
+        HtmlBandcampParser(),
+        batch_size=1,
+    ).execute()
+
+    async with factory() as session:
+        account = await SqlAlchemyBandcampRepository(session).get_account(100)
+    assert account is not None
+    assert (account.name, account.is_stub) == ("Example Label", False)
+
+
+async def test_backfill_does_not_bring_a_gone_release_back(
+    factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await seed(factory)
+    async with SqlAlchemyBandcampUnitOfWork(factory) as uow:
+        await uow.bandcamp.mark_gone(ALBUM, 5)
+        await uow.commit()
+    async with factory() as session:
+        before = await session.get(BandcampReleaseRow, ("album", 5))
+    assert before is not None
+
+    await BandcampBackfillUseCase(
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(factory, task_id=task_id),
+        HtmlBandcampParser(),
+    ).execute()
+
+    async with factory() as session:
+        row = await session.get(BandcampReleaseRow, ("album", 5))
+    assert row is not None
+    assert (row.title, row.gone_at) == ("Five", before.gone_at)

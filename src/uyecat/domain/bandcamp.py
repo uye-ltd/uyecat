@@ -191,6 +191,7 @@ class BandcampRawPayload:
     entity_type: BandcampEntityType
     entity_id: int
     document: BandcampDocument
+    row_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
