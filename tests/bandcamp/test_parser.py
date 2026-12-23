@@ -593,12 +593,14 @@ def test_a_broken_data_embed_is_skipped(broken: str) -> None:
     assert (release.id, release.art_id) == (5, 8)
 
 
-def test_a_page_with_nothing_but_a_broken_data_embed_is_not_read_as_empty() -> None:
+@pytest.mark.parametrize("account", ["", "<div data-band='{\"id\": 100}'></div>"])
+def test_a_broken_data_embed_does_not_read_as_no_release(account: str) -> None:
     page = BandcampDocument(
-        url="https://label.example.com/album/five", body="<div data-embed='{oops'></div>"
+        url="https://label.example.com/album/five",
+        body=f"{account}<div data-embed='{{oops'></div>",
     )
 
-    with pytest.raises(BandcampParseError, match="no page data"):
+    with pytest.raises(BandcampParseError, match="malformed data-embed"):
         parse_release(page)
 
 

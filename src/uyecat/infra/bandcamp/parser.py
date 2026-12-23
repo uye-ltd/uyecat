@@ -404,7 +404,7 @@ def _require_bandcamp_page(scan: _PageData, *, has_items: bool = False) -> None:
 
     Such a page says nothing about what exists, so it must not read as "no release there".
     """
-    if not (scan.tralbums or scan.bands or has_items or _embed_data(scan)):
+    if not (scan.tralbums or scan.bands or has_items or scan.embeds):
         raise BandcampParseError("not a Bandcamp page: it carries no page data")
 
 
@@ -1102,7 +1102,8 @@ def _release_from_embed(
     document: BandcampDocument,
 ) -> BandcampRelease | None:
     """Build a release from ``data-embed`` when a page carries no ``data-tralbum``."""
-    embed = _embed_data(scan)
+    # Nothing else names the release here, so a broken block must not read as "no release".
+    embed = _embed_data(scan) or _first_object(scan.embeds, "data-embed")
     if not embed:
         return None
     embed_param_value = embed.get("tralbum_param")
