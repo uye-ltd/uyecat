@@ -919,3 +919,41 @@ def replace_hits(world: FakeBandcamp, query: str) -> FakeBandcamp:
     """Answer *query* with the hits stored for another name, as a fuzzy search would."""
     world.search_hits[query] = world.search_hits["Artist Name"]
     return world
+
+
+@pytest.mark.parametrize("request_type", [BandcampArtistRequest, BandcampLabelRequest])
+async def test_an_unusable_account_url_is_refused_before_a_task_exists(
+    session_factory: async_sessionmaker[AsyncSession],
+    request_type: type[BandcampArtistRequest] | type[BandcampLabelRequest],
+) -> None:
+    world = artist_world()
+    request = request_type("Artist Name", account_url="not a url")
+
+    report = await execute(use_case(session_factory, world), request)
+
+    assert report.status is TaskStatus.failed
+    assert report.task_id is None
+    assert world.calls == []
+    async with session_factory() as session:
+        assert (await session.scalars(select(TaskRow))).all() == []
+
+
+def use_case(
+    session_factory: async_sessionmaker[AsyncSession],
+    world: FakeBandcamp,
+    limits: RunLimits = NO_LIMITS,
+) -> ScrapeBandcampUseCase:
+    return ScrapeBandcampUseCase(
+        world,
+        world,
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+        stop=StopController(limits, meter=account_case.RunMeter(world)),
+    )
+
+
+async def execute(
+    case: ScrapeBandcampUseCase, request: BandcampArtistRequest | BandcampLabelRequest
+) -> BandcampReport:
+    if isinstance(request, BandcampArtistRequest):
+        return await case.execute_artist(request)
+    return await case.execute_label(request)

@@ -301,6 +301,7 @@ class ScrapeBandcampUseCase:
             lambda run: self._run_artist(request, report, run),
             resumed=existing_task is not None,
             validate_url=False,
+            account_url=request.account_url,
         )
 
     async def execute_label(
@@ -322,6 +323,7 @@ class ScrapeBandcampUseCase:
             lambda run: self._run_label(request, report, run),
             resumed=existing_task is not None,
             validate_url=False,
+            account_url=request.account_url,
         )
 
     def _new_task(self, kind: TaskKind, url: str, params: dict[str, Any]) -> ScrapeTask:
@@ -343,12 +345,15 @@ class ScrapeBandcampUseCase:
         *,
         resumed: bool,
         validate_url: bool = True,
+        account_url: str | None = None,
     ) -> BandcampReport:
         try:
             if validate_url:
                 host_of(report.url)
             elif not report.url.strip():
                 raise BandcampError("Bandcamp search needs a non-empty name")
+            if account_url is not None:
+                host_of(account_url)
             self._fetcher.check_ready()
         except ScraperError as exc:
             # Nothing was begun, so there is nothing to record, nor a stored task to touch.
