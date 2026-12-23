@@ -187,6 +187,25 @@ def test_a_reset_passes_where_a_plain_downgrade_refuses_to_lose_other_sources_ta
     assert CliRunner().invoke(app, ["db", "downgrade", "ab1200000010"]).exit_code == 1
 
 
+BANDCAMP_SEARCH_TASK = (
+    "INSERT INTO ops.tasks (id, source, kind, target, params, status, started_at, counters)"
+    " VALUES ('00000000-0000-0000-0000-000000000002', 'bandcamp', '{kind}', 'x', '{{}}',"
+    " 'succeeded', now(), '{{}}')"
+)
+
+
+@pytest.mark.parametrize("kind", ["artist", "label"])
+def test_a_reset_passes_with_a_bandcamp_search_task(
+    scratch: str, reset: Callable[..., str], kind: str
+) -> None:
+    command.upgrade(alembic_config(scratch), "head")
+    sql(scratch, BANDCAMP_SEARCH_TASK.format(kind=kind))
+
+    reset()
+
+    assert sql(scratch, "SELECT count(*) FROM ops.tasks") == [(0,)]
+
+
 def test_a_failed_upgrade_loses_nothing_and_the_next_reset_restores(
     scratch: str, reset: Callable[..., str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

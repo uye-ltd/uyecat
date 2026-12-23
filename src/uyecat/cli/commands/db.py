@@ -77,7 +77,8 @@ RESET_WARNING = (
     " catalog built from it, and the task history. Only your Spotify login and your match"
     " decisions are kept. Continue?"
 )
-# Read by migration ab1200000011: without it a downgrade refuses to lose other sources' tasks.
+# Read by migrations ab1200000011 and ab1200000016: without it a downgrade refuses to lose the
+# tasks the older schema cannot store.
 ERASE_TASKS = "erase_tasks_of_other_sources"
 RESET_FAILED = (
     "[danger]The reset failed after dropping the tables. Your logins and match decisions are"

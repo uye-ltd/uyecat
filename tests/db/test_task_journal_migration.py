@@ -132,7 +132,13 @@ async def test_tasks_parents_and_links_survive_up_down_and_up(
 
 @pytest.mark.parametrize(
     ("source", "kind"),
-    [("discogs", "label"), ("bandcamp", "account"), ("catalog", "catalog_build")],
+    [
+        ("discogs", "label"),
+        ("bandcamp", "account"),
+        ("bandcamp", "artist"),
+        ("bandcamp", "label"),
+        ("catalog", "catalog_build"),
+    ],
 )
 async def test_a_downgrade_refuses_to_lose_another_sources_tasks(
     scratch_dsn: str, source: str, kind: str
