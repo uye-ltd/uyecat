@@ -176,3 +176,18 @@ async def test_a_result_set_inside_the_cap_is_not_flagged(
     pages = await collect(gateway)
 
     assert not any(page.truncated for page in pages)
+
+
+@respx.mock
+async def test_null_hits_still_count_towards_the_offset(gateway: SpotifyCatalogGateway) -> None:
+    def hits(*items: object) -> httpx.Response:
+        return httpx.Response(200, json={"albums": {"items": list(items)}})
+
+    respx.get(f"{BASE_URL}/search").mock(
+        side_effect=[hits({"id": "a"}, None), hits(None, None), hits({"id": "b"}), hits()]
+    )
+
+    pages = await collect(gateway)
+
+    assert [s.value for page in pages for s in page.source_ids] == ["a", "b"]
+    assert offsets() == ["0", "2", "4", "5"]

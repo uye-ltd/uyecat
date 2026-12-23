@@ -314,3 +314,19 @@ async def test_an_unexpected_answer_is_an_api_error(gateway: SpotifyCatalogGatew
 
     with pytest.raises(SpotifyApiError, match="unexpected response shape: name"):
         await gateway.get_artist("odd")
+
+
+@respx.mock
+async def test_a_null_among_an_albums_tracks_leaves_it_incomplete(
+    gateway: SpotifyCatalogGateway, spotify_fixture: Fixture
+) -> None:
+    """The total stays, so the short list is paged for rather than taken as complete."""
+    payload = spotify_fixture("album")
+    payload["tracks"]["items"][0] = None
+    respx.get(f"{BASE_URL}/albums/{ALBUM_ID}").mock(return_value=httpx.Response(200, json=payload))
+
+    [fetched] = await gateway.get_albums([ALBUM_ID])
+
+    total = fetched.value.tracks_total
+    assert total is not None
+    assert len(fetched.value.tracks) == total - 1

@@ -197,7 +197,7 @@ class ScrapeLabelUseCase:
             seen.candidates += len(page.source_ids)
             seen.truncated |= page.truncated
             due = list(page.source_ids)
-            if fresh_since is not None:
+            if fresh_since is not None and due:
                 due = await self._skip_completed(task, request, due, counters, fresh_since)
             pending.extend(due)
             while len(pending) >= self._batch_size:

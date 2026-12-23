@@ -7,7 +7,7 @@ deprecated are optional here because Spotify omits them for apps created after 2
 from datetime import datetime
 from typing import Any, get_args
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_core import PydanticUndefined
 
@@ -156,6 +156,12 @@ class PagingSchema[T](SpotifySchema):
     previous: str | None = None
     total: int = 0
     items: tuple[T, ...] = ()
+
+    @field_validator("items", mode="before")
+    @classmethod
+    def _drop_null_items(cls, items: Any) -> Any:  # noqa: ANN401
+        """One ``null`` must not fail the whole page; callers that count read the raw list."""
+        return [item for item in items if item is not None] if isinstance(items, list) else items
 
 
 class AlbumSchema(AlbumBaseSchema):

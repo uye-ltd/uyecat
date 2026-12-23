@@ -21,7 +21,7 @@ from uyecat.domain.models import (
 )
 from uyecat.infra.spotify import mappers
 from uyecat.infra.spotify.client import SpotifyHttpClient
-from uyecat.infra.spotify.pagination import iter_cursor_items, iter_items
+from uyecat.infra.spotify.pagination import iter_cursor_items, iter_items, iter_slots
 from uyecat.infra.spotify.parsing import parse
 from uyecat.infra.spotify.schemas import (
     ArtistSchema,
@@ -143,14 +143,16 @@ class SpotifyLibraryGateway:
         """Yield the playlist's tracks in order, skipping episodes and local files."""
         endpoint = f"/playlists/{playlist_id}/items"
         position = 0
-        async for item in iter_items(
+        async for item in iter_slots(
             self._client,
             endpoint,
             page_size=self._page_size,
             params={"market": self._market},
         ):
-            entry = parse(PlaylistItemSchema, item, endpoint)
             position += 1
+            if item is None:
+                continue
+            entry = parse(PlaylistItemSchema, item, endpoint)
             # A removed track keeps its slot in the listing but carries no album id.
             if entry.item is None or entry.item.album is None or not entry.item.album.id:
                 continue

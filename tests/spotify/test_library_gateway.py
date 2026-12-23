@@ -375,3 +375,18 @@ async def test_a_null_new_key_falls_back_to_the_old_one(
     )
 
     assert (await library.get_playlist(PLAYLIST_ID)).value.total_tracks == 2
+
+
+@respx.mock
+async def test_a_null_entry_keeps_its_position(
+    library: SpotifyLibraryGateway, spotify_fixture: Fixture
+) -> None:
+    listing = spotify_fixture("playlist_items")
+    listing["items"] = [None, listing["items"][0]]
+    respx.get(f"{BASE_URL}/playlists/{PLAYLIST_ID}/items").mock(
+        return_value=httpx.Response(200, json=listing)
+    )
+
+    entries = [entry async for entry in library.iter_playlist_items(PLAYLIST_ID)]
+
+    assert [entry.position for entry in entries] == [2]

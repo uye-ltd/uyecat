@@ -117,10 +117,10 @@ class SpotifyCatalogGateway:
         self._require_undocumented()
         offset = 0
         while offset < SEARCH_OFFSET_CAP:
-            source_ids = await self._search_albums(label, years, offset=offset)
-            if not source_ids:
+            source_ids, hits = await self._search_albums(label, years, offset=offset)
+            if not hits:
                 return
-            offset += len(source_ids)
+            offset += hits
             yield SearchPage(source_ids=source_ids, truncated=offset >= SEARCH_OFFSET_CAP)
         log.warning(
             "label search reached the offset cap; narrow it with a year range",
@@ -135,7 +135,8 @@ class SpotifyCatalogGateway:
         years: tuple[int, int] | None,
         *,
         offset: int,
-    ) -> tuple[SourceId, ...]:
+    ) -> tuple[tuple[SourceId, ...], int]:
+        """Return the usable ids and the number of hits sent, which is what paging goes by."""
         params: dict[str, str | int | None] = {
             "q": label_query(label, years),
             "type": "album",
@@ -145,7 +146,8 @@ class SpotifyCatalogGateway:
         }
         payload = await self._client.get("/search", params)
         page = parse(AlbumSearchSchema, payload, "/search").albums
-        return tuple(mappers.source_id_of(item) for item in (page.items if page else ()) if item.id)
+        ids = tuple(mappers.source_id_of(item) for item in (page.items if page else ()) if item.id)
+        return ids, len((payload.get("albums") or {}).get("items") or [])
 
     def _require_undocumented(self) -> None:
         """Refuse behaviour the OpenAPI schema does not describe unless it was asked for."""

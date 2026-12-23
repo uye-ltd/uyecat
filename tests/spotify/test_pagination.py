@@ -7,13 +7,13 @@ import respx
 from tests.spotify.conftest import BASE_URL
 from uyecat.infra.spotify.client import SpotifyHttpClient
 from uyecat.infra.spotify.errors import SpotifyApiError
-from uyecat.infra.spotify.pagination import SAFE_PAGE_LIMIT, iter_items
+from uyecat.infra.spotify.pagination import SAFE_PAGE_LIMIT, iter_cursor_items, iter_items
 
 PATH = "/artists/abc/albums"
 URL = f"{BASE_URL}{PATH}"
 
 
-def page(items: list[dict[str, Any]], *, has_next: bool) -> httpx.Response:
+def page(items: list[Any], *, has_next: bool) -> httpx.Response:
     return httpx.Response(
         200,
         json={"items": items, "next": "https://api.spotify.com/v1/next" if has_next else None},
@@ -101,3 +101,42 @@ async def test_a_truncated_page_ends_the_walk(client: SpotifyHttpClient) -> None
 
     assert items == []
     assert route.call_count == 1
+
+
+@respx.mock
+async def test_null_items_still_count_towards_the_offset(client: SpotifyHttpClient) -> None:
+    route = respx.get(URL).mock(
+        side_effect=[
+            page([{"id": "a"}, None], has_next=True),
+            page([None, None], has_next=True),
+            page([{"id": "b"}], has_next=False),
+        ]
+    )
+
+    items = [item async for item in iter_items(client, PATH, page_size=2)]
+
+    assert [item["id"] for item in items] == ["a", "b"]
+    assert [call.request.url.params["offset"] for call in route.calls] == ["0", "2", "4"]
+
+
+@respx.mock
+async def test_a_cursor_page_of_nulls_does_not_end_the_walk(client: SpotifyHttpClient) -> None:
+    def cursor_page(items: list[Any], after: str | None) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "artists": {
+                    "items": items,
+                    "cursors": {"after": after},
+                    "next": "x" if after else None,
+                }
+            },
+        )
+
+    respx.get(URL).mock(side_effect=[cursor_page([None], "1"), cursor_page([{"id": "a"}], None)])
+
+    items = [
+        item async for item in iter_cursor_items(client, PATH, page_size=1, container="artists")
+    ]
+
+    assert [item["id"] for item in items] == ["a"]

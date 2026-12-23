@@ -23,6 +23,19 @@ async def iter_items(
     params: QueryParams | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
     """Yield every item of a paged endpoint, walking offsets until the pages run out."""
+    async for item in iter_slots(client, path, page_size=page_size, params=params):
+        if item is not None:
+            yield item
+
+
+async def iter_slots(
+    client: SpotifyHttpClient,
+    path: str,
+    *,
+    page_size: int,
+    params: QueryParams | None = None,
+) -> AsyncIterator[dict[str, Any] | None]:
+    """Like ``iter_items``, but a ``null`` entry is yielded too, for callers that count."""
     limit = page_size
     offset = 0
 
@@ -37,9 +50,10 @@ async def iter_items(
             limit = SAFE_PAGE_LIMIT
             continue
 
-        items = [item for item in page.get("items") or [] if isinstance(item, dict)]
+        # Offsets and the end of the walk go by what was sent, nulls included.
+        items = page.get("items") or []
         for item in items:
-            yield item
+            yield item if isinstance(item, dict) else None
 
         if not items or not page.get("next"):
             return
@@ -67,9 +81,10 @@ async def iter_cursor_items(
             query["after"] = after
         page = (await client.get(path, query)).get(container) or {}
 
-        items = [item for item in page.get("items") or [] if isinstance(item, dict)]
+        items = page.get("items") or []
         for item in items:
-            yield item
+            if isinstance(item, dict):
+                yield item
 
         previous, after = after, (page.get("cursors") or {}).get("after")
         if not items or not after or not page.get("next"):
