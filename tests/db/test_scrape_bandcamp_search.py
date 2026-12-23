@@ -38,7 +38,12 @@ from uyecat.domain.bandcamp import (
     BandcampSearchHit,
     BandcampSearchPage,
 )
-from uyecat.domain.errors import BandcampError, BandcampParseError
+from uyecat.domain.errors import (
+    BandcampBlockedError,
+    BandcampError,
+    BandcampParseError,
+    QuotaExhaustedError,
+)
 from uyecat.domain.models import TaskEntityRole, TaskKind, TaskStatus
 from uyecat.infra.db.bandcamp.models import (
     BandcampAccountRow,
@@ -993,3 +998,109 @@ async def test_with_features_marks_a_release_already_stored_by_an_account_walk(
     again: BandcampReport = await run_artist(world, with_features=True)  # type: ignore[misc]
 
     assert "feature_releases" not in again.counters
+
+
+async def test_an_account_url_is_collected_without_searching_for_the_account(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    world = artist_world()
+
+    report = await use_case(session_factory, world).execute_artist(
+        BandcampArtistRequest("Artist Name", account_url=ACCOUNT_URL)
+    )
+
+    assert report.status is TaskStatus.succeeded
+    assert report.account_id == LABEL_ID
+    assert world.count("search:Artist Name:account") == 0
+    async with session_factory() as session:
+        params = (await session.scalars(select(TaskRow))).one().params
+    assert params["resolved_account_url"] == ACCOUNT_URL
+
+
+async def test_an_account_id_chooses_among_the_hits(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    world = artist_world()
+    world.search_hits["Artist Name"].insert(
+        0,
+        BandcampSearchHit(
+            BandcampEntityType.account, 999, "Artist Name", "https://namesake.example.com"
+        ),
+    )
+
+    report = await use_case(session_factory, world).execute_artist(
+        BandcampArtistRequest("Artist Name", account_id=LABEL_ID)
+    )
+
+    assert report.status is TaskStatus.succeeded
+    assert report.account_id == LABEL_ID
+    async with session_factory() as session:
+        params = (await session.scalars(select(TaskRow))).one().params
+    assert params["resolved_account_url"] == ACCOUNT_URL
+
+
+async def test_an_account_id_the_search_does_not_return_fails_the_task(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    world = artist_world()
+
+    report = await use_case(session_factory, world).execute_artist(
+        BandcampArtistRequest("Artist Name", account_id=999)
+    )
+
+    assert report.status is TaskStatus.failed
+    assert "no Bandcamp artist named" in (report.error or "")
+    assert report.task_id is not None
+    assert world.count("account") == 0
+    assert await release_keys(session_factory) == []
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "stop_reason"),
+    [
+        (BandcampBlockedError("refused"), TaskStatus.failed, None),
+        (QuotaExhaustedError("wait"), TaskStatus.partial, StopReason.quota),
+    ],
+)
+async def test_being_turned_away_on_an_external_release_ends_the_run(
+    run_artist: Callable[..., object],
+    error: Exception,
+    status: TaskStatus,
+    stop_reason: StopReason | None,
+) -> None:
+    world = artist_world()
+    world.failures["release:album:20"] = error
+
+    report: BandcampReport = await run_artist(world)  # type: ignore[misc]
+
+    assert (report.status, report.stop_reason) == (status, stop_reason)
+    assert report.error == str(error)
+    assert "releases_failed" not in report.counters
+    assert world.count("release:track:30") == 0
+
+
+async def test_five_failed_external_releases_in_a_row_end_the_run(
+    run_artist: Callable[..., object],
+) -> None:
+    world = artist_world()
+    ids = range(51, 57)
+    world.search_hits["Artist Name"].extend(
+        BandcampSearchHit(
+            BandcampEntityType.album,
+            number,
+            f"Broken {number}",
+            release_url(ALBUM, number, OTHER_URL),
+            account_name="Artist Name",
+        )
+        for number in ids
+    )
+    for number in ids:
+        world.failures[f"release:album:{number}"] = BandcampParseError("garbled")
+
+    report: BandcampReport = await run_artist(world)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.failed
+    assert report.error == "garbled"
+    assert report.attempt_counters["releases_failed"] == 5
+    assert world.count("release:album:55") == 1
+    assert world.count("release:album:56") == 0
