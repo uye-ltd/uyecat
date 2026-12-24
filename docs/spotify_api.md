@@ -73,6 +73,18 @@ them they are stored; when it does not, the columns stay `NULL`.
 
 `UYECAT_MARKET` (default `US`) is sent with every catalog request.
 
+**It limits what is found.** The schema says that with a market only content available there is
+returned, so a release licensed elsewhere but not in the US is left out of the artist's listing and
+of a search. Nothing reports the omission: the run counts only the releases it was given and ends
+as `succeeded`. If an artist or a label looks incomplete:
+
+- repeat the scrape with another market (`scrape artist <ref> --market DE`). What it finds is added
+  to what is stored, and nothing is removed;
+- or leave `UYECAT_MARKET` empty to send no filter. The schema promises nothing for that case with
+  the app-only token (it calls the content "unavailable for the client"), so compare the counts.
+
+With a user token (`library`) the country of the account takes priority over the setting.
+
 When a market is supplied, Spotify returns `is_playable` and `restrictions` **instead of**
 `available_markets`. The `album_markets` and `track_markets` tables therefore stay empty unless the
 setting is cleared, in which case `available_markets` comes back (while `is_playable` does not).
