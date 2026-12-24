@@ -262,7 +262,8 @@ A full album payload carries its first page of tracks, and **98.8% of albums hav
 fewer** — so that page is all of them. Those are the same `SimplifiedTrack` objects
 `/albums/{id}/tracks` would serve, which makes the second request pure waste.
 `AlbumFetcher` now takes the inline page whenever `tracks_total` says it is complete, and
-pages only the 1.2% that are longer.
+pages only the 1.2% that are longer. If fewer tracks than `tracks_total` come back even so, the
+difference is counted in `tracks_missing`: the run ends `partial`, and the album counts as stored.
 
 Those inline tracks get no `raw_payloads` row of their own; the album's stored response
 already contains them, and that is what `backfill` reads them back out of.

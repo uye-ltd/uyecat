@@ -231,6 +231,21 @@ async def test_a_missing_release_marks_the_run_partial(
     assert report.attempt_counters["albums_missing"] == 1
 
 
+async def test_a_short_track_list_marks_the_run_partial_but_is_not_asked_for_again(
+    use_case: ScrapeArtistUseCase, gateway: FakeGateway, repository: FakeCatalogRepository
+) -> None:
+    """The source answered in full; it just does not have the tracks it counted."""
+    gateway.albums = {ALBUM_ID: make_album(tracks_total=2)}
+    request = request_for(fetch_full_tracks=False)
+
+    report = await use_case.execute(request)
+
+    assert report.status is TaskStatus.partial
+    assert report.attempt_counters["tracks_missing"] == 1
+    assert repository.album_completions
+    assert (ARTIST_ID, request.profile.key) in repository.completions
+
+
 async def test_links_are_stored_only_for_releases_that_resolved(
     gateway: FakeGateway, uow_factory: UnitOfWorkFactory, repository: FakeCatalogRepository
 ) -> None:

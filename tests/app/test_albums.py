@@ -61,6 +61,15 @@ async def test_an_album_that_reports_no_total_is_paged(gateway: FakeGateway) -> 
     assert tracks == [GUEST_ID]
 
 
+async def test_tracks_the_listing_did_not_return_are_counted(gateway: FakeGateway) -> None:
+    gateway.albums = {ALBUM_ID: complete(tracks_total=3)}
+
+    tracks, counters = await fetch(gateway, fetch_full_tracks=False)
+
+    assert tracks == [GUEST_ID]
+    assert counters["tracks_missing"] == 2
+
+
 async def test_inline_tracks_carry_no_payload_of_their_own(gateway: FakeGateway) -> None:
     """The album's stored response already contains them — that is what backfill reads."""
     batch = await AlbumFetcher(gateway, fetch_full_tracks=False).fetch([ALBUM_ID])

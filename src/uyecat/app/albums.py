@@ -69,6 +69,8 @@ class AlbumFetcher:
                 tracks, raw = await self._simplified_tracks(album)
                 batch.tracks.extend(tracks)
                 batch.raw.extend(raw)
+                if (short := (album.tracks_total or 0) - len(tracks)) > 0:
+                    counters["tracks_missing"] += short
         if self._fetch_full_tracks and batch.tracks:
             await self._complete_tracks(batch)
         counters["tracks"] += len(batch.tracks)
