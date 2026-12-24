@@ -1,16 +1,22 @@
 """Two runs that store the same rows in a different order wait for each other, never deadlock."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.db.factories import make_album, make_artist, make_artist_credit, make_track, sid
+from uyecat.domain.bandcamp import BandcampItemType
+from uyecat.domain.bandcamp import ListedRelease as BandcampListedRelease
+from uyecat.domain.discogs import DiscogsTarget, ListedMaster, ListedRelease
 from uyecat.domain.models import AlbumProfile, EntityType, SourceId
 from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
+from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
+from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 from uyecat.infra.db.identity import IdentityResolver
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
@@ -78,15 +84,131 @@ async def test_opposite_orders_do_not_deadlock(
             await write(uow, ids)
             await uow.commit()
 
+    await run_against_each_other(
+        session_factory, lock_second, run([second, first]), run([first, second])
+    )
+
+
+type SourceWrite = Callable[
+    [async_sessionmaker[AsyncSession], int, list[int]], Coroutine[Any, Any, None]
+]
+
+
+async def list_discogs_releases(
+    factory: async_sessionmaker[AsyncSession], target: int, ids: list[int]
+) -> None:
+    # Only the second release names a year, so it is written by a statement of its own.
+    listed = [ListedRelease(id=i, title="T", year=1999 if i == SECOND else None) for i in ids]
+    async with SqlAlchemyDiscogsUnitOfWork(factory) as uow:
+        await uow.discogs.record_listing_page(
+            DiscogsTarget.artist, target, listed, page=1, total_pages=1
+        )
+        await uow.commit()
+
+
+async def list_discogs_masters(
+    factory: async_sessionmaker[AsyncSession], target: int, ids: list[int]
+) -> None:
+    masters = [ListedMaster(id=i, title="T") for i in ids]
+    async with SqlAlchemyDiscogsUnitOfWork(factory) as uow:
+        await uow.discogs.record_listing_page(
+            DiscogsTarget.artist, target, [], page=1, total_pages=1, masters=masters
+        )
+        await uow.commit()
+
+
+async def list_bandcamp_releases(
+    factory: async_sessionmaker[AsyncSession], target: int, ids: list[int]
+) -> None:
+    listed = [
+        BandcampListedRelease(BandcampItemType.album, i, title="T", account_id=9) for i in ids
+    ]
+    async with SqlAlchemyBandcampUnitOfWork(factory) as uow:
+        await uow.bandcamp.record_listing_page(
+            target, listed, page=1, total_pages=1, has_more=False
+        )
+        await uow.commit()
+
+
+FIRST, SECOND, THIRD = 101, 102, 103
+
+
+@pytest.mark.parametrize(
+    ("write", "table"),
+    [
+        (list_discogs_releases, "discogs.releases"),
+        (list_discogs_masters, "discogs.masters"),
+        (list_bandcamp_releases, "bandcamp.releases"),
+    ],
+)
+async def test_walks_of_two_targets_do_not_deadlock_on_shared_stubs(
+    session_factory: async_sessionmaker[AsyncSession], write: SourceWrite, table: str
+) -> None:
+    for target in (1, 2):
+        await write(session_factory, target, [FIRST, SECOND])
+
+    await run_against_each_other(
+        session_factory,
+        f"SELECT 1 FROM {table} WHERE id = {SECOND}",  # noqa: S608 - names from this file
+        write(session_factory, 1, [SECOND, FIRST]),
+        write(session_factory, 2, [FIRST, SECOND]),
+    )
+
+
+async def test_stubs_that_know_different_columns_are_still_written_in_one_order(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    for target in (1, 2):
+        await list_discogs_releases(session_factory, target, [FIRST, SECOND, THIRD])
+
+    await run_against_each_other(
+        session_factory,
+        f"SELECT 1 FROM discogs.releases WHERE id = {SECOND}",  # noqa: S608
+        list_discogs_releases(session_factory, 1, [SECOND, THIRD]),
+        list_discogs_releases(session_factory, 2, [FIRST, SECOND, THIRD]),
+    )
+
+
+async def test_restarting_a_target_does_not_deadlock_with_a_walk_of_another(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    # Stored last id first and analyzed, so that a plain UPDATE scans the table in that order.
+    last = FIRST + 300
+    await list_discogs_masters(session_factory, 1, [last])
+    await list_discogs_masters(session_factory, 1, list(range(FIRST, last)))
+    async with session_factory() as session:
+        await session.execute(text("ANALYZE discogs.masters, discogs.master_listings"))
+        await session.commit()
+
+    async def restart() -> None:
+        async with SqlAlchemyDiscogsUnitOfWork(session_factory) as uow:
+            await uow.discogs.reset_sync_state(DiscogsTarget.artist, 1)
+            await uow.commit()
+
+    await run_against_each_other(
+        session_factory,
+        f"SELECT 1 FROM discogs.masters WHERE id = {FIRST}",  # noqa: S608
+        list_discogs_masters(session_factory, 2, [FIRST, last]),
+        restart(),
+    )
+
+
+async def run_against_each_other(
+    session_factory: async_sessionmaker[AsyncSession],
+    lock_second: str,
+    one: Coroutine[Any, Any, None],
+    other: Coroutine[Any, Any, None],
+) -> None:
+    """Run both while the row they share second is held, then let it go."""
     async with session_factory() as blocker, session_factory() as watcher:
-        # Held until both runs wait, so that each has what it takes before "b".
+        # Held until both runs wait, so that each has what it takes before that row.
         await blocker.execute(text(f"{lock_second} FOR UPDATE"))
-        one = asyncio.create_task(run([second, first]))
+        first = asyncio.create_task(one)
         await lock_waits(watcher, 1)
-        other = asyncio.create_task(run([first, second]))
+        second = asyncio.create_task(other)
         await lock_waits(watcher, 2)
         await blocker.rollback()
-        await asyncio.gather(one, other)
+        await asyncio.gather(first, second)
 
 
 async def test_unseen_ids_are_claimed_in_one_order(session: AsyncSession) -> None:

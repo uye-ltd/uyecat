@@ -1,8 +1,9 @@
 """Shared SQL batching and transaction-local identity."""
 
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
+from itertools import groupby
 from typing import Any
 
 from sqlalchemy import Table, delete, func, or_
@@ -110,6 +111,18 @@ def _merge_by_key(rows: Sequence[dict[str, Any]], *key_fields: str) -> list[dict
     for row in rows:
         merged.setdefault(tuple(row[field] for field in key_fields), {}).update(row)
     return [merged[key] for key in sorted(merged)]
+
+
+def _runs_by_key(
+    rows: Sequence[dict[str, Any]], *key_fields: str
+) -> Iterator[list[dict[str, Any]]]:
+    """Rows merged and sorted by key, cut wherever the set of columns changes.
+
+    One statement writes one set of columns. Cutting, rather than collecting the rows of each
+    set, keeps every row in the order of its key, so that two transactions cannot deadlock.
+    """
+    for _, group in groupby(_merge_by_key(rows, *key_fields), key=frozenset):
+        yield list(group)
 
 
 def _dedupe(rows: Sequence[dict[str, Any]], *key_fields: str) -> list[dict[str, Any]]:

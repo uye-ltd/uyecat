@@ -28,7 +28,7 @@ from uyecat.infra.db.bandcamp.models import (
     BandcampTrackRow,
 )
 from uyecat.infra.db.chunks import chunked
-from uyecat.infra.db.repository_base import SqlWriteBase, _dedupe
+from uyecat.infra.db.repository_base import SqlWriteBase, _dedupe, _runs_by_key
 
 _STUB_KEEP = ("id", "item_type", "is_stub", "fetched_at")
 
@@ -38,13 +38,7 @@ class SqlAlchemyBandcampRepository(SqlWriteBase):
         self, model: type[Any], rows: Sequence[dict[str, Any]], *keys: str
     ) -> None:
         """Insert rows for keys not seen yet; a stub may refine a stub but never a fetched row."""
-        merged: dict[tuple[Any, ...], dict[str, Any]] = {}
-        for row in rows:
-            merged.setdefault(tuple(row[k] for k in keys), {}).update(row)
-        shapes: dict[frozenset[str], list[dict[str, Any]]] = {}
-        for row in merged.values():
-            shapes.setdefault(frozenset(row), []).append(row)
-        for group in shapes.values():
+        for group in _runs_by_key(rows, *keys):
             for chunk in chunked(group):
                 statement = pg_insert(model).values(chunk)
                 refined = [k for k in chunk[0] if k not in _STUB_KEEP]

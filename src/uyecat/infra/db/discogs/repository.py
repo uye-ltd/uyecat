@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import Select, and_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -43,19 +43,13 @@ from uyecat.infra.db.discogs.models import (
     DiscogsReleaseTrackRow,
     DiscogsSyncStateRow,
 )
-from uyecat.infra.db.repository_base import SqlWriteBase, _dedupe
+from uyecat.infra.db.repository_base import SqlWriteBase, _dedupe, _runs_by_key
 
 
 class SqlAlchemyDiscogsRepository(SqlWriteBase):
     async def _insert_stubs(self, model: type[Any], rows: Sequence[dict[str, Any]]) -> None:
         """Insert rows for ids not seen yet; a stub may refine a stub but never a fetched row."""
-        merged: dict[int, dict[str, Any]] = {}
-        for row in rows:
-            merged.setdefault(row["id"], {}).update(row)
-        shapes: dict[frozenset[str], list[dict[str, Any]]] = {}
-        for row in merged.values():
-            shapes.setdefault(frozenset(row), []).append(row)
-        for group in shapes.values():
+        for group in _runs_by_key(rows, "id"):
             for chunk in chunked(group):
                 statement = pg_insert(model).values(chunk)
                 refined = [k for k in chunk[0] if k not in ("id", "is_stub", "fetched_at")]
@@ -386,15 +380,16 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
             DiscogsReleaseListingRow.target_type == target_type.value,
             DiscogsReleaseListingRow.target_id == target_id,
         )
-        await self._session.execute(
-            update(DiscogsMasterRow)
-            .where(DiscogsMasterRow.id.in_(listed_masters))
-            .values(versions_next_page=1, versions_completed_at=None, gone_at=None)
-        )
+        # Releases before masters, and each by id, as a listing page writes them.
         await self._session.execute(
             update(DiscogsReleaseRow)
-            .where(DiscogsReleaseRow.id.in_(listed_releases))
+            .where(DiscogsReleaseRow.id.in_(_locked_in_order(DiscogsReleaseRow, listed_releases)))
             .values(gone_at=None)
+        )
+        await self._session.execute(
+            update(DiscogsMasterRow)
+            .where(DiscogsMasterRow.id.in_(_locked_in_order(DiscogsMasterRow, listed_masters)))
+            .values(versions_next_page=1, versions_completed_at=None, gone_at=None)
         )
 
     async def upsert_raw_payloads(self, payloads: Sequence[DiscogsRawPayload]) -> None:
@@ -502,6 +497,13 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
             is_stub=row.is_stub,
             fetched_at=row.fetched_at,
         )
+
+
+def _locked_in_order(model: type[Any], ids: Select[tuple[int]]) -> Select[tuple[int]]:
+    """Those *ids*, their rows locked from the lowest up; an UPDATE alone keeps to no order."""
+    return (
+        select(model.id).where(model.id.in_(ids)).order_by(model.id).with_for_update(key_share=True)
+    )
 
 
 def _stub(entity_id: int | None, **columns: object) -> dict[str, Any]:
