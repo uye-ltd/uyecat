@@ -75,7 +75,9 @@ src/uyecat/
     runner.py                    run_with_context()/_discogs()/_bandcamp()/_catalog(): asyncio bridge + exit 1
     progress.py                  Rich adapter for the ProgressReporter port
     presentation/                Report renderers; `stops.py` says how to continue a stopped run
-    callbacks/, commands/        Eager option callbacks; scrape, search, show, db, discogs, bandcamp, catalog, …
+    callbacks/                   Option callbacks: --version/--authors, --include-groups
+    commands/                    scrape, search, show, db, auth, library, task, backfill,
+                                 discogs, bandcamp, catalog, completion
   app/
     albums.py                    AlbumFetcher — album ids to stored albums and tracks
     scrape_artist.py             ScrapeArtistUseCase — orchestration only
@@ -89,7 +91,8 @@ src/uyecat/
     scan_library.py              ScanLibraryUseCase — one source per task, snapshot-gated
     deepen.py                    DeepenUseCase — full catalogue per owed artist, in slices
     library_status.py            What is stored, and what a deepen with the same options owes
-    backfill.py                  BackfillUseCase — bounded replay of raw_payloads
+    backfill.py                  Backfill use cases, one per source — bounded replay of raw_payloads
+    quota.py                     Files an exhausted quota under its endpoint group
     resume.py, tasks.py          Stored-task validation and shared task lifecycle
     stop.py                      StopController/RunLimits — cooperative stopping and budgets
     queries.py                   SearchArtists / ShowArtist / ShowTask / Stats use cases
@@ -111,14 +114,15 @@ src/uyecat/
   infra/
     spotify/                     auth (app-only), user_auth + pkce + callback (PKCE),
                                  token_endpoint, client, pagination, parsing, schemas, mappers,
-                                 gateway (catalog), library_gateway (/me/*), refs
+                                 gateway (catalog), library_gateway (/me/*), refs,
+                                 decoder (backfill), labels (label search query)
     http/                        RetryingHttpClient (Spotify, Discogs); RetryPolicy and
                                  AsyncTokenBucket (every source)
     discogs/                     client (token, 429/5xx), schemas, mappers, gateway, errors
     bandcamp/                    client, fetcher, parser, cookies, trawl (optional fallback),
                                  factory.open_bandcamp
     db/                          engine, models, identity, mappers, per-capability repositories,
-                                 repository_set, uow_base, uow, token_store
+                                 repository_set, uow_base, uow, token_store, chunks (bulk writes)
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
     db/bandcamp/                 models (schema `bandcamp`), mappers, repository, uow
     db/catalog/                  models (schema `catalog`), sources (reader), repository (build),
@@ -147,12 +151,15 @@ synchronous and call `run_with_context(handler)` from `cli/runner.py`, which bui
 All Pydantic `BaseSettings`, read from env vars and `.env`:
 
 - Spotify API and scrape behaviour: `UYECAT_*` (`ApiSettings`, `ScrapeSettings`)
-- Database: `UYECAT_DB_*` (`DbSettings`)
+- Database: `UYECAT_DB_*` (`DbSettings`); `UYECAT_DB_BIND` is read by compose only
+- Discogs: `UYECAT_DISCOGS_*` (`DiscogsSettings`)
+- Bandcamp: `UYECAT_BANDCAMP_*` (`BandcampSettings`)
 - Console: `UYECAT_CONSOLE_*`
 - Logging: `UYECAT_LOG_*`
 
-`.env.example` documents every variable; `docs/gen_config_page.py` turns it into the docs
-Configuration page, so keep the `NAME=value  # description` format.
+`.env.example` documents every variable (of the console ones, only those worth setting);
+`docs/gen_config_page.py` turns it into the docs Configuration page, so keep the
+`NAME=value  # description` format. `tests/core/test_env_example.py` checks names and defaults.
 
 `get_settings()` and `get_console()` are `@cache`-decorated.
 
@@ -178,7 +185,7 @@ The live OpenAPI schema marks the batch endpoints (`GET /artists`, `/albums`, `/
 `/recommendations`, `/markets` and `/browse/*` as deprecated, plus many individual fields
 (`artist.genres`, `artist.popularity`, `artist.followers`, `album.label`, `track.popularity`,
 `track.preview_url`, `*.available_markets`). They still answer for this app, so
-`UYECAT_ALLOW_DEPRECATED` defaults to `true` (batch forms, ~4x faster end to end) with
+`UYECAT_ALLOW_DEPRECATED` defaults to `true` (batch forms: over 10x fewer requests, ~4x faster) with
 automatic fallback to the singular endpoints on the first 403/410. Set it to `false` for strict
 mode; the stored result is identical. Deprecated *fields* are always stored when present. See
 `docs/spotify_api.md` before touching `infra/spotify/`.
@@ -422,14 +429,18 @@ File output is always JSON. Use `structlog.contextvars.bind_contextvars(...)` fo
 ## Tests
 
 ```
-tests/unit/         Pure logic: refs, rate limiting, schema -> domain mappers
+tests/unit/         Pure logic: refs, rate limiting, mappers, matching, layer dependencies
 tests/spotify/      respx-mocked HTTP: auth, client, pagination, gateway
 tests/app/  Use cases and the provenance decorator against in-memory fakes (fakes.py)
 tests/db/           Real Postgres via testcontainers: repositories, identity, multisource,
-                    task links, token store, migrations, end-to-end scrape, catalog build,
+                    task links, token store, migrations, end-to-end scrape, the use cases,
+                    Discogs and Bandcamp walks, backfill, lock order, catalog build,
                     views and decisions, db reset
+tests/discogs/      respx-mocked Discogs client, gateway and mappers
+tests/bandcamp/     Bandcamp client, fetcher and page parser
+tests/utils/        Console, logging and output helpers
 tests/cli/          CliRunner with the composition root patched to the fakes
-tests/core/         Settings and container wiring
+tests/core/         Settings, .env.example, container wiring, logging under migrations
 tests/fixtures/spotify/  Recorded API payloads, shaped from the OpenAPI schema
 ```
 

@@ -36,7 +36,7 @@ if current_heading:
 md_lines: list[str] = [
     "# Configuration\n",
     "All settings are read from environment variables or a `.env` file in the project root.\n",
-    "Copy `.env.example` to `.env` and uncomment the variables you want to override.\n",
+    "Copy `.env.example` to `.env` and edit the variables you want to change.\n",
 ]
 
 for heading, rows in sections:
