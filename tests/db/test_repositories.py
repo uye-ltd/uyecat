@@ -52,12 +52,14 @@ from uyecat.infra.db.models import (
     AlbumImageRow,
     AlbumMarketRow,
     AlbumRow,
+    AlbumTrackRow,
     ArtistGenreRow,
     ArtistImageRow,
     ArtistRow,
     GenreRow,
     PlaylistRow,
     TrackArtistRow,
+    TrackExternalIdRow,
     TrackRow,
 )
 from uyecat.infra.db.repository_set import SqlAlchemyRepositories
@@ -81,6 +83,21 @@ class _DeepenSelection(TypedDict):
 
 async def count(session: AsyncSession, model: type[object]) -> int:
     return (await session.execute(select(func.count()).select_from(model))).scalar_one()
+
+
+async def album_tracks(session: AsyncSession) -> list[tuple[str, str, int, int]]:
+    """Which album lists which track, and as what number, by provider ids."""
+    rows = await session.execute(
+        select(
+            AlbumExternalIdRow.external_id,
+            TrackExternalIdRow.external_id,
+            AlbumTrackRow.disc_number,
+            AlbumTrackRow.track_number,
+        )
+        .join(AlbumExternalIdRow, AlbumExternalIdRow.album_id == AlbumTrackRow.album_id)
+        .join(TrackExternalIdRow, TrackExternalIdRow.track_id == AlbumTrackRow.track_id)
+    )
+    return sorted(tuple(row) for row in rows)
 
 
 async def seed_album(repository: SqlAlchemyRepositories) -> None:
@@ -332,6 +349,50 @@ async def test_re_upserting_tracks_is_idempotent(
     assert row.isrc == "GBAYE9700001"
 
 
+async def test_a_track_listed_by_two_albums_at_once_is_kept_on_both(
+    repository: SqlAlchemyRepositories, session: AsyncSession
+) -> None:
+    await repository.catalog.upsert_tracks(
+        [
+            make_track(source_id=sid("t"), album_source_id=sid("a"), track_number=3),
+            make_track(source_id=sid("t"), album_source_id=sid("b"), disc_number=2),
+        ]
+    )
+
+    assert await album_tracks(session) == [("a", "t", 1, 3), ("b", "t", 2, 1)]
+    row = (await session.execute(select(TrackRow))).scalar_one()
+    last = select(AlbumExternalIdRow.external_id).where(AlbumExternalIdRow.album_id == row.album_id)
+    assert (await session.execute(last)).scalar_one() == "b"  # the album it was last written with
+
+
+async def test_an_album_written_again_keeps_the_tracks_it_no_longer_lists(
+    repository: SqlAlchemyRepositories, session: AsyncSession
+) -> None:
+    """Another market lists a substitute; what the first one listed stays."""
+    for track in ("original", "substitute"):
+        await repository.catalog.upsert_albums([make_album(source_id=sid("a"))])
+        await repository.catalog.upsert_tracks(
+            [make_track(source_id=sid(track), album_source_id=sid("a"))]
+        )
+
+    assert await album_tracks(session) == [("a", "original", 1, 1), ("a", "substitute", 1, 1)]
+
+
+async def test_a_number_on_an_album_changes_only_when_the_payload_carries_it(
+    repository: SqlAlchemyRepositories, session: AsyncSession
+) -> None:
+    for payload in (
+        {"id": "t", "name": "T", "disc_number": 2, "track_number": 7},
+        {"id": "t", "name": "T", "track_number": 8},
+        {"id": "t", "name": "T"},
+    ):
+        track = to_track(SimplifiedTrackSchema.model_validate(payload), sid("a"))
+        assert track is not None
+        await repository.catalog.upsert_tracks([track])
+
+    assert await album_tracks(session) == [("a", "t", 2, 8)]
+
+
 async def test_deleting_an_album_cascades_to_its_tracks(
     repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
@@ -346,6 +407,7 @@ async def test_deleting_an_album_cascades_to_its_tracks(
     await session.execute(delete(AlbumRow).where(AlbumRow.id == album_pk))
 
     assert await count(session, TrackRow) == 0
+    assert await count(session, AlbumTrackRow) == 0
 
 
 async def test_release_summary_reports_stored_track_counts(

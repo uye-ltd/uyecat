@@ -35,6 +35,7 @@ from uyecat.infra.db.models import (
     AlbumImageRow,
     AlbumMarketRow,
     AlbumRow,
+    AlbumTrackRow,
     ArtistAlbumRow,
     ArtistGenreRow,
     ArtistImageRow,
@@ -218,6 +219,17 @@ class SqlAlchemyCatalogRepository(SqlRepositoryBase):
             [
                 mappers.track_row(t, keys[t.source_id.key], albums[t.album_source_id.key], now)
                 for t in tracks
+            ],
+        )
+        # An album read for another market lists other tracks, and a saved track is not the whole
+        # list, so nothing here says that an album no longer has a track: links only accumulate.
+        await self._upsert(
+            AlbumTrackRow,
+            [
+                mappers.album_track_row(
+                    link, albums[link.album_source_id.key], keys[link.track_source_id.key]
+                )
+                for link in (t.album_link for t in tracks)
             ],
         )
         await self._replace_children(

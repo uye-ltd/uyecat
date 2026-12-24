@@ -228,6 +228,16 @@ class Album:
 
 
 @dataclass(frozen=True, slots=True)
+class AlbumTrackLink:
+    """An album lists a track. A number is ``None`` where the payload did not carry it."""
+
+    album_source_id: SourceId
+    track_source_id: SourceId
+    disc_number: int | None
+    track_number: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class Track:
     """``id`` is the internal key: ``None`` until stored, always set on reads."""
 
@@ -256,6 +266,16 @@ class Track:
     album: "Album | None" = None
 
     fetched_at: datetime | None = None
+
+    @property
+    def album_link(self) -> AlbumTrackLink:
+        known = self.present_fields
+        return AlbumTrackLink(
+            album_source_id=self.album_source_id,
+            track_source_id=self.source_id,
+            disc_number=self.disc_number if known is None or "disc_number" in known else None,
+            track_number=self.track_number if known is None or "track_number" in known else None,
+        )
 
 
 @dataclass(frozen=True, slots=True)

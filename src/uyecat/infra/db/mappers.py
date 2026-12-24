@@ -5,6 +5,7 @@ from typing import Any
 
 from uyecat.domain.models import (
     Album,
+    AlbumTrackLink,
     Artist,
     Image,
     Playlist,
@@ -112,6 +113,13 @@ def track_row(
         k: v
         for k, v in row.items()
         if track.present_fields is None or k in required or k in track.present_fields
+    }
+
+
+def album_track_row(link: AlbumTrackLink, album_id: int, track_id: int) -> dict[str, Any]:
+    numbers = {"disc_number": link.disc_number, "track_number": link.track_number}
+    return {"album_id": album_id, "track_id": track_id} | {
+        name: number for name, number in numbers.items() if number is not None
     }
 
 

@@ -62,8 +62,9 @@ class SqlWriteBase:
         shapes: dict[frozenset[str], list[dict[str, Any]]] = defaultdict(list)
         for row in _merge_by_key(rows, *sorted(pk_names)):
             shapes[frozenset(row)].append(row)
-        # Shapes go out one after another, outside that order. Only tracks have several, and
-        # `IdentityResolver.update_links` has locked their ids in order by then.
+        # Shapes go out one after another, outside that order. Only tracks and their album links
+        # have several. `IdentityResolver.update_links` has locked the ids of the tracks in order
+        # by then, and a link is only written by who holds its track.
         for group in shapes.values():
             await self._upsert_one_shape(model, group, pk_names, sticky)
 

@@ -39,6 +39,11 @@ async def write_completions(uow: UnitOfWork, ids: list[SourceId]) -> None:
     await uow.catalog.mark_albums_completed(ids, PROFILE, NOW)
 
 
+async def write_tracks(uow: UnitOfWork, ids: list[SourceId]) -> None:
+    album = sid("album")
+    await uow.catalog.upsert_tracks([make_track(source_id=v, album_source_id=album) for v in ids])
+
+
 async def lock_waits(session: AsyncSession, expected: int) -> None:
     """Return once that many transactions are waiting for a lock."""
     stmt = text(
@@ -64,6 +69,11 @@ async def lock_waits(session: AsyncSession, expected: int) -> None:
             write_completions,
             "SELECT 1 FROM spotify.album_completions WHERE album_id ="
             " (SELECT album_id FROM spotify.album_external_ids WHERE external_id = 'b')",
+        ),
+        (
+            write_tracks,
+            "SELECT 1 FROM spotify.album_tracks WHERE track_id ="
+            " (SELECT track_id FROM spotify.track_external_ids WHERE external_id = 'b')",
         ),
     ],
 )

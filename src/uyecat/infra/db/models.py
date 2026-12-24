@@ -238,6 +238,7 @@ class TrackRow(TimestampMixin, Base):
     __tablename__ = "tracks"
 
     id: Mapped[int] = _surrogate_pk()
+    # The album the track was last written with; `album_tracks` has every album that lists it.
     # Null only between the identity row being minted and its attributes landing.
     album_id: Mapped[int | None] = mapped_column(ForeignKey("albums.id", ondelete="CASCADE"))
     name: Mapped[str] = mapped_column(Text, server_default="")
@@ -261,6 +262,25 @@ class TrackRow(TimestampMixin, Base):
         Index("ix_tracks_album_id", "album_id"),
         Index("ix_tracks_isrc", "isrc"),
     )
+
+
+class AlbumTrackRow(Base):
+    """Which albums list which tracks. Links accumulate, unlike the child collections.
+
+    One track id may be on several albums. The numbers are not part of the key: a substitute may
+    carry those it has on its own release, so two tracks of an album can share a position.
+    """
+
+    __tablename__ = "album_tracks"
+
+    album_id: Mapped[int] = _album_fk()
+    track_id: Mapped[int] = mapped_column(
+        ForeignKey("tracks.id", ondelete="CASCADE"), primary_key=True
+    )
+    disc_number: Mapped[int] = mapped_column(SmallInteger, default=1)
+    track_number: Mapped[int] = mapped_column(SmallInteger, default=1)
+
+    __table_args__ = (Index("ix_album_tracks_track_id", "track_id"),)
 
 
 class RateLimitRow(Base):
