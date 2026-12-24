@@ -184,6 +184,10 @@ uv run uyecat library deepen --from saved-albums           # tomorrow: the next 
 `library status` and `--dry-run` size the job from walks already done rather than a guess,
 so they print a dash until at least one artist has been walked.
 
+An artist that fails is counted in `failed` and tried again by the next run. It does not count
+towards `--max-artists`, and neither does one that has nothing left but albums that cannot be read,
+so repeating the command always moves on.
+
 Each artist becomes an `artist_catalog` child task of the deepen task. What only such child tasks
 saw is stored but never owed, so the depth stays the same and repeated runs come to an end. To go
 deeper from one of those artists, run `scrape artist` for it.

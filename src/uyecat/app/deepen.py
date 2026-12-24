@@ -257,7 +257,6 @@ class DeepenUseCase:
                 if failures == MAX_CONSECUTIVE_FAILURES:
                     return TaskStatus.failed, f"{failures} artists in a row failed: {error}"
                 self._progress.advance()
-                self._stop.note_unit()
         return _overall(counters), None
 
     async def _attempt(
@@ -278,6 +277,7 @@ class DeepenUseCase:
             raise
         except ArtistNotFoundError:
             await self._record_missing(task, request, source_id, counters)
+            self._stop.note_unit()
             return TaskStatus.succeeded, None
         except ScraperError as exc:
             log.warning("could not deepen artist", artist=source_id.value, error=str(exc))
@@ -285,6 +285,8 @@ class DeepenUseCase:
         else:
             children.append(report.task_id)
             outcome, error = report.status, report.error
+            if _got_somewhere(report):
+                self._stop.note_unit()
         counters["artists"] += 1
         counters[outcome.value] += 1
         async with self._uow_factory(task.id) as uow:
@@ -405,6 +407,18 @@ async def survey(uow: UnitOfWork, request: DeepenRequest, stale_before: datetime
             REQUESTS_PER_ALBUM_WITH_TRACKS if request.fetch_full_tracks else REQUESTS_PER_ALBUM
         ),
     )
+
+
+def _got_somewhere(report: ScrapeReport) -> bool:
+    """Whether the artist may use up a budget.
+
+    One that failed, or has nothing left but albums that cannot be read, comes up in every run.
+    Counted, it would keep a small budget from ever getting past it.
+    """
+    if report.status is TaskStatus.failed:
+        return False
+    counters = report.attempt_counters
+    return bool(counters.get("albums")) or not counters.get("albums_failed")
 
 
 def _overall(counters: Counter[str]) -> TaskStatus:

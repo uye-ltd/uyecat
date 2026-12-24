@@ -334,6 +334,46 @@ async def test_one_failing_artist_is_counted_and_passed(
     assert second.candidates == 1  # still owed
 
 
+async def test_an_artist_that_cannot_be_fetched_does_not_use_up_the_artist_budget(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    """It stays owed, and otherwise every run with a budget of one would stop at it again."""
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    gateway.artist_failures = {GUEST_ID: CatalogUnavailableError("503")}
+    stop = StopController(RunLimits(max_units=1))
+
+    report = await make_use_case(stop).execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert report.attempt_counters == {"artists": 2, "failed": 1, "succeeded": 1}
+
+
+async def test_an_artist_stuck_on_one_album_uses_the_artist_budget_only_once(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    broken = sid("broken-album")
+    gateway.links = [
+        make_link(artist_source_id=sid(GUEST_ID)),
+        make_link(artist_source_id=sid(GUEST_ID), album_source_id=broken),
+        make_link(),
+    ]
+    gateway.album_failures = {broken.value: CatalogUnavailableError("503")}
+    request = DeepenRequest(sources=(TaskKind.saved_albums,))
+
+    first = await make_use_case(StopController(RunLimits(max_units=1))).execute(request)
+    second = await make_use_case(StopController(RunLimits(max_units=1))).execute(request)
+
+    # The first run stored the album that can be read; the second had nothing left to store.
+    assert first.attempt_counters == {"artists": 1, "partial": 1}
+    assert second.attempt_counters == {"artists": 2, "partial": 1, "succeeded": 1}
+
+
 async def test_failures_in_a_row_end_the_run(
     repository: FakeCatalogRepository,
     gateway: FakeGateway,
