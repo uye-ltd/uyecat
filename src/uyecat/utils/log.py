@@ -25,6 +25,8 @@ class LogConfig(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env",
         env_prefix="UYECAT_LOG_",
+        # `UYECAT_LOG_DIR=""` in `.env.example` means the default, not the current directory.
+        env_ignore_empty=True,
         extra="ignore",
         case_sensitive=False,
     )

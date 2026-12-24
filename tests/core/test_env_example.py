@@ -39,6 +39,18 @@ def test_the_example_states_the_defaults(settings: type[BaseSettings]) -> None:
     assert load(settings, ENV_EXAMPLE) == load(settings, None)
 
 
+# ConsoleConfig mirrors all of Rich's `Console`; the example lists only the few worth setting.
+@pytest.mark.parametrize(
+    "settings",
+    [ApiSettings, BandcampSettings, DbSettings, DiscogsSettings, LogConfig, ScrapeSettings],
+)
+def test_the_example_lists_every_variable(settings: type[BaseSettings]) -> None:
+    prefix = settings.model_config["env_prefix"]
+    listed = {line.partition("=")[0] for line in ENV_EXAMPLE.read_text().splitlines()}
+
+    assert {f"{prefix}{field}".upper() for field in settings.model_fields} <= listed
+
+
 def test_the_example_database_settings_give_the_default_address() -> None:
     example = DbSettings(_env_file=ENV_EXAMPLE)  # type: ignore[call-arg]
 
