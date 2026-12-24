@@ -184,6 +184,7 @@ def scrape_label(
                 context.uow_factory,
                 stop=context.stop,
                 progress=progress,
+                rates=context.read_rates,
             )
             return await use_case.execute(request)
 

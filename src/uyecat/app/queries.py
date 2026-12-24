@@ -136,13 +136,6 @@ REQUESTS_PER_ALBUM_TRACKS = 0.25
 TRACKS_PER_ALBUM = 12
 
 
-def estimate_label_requests(candidates: int, *, search_requests: int, full_tracks: bool) -> int:
-    """Price a label scrape: the searches it walked, then every candidate read as an album."""
-    rate = REQUESTS_PER_ALBUM + (REQUESTS_PER_ALBUM_TRACKS if full_tracks else 0)
-    # Rounded first, or float noise on an exact product would add a request.
-    return search_requests + math.ceil(round(candidates * rate, 6))
-
-
 @dataclass(frozen=True, slots=True)
 class ReadRates:
     """How much one request brings back, as the settings have it."""
@@ -153,6 +146,17 @@ class ReadRates:
 
 
 DEFAULT_READ_RATES = ReadRates()
+
+
+def estimate_label_requests(
+    candidates: int, rates: ReadRates, *, search_requests: int, full_tracks: bool
+) -> int:
+    """Price a label scrape: the searches it walked, then every candidate read as an album."""
+    rate = REQUESTS_PER_ALBUM if rates.batched else 1
+    if full_tracks:
+        rate += REQUESTS_PER_ALBUM_TRACKS if rates.batched else TRACKS_PER_ALBUM
+    # Rounded first, or float noise on an exact product would add a request.
+    return search_requests + math.ceil(round(candidates * rate, 6))
 
 
 def requests_per_artist(

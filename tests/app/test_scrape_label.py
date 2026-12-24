@@ -21,6 +21,7 @@ from tests.db.factories import (
     make_track,
     sid,
 )
+from uyecat.app.queries import ReadRates
 from uyecat.app.scrape_label import LabelRequest, ScrapeLabelUseCase
 from uyecat.app.stop import RunLimits, StopController, StopReason
 from uyecat.domain.errors import CatalogUnavailableError
@@ -405,6 +406,24 @@ async def test_a_dry_run_estimates_from_the_pages_walked_and_the_rate_per_album(
     request = LabelRequest(label=LABEL, fetch_full_tracks=fetch_full_tracks, dry_run=True)
 
     report = await make_use_case().execute(request)
+
+    assert report.estimated_requests == expected
+
+
+@pytest.mark.parametrize(
+    ("fetch_full_tracks", "expected"),
+    # Two search requests, then 20 albums one by one, each with about 12 tracks one by one.
+    [(True, 2 + 20 * 13), (False, 2 + 20)],
+)
+async def test_without_batches_every_album_and_track_is_a_request(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory, fetch_full_tracks: bool, expected: int
+) -> None:
+    offer(gateway, *(str(i) for i in range(20)))
+    use_case = ScrapeLabelUseCase(gateway, uow_factory, rates=ReadRates(batched=False))
+
+    report = await use_case.execute(
+        LabelRequest(label=LABEL, fetch_full_tracks=fetch_full_tracks, dry_run=True)
+    )
 
     assert report.estimated_requests == expected
 

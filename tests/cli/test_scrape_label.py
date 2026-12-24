@@ -73,6 +73,20 @@ def test_a_confirmed_album_is_reported(
     assert repository.tasks[0].status is TaskStatus.succeeded
 
 
+def test_a_dry_run_without_batches_prices_albums_one_by_one(
+    runner: CliRunner, gateway: FakeGateway, settings: Settings
+) -> None:
+    settings.api.allow_deprecated = False
+    offer(gateway, *(f"album-{i}" for i in range(20)))
+
+    result = runner.invoke(
+        app,
+        ["--output-format", "json", "scrape", "label", LABEL, "--dry-run", "--no-full-tracks"],
+    )
+
+    assert json.loads(result.output)["estimated_requests"] == 2 + 20
+
+
 def test_a_dry_run_prints_the_estimate(runner: CliRunner, gateway: FakeGateway) -> None:
     gateway.albums = {ALBUM_ID: make_album(label="Warp")}
     offer(gateway, ALBUM_ID)

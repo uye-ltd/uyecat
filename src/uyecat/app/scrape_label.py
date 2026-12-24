@@ -21,7 +21,7 @@ import structlog
 
 from uyecat.app.albums import DEFAULT_ALBUM_BATCH, AlbumBatch, AlbumFetcher, incomplete
 from uyecat.app.progress import NullProgressReporter
-from uyecat.app.queries import estimate_label_requests
+from uyecat.app.queries import DEFAULT_READ_RATES, ReadRates, estimate_label_requests
 from uyecat.app.quota import remember
 from uyecat.app.stop import StopController, StopReason
 from uyecat.app.tasks import commit_progress, finish, guard_task, reopen
@@ -127,6 +127,7 @@ class ScrapeLabelUseCase:
         stop: StopController | None = None,
         progress: ProgressReporter | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        rates: ReadRates = DEFAULT_READ_RATES,
     ) -> None:
         self._gateway = gateway
         self._uow_factory = uow_factory
@@ -134,6 +135,7 @@ class ScrapeLabelUseCase:
         self._stop = stop or StopController()
         self._progress = progress or NullProgressReporter()
         self._clock = clock
+        self._rates = rates
 
     async def execute(
         self, request: LabelRequest, *, existing_task: ScrapeTask | None = None
@@ -148,7 +150,7 @@ class ScrapeLabelUseCase:
             if request.dry_run:
                 await self._count_only(request, seen)
                 report = self._report(task, TaskStatus.succeeded, counters, seen)
-                return replace(report, estimated_requests=_estimate(request, seen))
+                return replace(report, estimated_requests=_estimate(request, seen, self._rates))
 
             async with self._uow_factory(task.id) as uow:
                 await uow.tasks.save_task(task)
@@ -360,9 +362,10 @@ class ScrapeLabelUseCase:
         )
 
 
-def _estimate(request: LabelRequest, seen: _Progress) -> int:
+def _estimate(request: LabelRequest, seen: _Progress, rates: ReadRates) -> int:
     return estimate_label_requests(
         seen.candidates,
+        rates,
         # A walk ends on an empty page, except where the search cap ends it first.
         search_requests=seen.pages + (0 if seen.truncated else 1),
         # Without track lists there are no tracks to read in full.

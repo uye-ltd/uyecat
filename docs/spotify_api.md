@@ -275,7 +275,8 @@ So one such artist costs, with batches on (`UYECAT_ALLOW_DEPRECATED`) and 50 alb
 
 Without batches every album is a request, and with `--full-tracks` every track too. `library status`
 and `library deepen --dry-run` do this sum with the average over the artists you have walked. An
-album that several of them share is read once, which the sum leaves out.
+album that several of them share is read once, which the sum leaves out. `scrape label --dry-run`
+prices its candidates at the same rates.
 
 ### Tracks come with the album
 
