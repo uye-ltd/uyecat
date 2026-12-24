@@ -40,7 +40,7 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 | `auth login` / `status` / `logout` | Authorize this machine (PKCE) |
 | `search artist <query>` | Look up artists in the Spotify catalog; writes nothing |
 | `discogs artist <id>` / `discogs label <id>` | Releases of an artist or a label from Discogs |
-| `discogs search artist\|label <query>` | Live Discogs search, IDs only; writes nothing |
+| `discogs search artist\|label <query>` | Live Discogs search: ids, titles, year, country; writes nothing |
 | `bandcamp account <url>` / `bandcamp release <url>` | A band or label's listing and releases, or one album or track URL |
 | `bandcamp artist <name>` / `bandcamp label <name>` | Search Bandcamp by name for an artist or label and collect its releases |
 | `bandcamp search artist\|label <query>` | Search Bandcamp accounts live; prints ids and URLs, writes nothing |

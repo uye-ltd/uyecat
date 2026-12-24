@@ -74,7 +74,7 @@ uv run uyecat scrape artist "Radiohead"
 | `scrape label <name>` | A label's albums, confirmed against each album's own `label` |
 | `discogs artist <id>` | An artist's releases from Discogs (Main role; masters expand to all editions) into the `discogs` schema |
 | `discogs label <id>` | A label's releases from Discogs |
-| `discogs search artist\|label <query>` | Live Discogs search, IDs only; writes nothing |
+| `discogs search artist\|label <query>` | Live Discogs search: ids, titles, year, country; writes nothing |
 | `bandcamp account <url>` / `bandcamp release <url>` | A band or label's listing and releases, or one album or track URL |
 | `bandcamp artist <name>` / `bandcamp label <name>` | Search Bandcamp by name and collect the account plus an artist's releases across other accounts |
 | `bandcamp search artist\|label <query>` | Search Bandcamp accounts live; prints ids and URLs, writes nothing |
@@ -121,7 +121,8 @@ Discogs runs follow the same rules: re-running continues, a finished run costs n
 `--refresh` finds what is new, `--force` restarts and refetches, `--max-requests` / `--max-releases` cut a run to a slice and
 Ctrl-C stops cleanly. A stopped `--refresh` or `--force` run goes on with `task resume <id>`, since
 running it again starts over. `discogs artist` collects only the `Main` role unless `--all-roles` is
-given. Output is counters and ids: Discogs data is stored, not displayed (see `docs/discogs_api.md`).
+given. Their output is counters and ids: stored Discogs data is never displayed (see
+`docs/discogs_api.md`).
 
 Bandcamp runs follow the same rules: `bandcamp account <url>` reads the account, its `/music`
 listing and each listed release into the `bandcamp` schema, and `bandcamp release <url>` reads
@@ -174,9 +175,9 @@ See [docs/data_model.md](docs/data_model.md) for the table list.
 ## Spotify API constraints
 
 The live OpenAPI schema marks a lot as deprecated, which shapes the design: the batch endpoints and
-several metadata fields are all flagged. They still answer for now, so
-`UYECAT_ALLOW_DEPRECATED` defaults to `true` (~4x faster); set it to `false` to stay
-strictly on the non-deprecated endpoints — the stored result is the same either way. Details in
+several metadata fields are all flagged. They still answer for now, so `UYECAT_ALLOW_DEPRECATED`
+defaults to `true` (over 10x fewer requests, about 4x faster); set it to `false` to stay strictly on
+the non-deprecated endpoints — the stored result is the same either way. Details in
 [docs/spotify_api.md](docs/spotify_api.md).
 
 ## Development
