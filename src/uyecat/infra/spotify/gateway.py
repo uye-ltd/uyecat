@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -204,7 +204,7 @@ class SpotifyCatalogGateway:
                 return await self._get_albums_batched(album_ids)
             except SpotifyEndpointRetiredError as exc:
                 self._disable_batch("/albums", exc)
-        fetched = await asyncio.gather(*(self._get_album(i) for i in album_ids))
+        fetched = await _gather(self._get_album(i) for i in album_ids)
         return [item for item in fetched if item is not None]
 
     async def iter_album_tracks(self, album_id: str) -> AsyncIterator[Fetched[Track]]:
@@ -227,7 +227,7 @@ class SpotifyCatalogGateway:
                 return await self._get_tracks_batched(track_ids)
             except SpotifyEndpointRetiredError as exc:
                 self._disable_batch("/tracks", exc)
-        fetched = await asyncio.gather(*(self._get_track(i) for i in track_ids))
+        fetched = await _gather(self._get_track(i) for i in track_ids)
         return [item for item in fetched if item is not None]
 
     async def _get_album(self, album_id: str) -> Fetched[Album] | None:
@@ -330,6 +330,21 @@ class SpotifyCatalogGateway:
             fetched_at=self._clock(),
         )
         return Fetched(value=value, raw=raw)
+
+
+async def _gather[T](reads: Iterable[Coroutine[Any, Any, T]]) -> list[T]:
+    """Run *reads* together. The first failure cancels the rest and is raised as it is.
+
+    ``asyncio.gather`` would leave the rest running, spending requests nobody waits for.
+    """
+    try:
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(read) for read in reads]
+    except BaseExceptionGroup as failed:
+        first = failed.exceptions[0]
+    else:
+        return [task.result() for task in tasks]
+    raise first
 
 
 def _chunked(values: Sequence[str], size: int) -> list[list[str]]:

@@ -1,4 +1,5 @@
-from collections.abc import Callable
+import asyncio
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -193,6 +194,72 @@ async def test_a_missing_album_is_skipped_rather_than_fatal(
     fetched = await gateway.get_albums([ALBUM_ID, "gone"])
 
     assert [item.value.source_id.value for item in fetched] == [ALBUM_ID]
+
+
+type SingularRead = Callable[[SpotifyCatalogGateway, list[str]], Awaitable[object]]
+
+SINGULAR_READS = pytest.mark.parametrize(
+    ("kind", "read"),
+    [
+        ("albums", lambda gateway, ids: gateway.get_albums(ids)),
+        ("tracks", lambda gateway, ids: gateway.get_tracks(ids)),
+    ],
+    ids=["albums", "tracks"],
+)
+
+
+class HangingRead:
+    """A response that never comes, and a note of whether the request was given up."""
+
+    def __init__(self) -> None:
+        self.started = asyncio.Event()
+        self.cancelled = False
+
+    async def __call__(self, _: httpx.Request) -> httpx.Response:
+        self.started.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            self.cancelled = True
+            raise
+        raise AssertionError("unreachable")
+
+
+@SINGULAR_READS
+@respx.mock
+async def test_the_first_failure_cancels_the_other_reads(
+    gateway: SpotifyCatalogGateway, kind: str, read: SingularRead
+) -> None:
+    hanging = HangingRead()
+
+    async def refuse(_: httpx.Request) -> httpx.Response:
+        await hanging.started.wait()
+        return httpx.Response(400, json={"error": {"message": "bad id"}})
+
+    respx.get(f"{BASE_URL}/{kind}/slow").mock(side_effect=hanging)
+    respx.get(f"{BASE_URL}/{kind}/bad").mock(side_effect=refuse)
+
+    with pytest.raises(SpotifyApiError, match="bad id"):
+        await read(gateway, ["slow", "bad"])
+
+    assert hanging.cancelled
+
+
+@SINGULAR_READS
+@respx.mock
+async def test_cancelling_the_batch_cancels_its_reads(
+    gateway: SpotifyCatalogGateway, kind: str, read: SingularRead
+) -> None:
+    hanging = HangingRead()
+    respx.get(f"{BASE_URL}/{kind}/slow").mock(side_effect=hanging)
+    batch = asyncio.ensure_future(read(gateway, ["slow"]))
+    await hanging.started.wait()
+
+    batch.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await batch
+    assert hanging.cancelled
 
 
 @respx.mock
