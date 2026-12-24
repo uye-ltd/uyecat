@@ -1,6 +1,7 @@
 """The Discogs use case against a real database and a canned gateway."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from types import TracebackType
 from typing import Self
 
@@ -539,12 +540,7 @@ async def test_a_listing_that_shrinks_while_paging_still_completes(
 ) -> None:
     pages = gateway.artist_pages[ARTIST]
     gateway.artist_pages[ARTIST] = [
-        pages[0].__class__(
-            page=1, total_pages=3, releases=pages[0].releases, masters=pages[0].masters
-        ),
-        pages[1].__class__(
-            page=2, total_pages=3, releases=pages[1].releases, masters=pages[1].masters
-        ),
+        replace(page, total_pages=3) for page in pages
     ]  # claims a third page that no longer exists
 
     report, _ = await run()  # type: ignore[misc]
@@ -632,6 +628,93 @@ async def test_a_rerun_repairs_a_target_stored_without_its_shared_editions(
     assert gateway.request_count == spent  # the first artist has fetched them
     again, _ = await run(second)  # type: ignore[misc]
     assert again.counters == {}
+
+
+async def test_a_listing_that_breaks_off_is_reported_and_closed(
+    run: Callable[..., object], gateway: FakeDiscogsGateway
+) -> None:
+    first = gateway.label_pages[LABEL][0]
+    gateway.label_pages[LABEL] = [replace(first, total_pages=5)]
+
+    report, _ = await run(DiscogsRequest(DiscogsTarget.label, LABEL))  # type: ignore[misc]
+
+    assert report.status is TaskStatus.partial
+    assert report.stop_reason is None
+    assert report.attempt_counters["listing_pages_missing"] == 4
+    assert report.counters["releases_fetched"] == 2  # what was listed is collected
+    assert "4" in report.error
+    assert "--refresh" in report.error
+    again, _ = await run(DiscogsRequest(DiscogsTarget.label, LABEL))  # type: ignore[misc]
+    assert again.status is TaskStatus.succeeded
+    assert gateway.count("label_page:") == 2
+
+
+async def test_the_announced_size_of_a_listing_survives_a_stop(
+    run: Callable[..., object], gateway: FakeDiscogsGateway
+) -> None:
+    first = gateway.label_pages[LABEL][0]
+    gateway.label_pages[LABEL] = [replace(first, total_pages=5)]
+    request = DiscogsRequest(DiscogsTarget.label, LABEL)
+    await run(request, limits=RunLimits(max_requests=2))  # type: ignore[misc]
+    assert gateway.count("label_page:") == 1
+
+    report, _ = await run(request)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.partial
+    assert report.attempt_counters["listing_pages_missing"] == 4
+
+
+async def test_a_listing_with_no_first_page_is_reported(
+    run: Callable[..., object], gateway: FakeDiscogsGateway
+) -> None:
+    gateway.label_pages[LABEL] = []
+
+    report, _ = await run(DiscogsRequest(DiscogsTarget.label, LABEL))  # type: ignore[misc]
+
+    assert report.status is TaskStatus.partial
+    assert report.attempt_counters["listing_pages_missing"] == 1
+
+
+async def test_versions_that_break_off_are_reported_and_a_shorter_list_is_not(
+    run: Callable[..., object],
+    gateway: FakeDiscogsGateway,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    pages = gateway.versions[MASTER]
+    gateway.versions[MASTER] = [replace(pages[0], total_pages=4), replace(pages[1], total_pages=4)]
+
+    report, _ = await run()  # type: ignore[misc]
+
+    assert report.status is TaskStatus.partial
+    assert report.attempt_counters["listing_pages_missing"] == 2
+    async with session_factory() as session:
+        master = await session.get(DiscogsMasterRow, MASTER)
+    assert master is not None
+    assert master.versions_completed_at is not None
+
+    async with SqlAlchemyDiscogsUnitOfWork(session_factory) as uow:
+        await uow.discogs.reset_sync_state(DiscogsTarget.artist, ARTIST)
+        await uow.commit()
+    gateway.versions[MASTER] = [replace(page, total_pages=3) for page in pages]
+
+    report, _ = await run()  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert "listing_pages_missing" not in report.attempt_counters
+
+
+async def test_missing_pages_are_named_next_to_what_else_ended_the_run(
+    run: Callable[..., object], gateway: FakeDiscogsGateway
+) -> None:
+    gateway.label_pages[LABEL] = [replace(gateway.label_pages[LABEL][0], total_pages=5)]
+    gateway.failures["release:30"] = ScraperError("boom")
+    gateway.failures["release:31"] = QuotaExhaustedError("spent")
+
+    report, _ = await run(DiscogsRequest(DiscogsTarget.label, LABEL))  # type: ignore[misc]
+
+    assert report.stop_reason is StopReason.quota
+    assert report.error.startswith("spent")
+    assert "listing pages" in report.error
 
 
 async def test_label_run_lists_and_fetches_without_roles(

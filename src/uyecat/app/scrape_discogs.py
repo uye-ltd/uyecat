@@ -17,7 +17,8 @@ restarts the listing and makes every listed release due for a refetch, and that 
 resumable by a plain re-run.
 
 A 404 on a listed release or master means it was deleted or merged. It is recorded as gone,
-counted, and not asked for again; it does not fail the run.
+counted, and not asked for again; it does not fail the run. A 404 in the middle of a listing ends
+that listing and the run ends ``partial``: what lay behind it is only found by reading it again.
 
 Every run is a task in ``ops.tasks``, with its counters and links committed together with the
 data they describe. ``discogs.sync_state`` is only the bookmark: where the next run goes on.
@@ -70,6 +71,7 @@ log = structlog.get_logger(__name__)
 MAIN_ROLE = "Main"
 MASTER_BATCH = 20
 RELEASES_FAILED = "releases_failed"
+PAGES_MISSING = "listing_pages_missing"
 TASK_KIND_OF_TARGET = {
     DiscogsTarget.artist: TaskKind.artist_catalog,
     DiscogsTarget.label: TaskKind.label,
@@ -162,9 +164,14 @@ class ScrapeDiscogsUseCase:
             missed = run.counters[RELEASES_FAILED]
             if missed and error is None:
                 error = f"releases not fetched: {missed}; the next run tries them again"
+            missing = run.counters[PAGES_MISSING]
+            if missing:
+                # The listing is closed, so no later run would mention it: say it in any case.
+                note = f"listing pages Discogs did not serve: {missing}; try --refresh to read them"
+                error = f"{error}. {note}" if error else note
             if failed:
                 status = TaskStatus.failed
-            elif self._cut is not None or missed:
+            elif self._cut is not None or missed or missing:
                 status = TaskStatus.partial
             else:
                 status = TaskStatus.succeeded
@@ -270,16 +277,18 @@ class ScrapeDiscogsUseCase:
         if state is not None and state.completed_at is not None:
             return True
         page = state.next_page if state else 1
+        announced = state.total_pages if state else None
         while True:
             if self._stopped():
                 return False
             listing = await self._listing_page(request, page)
             if listing is None:
-                # Past the end: the listing shrank while it was being paged.
+                self._note_missing(run, page, announced)
                 last = max(page - 1, 1)
                 listing = ListingPage(page=last, total_pages=last)
             else:
                 run.counters["listing_pages"] += 1
+                announced = listing.total_pages
             releases = tuple(r for r in listing.releases if self._wanted(request, r.role))
             masters = tuple(m for m in listing.masters if self._wanted(request, m.role))
             run.counters["releases_listed"] += len(releases)
@@ -300,6 +309,17 @@ class ScrapeDiscogsUseCase:
             if listing.page >= listing.total_pages:
                 return True
             page = listing.page + 1
+
+    @staticmethod
+    def _note_missing(run: TaskRun, page: int, announced: int | None) -> None:
+        """Count the pages lost to a 404 for *page*, out of as many as were *announced*.
+
+        One page less at the end is a listing that shrank while it was being paged. The listing
+        is closed either way: a page that is always refused must not hold up the queue.
+        """
+        missing = (announced or page) - page + 1
+        if missing > 1 or page == 1:
+            run.counters[PAGES_MISSING] += max(missing, 1)
 
     @staticmethod
     def _wanted(request: DiscogsRequest, role: str) -> bool:
@@ -324,6 +344,8 @@ class ScrapeDiscogsUseCase:
     ) -> bool:
         """List one master's editions page by page. False when the run was asked to stop."""
         page = master.next_page
+        # Not stored, so a run that goes on from a later page cannot tell how many were due.
+        announced: int | None = None
         while True:
             if self._stopped():
                 return False
@@ -337,8 +359,10 @@ class ScrapeDiscogsUseCase:
                     await run.commit(uow)
                     return True
                 if listing is None:
+                    self._note_missing(run, page, announced)
                     listing = ListingPage(page=page - 1, total_pages=page - 1)
                 else:
+                    announced = listing.total_pages
                     run.counters["version_pages"] += 1
                     run.counters["releases_listed"] += len(listing.releases)
                 done = listing.page >= listing.total_pages or not listing.releases
