@@ -229,7 +229,7 @@ Straight SQL works too:
 
 ```bash
 docker compose exec postgres psql -U spotify -d spotify -c \
-  "select name, release_date, total_tracks from albums order by release_date desc limit 10;"
+  "select name, release_date, total_tracks from spotify.albums order by release_date desc limit 10;"
 ```
 
 ## Scraping a label
