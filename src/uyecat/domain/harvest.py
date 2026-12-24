@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, fields, replace
 
 from uyecat.domain.models import (
     Album,
+    AlbumTrackLink,
     Artist,
     ArtistCredit,
     DataSource,
@@ -37,6 +38,8 @@ class Derived:
     tracks: list[Track] = field(default_factory=list)
     playlists: list[Playlist] = field(default_factory=list)
     credits: list[ArtistCredit] = field(default_factory=list)
+    # Filled by `merge` only: before it, every version of a track is there to say its own album.
+    album_tracks: list[AlbumTrackLink] = field(default_factory=list)
 
     def add_track(self, track: Track | None) -> None:
         if track is None:
@@ -64,7 +67,8 @@ def merge(parts: Iterable[Derived]) -> Derived:
     Stored in one go, the result leaves what storing the parts one after another would: the
     newest version of an entity wins, whole. Two kinds of partial version do not replace a
     fuller one. A simplified album newer than the full one is kept beside it, to be written
-    over it, and a track keeps the fields that its newest version does not carry.
+    over it, and a track keeps the fields that its newest version does not carry. The albums that
+    the versions of a track were on are all kept, in ``album_tracks``.
     """
     type Key = tuple[DataSource, str]
     artists: dict[Key, Artist] = {}
@@ -73,6 +77,7 @@ def merge(parts: Iterable[Derived]) -> Derived:
     tracks: dict[Key, Track] = {}
     playlists: dict[Key, Playlist] = {}
     credited: dict[Key, ArtistCredit] = {}
+    album_tracks: list[AlbumTrackLink] = []
     for part in parts:
         credited.update((item.source_id.key, item) for item in part.credits)
         artists.update((item.source_id.key, item) for item in part.artists)
@@ -82,6 +87,7 @@ def merge(parts: Iterable[Derived]) -> Derived:
             stubs.pop(album.source_id.key, None)
         stubs.update((item.source_id.key, item) for item in part.album_stubs)
         for track in part.tracks:
+            album_tracks.append(track.album_link)
             older = tracks.get(track.source_id.key)
             tracks[track.source_id.key] = track if older is None else _overlay(older, track)
     return Derived(
@@ -91,6 +97,7 @@ def merge(parts: Iterable[Derived]) -> Derived:
         tracks=list(tracks.values()),
         playlists=list(playlists.values()),
         credits=list(credited.values()),
+        album_tracks=album_tracks,
     )
 
 

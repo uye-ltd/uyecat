@@ -128,7 +128,7 @@ class BackfillUseCase:
         await uow.catalog.upsert_albums(derived.albums)
         await uow.catalog.upsert_album_stubs(derived.album_stubs)
         await uow.catalog.upsert_playlists(derived.playlists)
-        await uow.catalog.upsert_tracks(derived.tracks)
+        await uow.catalog.upsert_tracks(derived.tracks, links=derived.album_tracks)
 
 
 def _count(derived: Derived, counters: Counter[str]) -> None:

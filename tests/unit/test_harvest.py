@@ -1,8 +1,10 @@
 """Merging the versions of an entity that a page of payloads carries."""
 
-from tests.db.factories import make_album, make_artist, make_artist_credit, make_track
+from dataclasses import replace
+
+from tests.db.factories import make_album, make_artist, make_artist_credit, make_track, sid
 from uyecat.domain.harvest import Derived, merge
-from uyecat.domain.models import ArtistCredit, ExternalIds, Track
+from uyecat.domain.models import AlbumTrackLink, ArtistCredit, ExternalIds, Track
 
 
 def simplified(name: str, *fields: str, artists: tuple[ArtistCredit, ...] = ()) -> Track:
@@ -51,6 +53,20 @@ def test_a_track_keeps_what_its_newest_version_does_not_carry() -> None:
     assert (track.popularity, track.duration_ms) == (5, 100)
     assert track.available_markets == full.available_markets
     assert track.external_ids.isrc == full.external_ids.isrc
+
+
+def test_every_album_of_a_track_is_kept_with_its_own_number() -> None:
+    first = make_track(album_source_id=sid("a"), disc_number=2, track_number=7)
+    unnumbered = replace(simplified("newest"), album_source_id=sid("b"))
+
+    merged = merge([Derived(tracks=[first]), Derived(tracks=[unnumbered])])
+
+    (track,) = merged.tracks
+    assert (track.album_source_id, track.track_number) == (sid("b"), 7)
+    assert merged.album_tracks == [
+        AlbumTrackLink(sid("a"), track.source_id, 2, 7),
+        AlbumTrackLink(sid("b"), track.source_id, None, None),
+    ]
 
 
 def test_a_field_no_version_carries_stays_unknown() -> None:

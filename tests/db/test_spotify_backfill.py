@@ -22,7 +22,12 @@ pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
 ARTISTS = ("artist-0", "artist-1", "artist-2")
 ALBUMS = ("album-0", "album-1")
-TRACKS = {"track-0": "album-0", "track-1": "album-0", "track-2": "album-1"}
+# Albums share tracks: one id may be listed by several of them.
+TRACKS = {
+    "track-0": ("album-0",),
+    "track-1": ("album-0", "album-1"),
+    "track-2": ("album-1", "album-0", "album-2"),
+}
 PLAYLISTS = ("playlist-0", "playlist-1")
 
 
@@ -79,7 +84,7 @@ class Payloads:
         )
 
     def album(self, value: str) -> dict[str, Any]:
-        tracks = [self.simplified_track(t) for t, album in TRACKS.items() if album == value]
+        tracks = [self.simplified_track(t) for t, albums in TRACKS.items() if value in albums]
         return self.simplified_album(value) | self._some(
             label=f"label {self._version}",
             popularity=self._version,
@@ -105,7 +110,7 @@ class Payloads:
     def track(self, value: str) -> dict[str, Any]:
         return (
             self.simplified_track(value)
-            | {"album": self.simplified_album(TRACKS[value])}
+            | {"album": self.simplified_album(self._random.choice(TRACKS[value]))}
             | self._some(
                 popularity=self._version,
                 external_ids=self._random.choice(
@@ -132,13 +137,13 @@ class Payloads:
         for value in ALBUMS:
             entries.append((EntityType.album, value, "/me/albums", {"album": self.album(value)}))
             entries.append((EntityType.album, value, f"/albums/{value}", self.album(value)))
-        for value, album in TRACKS.items():
+        for value, albums in TRACKS.items():
             for endpoint, payload in (
                 ("/me/tracks", {"track": self.track(value)}),
                 ("/playlists/playlist-0/items", {"item": self.track(value)}),
                 ("/playlists/playlist-1/items", {"track": self.track(value)}),
                 (f"/tracks/{value}", self.track(value)),
-                (f"/albums/{album}/tracks", self.simplified_track(value)),
+                *((f"/albums/{a}/tracks", self.simplified_track(value)) for a in albums),
             ):
                 entries.append((EntityType.track, value, endpoint, payload))
         for value in PLAYLISTS:
@@ -236,6 +241,7 @@ async def test_a_page_stores_what_its_payloads_store_one_by_one(
     in_pages, _ = await replay(uow_factory, session_factory, raws, 7)
 
     assert one_by_one["tracks"]
+    assert len(one_by_one["album_tracks"]) > len(one_by_one["tracks"])
     assert at_once == one_by_one
     assert in_pages == one_by_one
     assert counted_at_once == counted  # what the payloads held, repeats included

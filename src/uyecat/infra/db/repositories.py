@@ -14,6 +14,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from uyecat.domain.models import (
     Album,
     AlbumProfile,
+    AlbumTrackLink,
     Artist,
     ArtistAlbumLink,
     ArtistCredit,
@@ -204,13 +205,20 @@ class SqlAlchemyCatalogRepository(SqlRepositoryBase):
         )
         await self._upsert(ArtistAlbumRow, rows)
 
-    async def upsert_tracks(self, tracks: Sequence[Track]) -> None:
+    async def upsert_tracks(
+        self, tracks: Sequence[Track], *, links: Sequence[AlbumTrackLink] | None = None
+    ) -> None:
         if not tracks:
             return
+        if links is None:
+            links = [t.album_link for t in tracks]
         now = self._clock()
         keys = await self._identity.resolve(EntityType.track, [t.source_id for t in tracks])
         await self._identity.update_links(EntityType.track, [t.source_id for t in tracks])
-        albums = await self._identity.resolve(EntityType.album, [t.album_source_id for t in tracks])
+        albums = await self._identity.resolve(
+            EntityType.album,
+            [t.album_source_id for t in tracks] + [link.album_source_id for link in links],
+        )
         credit_keys = await self._identity.resolve(
             EntityType.artist, [c.source_id for t in tracks for c in t.artists]
         )
@@ -229,7 +237,7 @@ class SqlAlchemyCatalogRepository(SqlRepositoryBase):
                 mappers.album_track_row(
                     link, albums[link.album_source_id.key], keys[link.track_source_id.key]
                 )
-                for link in (t.album_link for t in tracks)
+                for link in links
             ],
         )
         await self._replace_children(

@@ -1,9 +1,16 @@
-"""`spotify.album_tracks` starts from the album that every track knows."""
+"""`spotify.album_tracks` starts from the album every track knows; a backfill adds the rest."""
+
+import json
 
 import pytest
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from tests.db.test_migrations import run_alembic, scratch_dsn, table_names
 from tests.db.test_task_journal_migration import sql
+from uyecat.app.backfill import BackfillUseCase
+from uyecat.infra.db.engine import create_session_factory
+from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
+from uyecat.infra.spotify.decoder import SpotifyPayloadDecoder
 
 __all__ = ["scratch_dsn"]
 
@@ -49,4 +56,43 @@ async def test_the_upgrade_takes_the_links_the_tracks_have(scratch_dsn: str) -> 
     await run_alembic("downgrade", scratch_dsn, BEFORE)
 
     assert "spotify.album_tracks" not in await table_names(scratch_dsn)
+    assert await sql(scratch_dsn, OWNERS) == owners
+
+
+def album(external_id: str, *tracks: tuple[str, int, int]) -> str:
+    listed = [{"id": t, "name": t, "disc_number": d, "track_number": n} for t, d, n in tracks]
+    page = {"items": listed, "total": len(listed)}
+    return json.dumps({"id": external_id, "name": external_id, "tracks": page})
+
+
+@pytest.mark.parametrize("batch_size", [1, 500])
+async def test_a_backfill_restores_a_link_lost_before_the_upgrade(
+    scratch_dsn: str, batch_size: int
+) -> None:
+    await run_alembic("upgrade", scratch_dsn, BEFORE)
+    await fill(scratch_dsn)
+    await sql(
+        scratch_dsn,
+        "INSERT INTO spotify.raw_payloads"  # noqa: S608
+        " (entity_type, source, entity_id, endpoint, payload, fetched_at) VALUES"
+        f" ('album', 'spotify', 1, '/albums/a', '{album('a', ('own', 1, 1), ('t', 1, 2))}',"
+        " '2026-01-01'),"
+        f" ('album', 'spotify', 2, '/albums/b', '{album('b', ('t', 2, 5))}', '2026-01-02')",
+    )
+    await run_alembic("upgrade", scratch_dsn, "head")
+    assert await sql(scratch_dsn, LINKS) == [("a", "own", 1, 1), ("b", "t", 2, 5)]
+    owners = await sql(scratch_dsn, OWNERS)
+
+    engine = create_async_engine(scratch_dsn)
+    sessions = create_session_factory(engine)
+    try:
+        await BackfillUseCase(
+            lambda task_id=None: SqlAlchemyUnitOfWork(sessions, task_id=task_id),
+            SpotifyPayloadDecoder(),
+            batch_size=batch_size,
+        ).execute()
+    finally:
+        await engine.dispose()
+
+    assert await sql(scratch_dsn, LINKS) == [("a", "own", 1, 1), ("a", "t", 1, 2), ("b", "t", 2, 5)]
     assert await sql(scratch_dsn, OWNERS) == owners

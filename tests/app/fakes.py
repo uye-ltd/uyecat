@@ -18,6 +18,7 @@ from uyecat.domain.models import (
     Album,
     AlbumGroup,
     AlbumProfile,
+    AlbumTrackLink,
     Artist,
     ArtistAlbumLink,
     ArtistCandidate,
@@ -82,6 +83,7 @@ class FakeCatalogRepository:
     albums: dict[str, Album] = field(default_factory=dict)
     links: dict[tuple[str, str], ArtistAlbumLink] = field(default_factory=dict)
     tracks: dict[str, Track] = field(default_factory=dict)
+    album_tracks: set[tuple[str, str]] = field(default_factory=set)
     playlists: dict[str, Playlist] = field(default_factory=dict)
     playlist_tracks: dict[str, list[PlaylistTrack]] = field(default_factory=dict)
     # Provider id -> the snapshot its stored items came from, as the real table records it.
@@ -171,7 +173,13 @@ class FakeCatalogRepository:
             {(link.artist_source_id.value, link.album_source_id.value): link for link in links}
         )
 
-    async def upsert_tracks(self, tracks: Sequence[Track]) -> None:
+    async def upsert_tracks(
+        self, tracks: Sequence[Track], *, links: Sequence[AlbumTrackLink] | None = None
+    ) -> None:
+        self.album_tracks.update(
+            (link.album_source_id.value, link.track_source_id.value)
+            for link in (links if links is not None else [t.album_link for t in tracks])
+        )
         for track in tracks:
             internal = self.internal_id(EntityType.track, track.source_id)
             self.tracks[track.source_id.value] = replace(track, id=internal)

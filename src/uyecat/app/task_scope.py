@@ -7,6 +7,7 @@ from uuid import UUID
 from uyecat.domain.models import (
     Album,
     AlbumProfile,
+    AlbumTrackLink,
     Artist,
     ArtistAlbumLink,
     ArtistCredit,
@@ -60,8 +61,10 @@ class TaskScopedCatalogRepository:
         await self._inner.upsert_album_stubs(albums)
         await self._link(EntityType.album, [album.source_id for album in albums])
 
-    async def upsert_tracks(self, tracks: Sequence[Track]) -> None:
-        await self._inner.upsert_tracks(tracks)
+    async def upsert_tracks(
+        self, tracks: Sequence[Track], *, links: Sequence[AlbumTrackLink] | None = None
+    ) -> None:
+        await self._inner.upsert_tracks(tracks, links=links)
         await self._link(EntityType.track, [track.source_id for track in tracks])
 
     async def upsert_playlists(self, playlists: Sequence[Playlist]) -> None:

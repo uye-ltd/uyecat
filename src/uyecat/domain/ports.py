@@ -13,6 +13,7 @@ from uyecat.domain.models import (
     Album,
     AlbumGroup,
     AlbumProfile,
+    AlbumTrackLink,
     Artist,
     ArtistAlbumLink,
     ArtistCandidate,
@@ -105,7 +106,15 @@ class CatalogRepository(Protocol):
 
     async def upsert_artist_album_links(self, links: Sequence[ArtistAlbumLink]) -> None: ...
 
-    async def upsert_tracks(self, tracks: Sequence[Track]) -> None: ...
+    async def upsert_tracks(
+        self, tracks: Sequence[Track], *, links: Sequence[AlbumTrackLink] | None = None
+    ) -> None:
+        """Store tracks and which albums list them.
+
+        *links* is for tracks merged from several versions, each perhaps on another album; the
+        default is the album and numbers of each track.
+        """
+        ...
 
     async def upsert_playlists(self, playlists: Sequence[Playlist]) -> None: ...
 
