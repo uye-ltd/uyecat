@@ -274,6 +274,9 @@ release children `release_artists`, `release_labels` (with `catno`), `release_fo
   `versions_next_page` and nothing else.
   `--force` clears `gone_at` too and sets `sync_state.refetch_before`, which makes earlier fetches
   due again.
+- **Odd values.** NUL characters are removed from every response, stored payload included, as
+  PostgreSQL holds none. A year, quantity, id or duration too large for its column is NULL; the
+  payload keeps the number.
 - `fetched_at` records data age; nothing from Discogs is displayed.
 
 ## Bandcamp (schema `bandcamp`)

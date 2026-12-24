@@ -33,11 +33,20 @@ from uyecat.infra.discogs.schemas import (
 )
 
 _YEAR_DIGITS = 4
+# What the columns hold. Users type most of these numbers, and Discogs checks few of them.
+_MAX_SMALLINT = 2**15 - 1
+_MAX_INTEGER = 2**31 - 1
+_MAX_BIGINT = 2**63 - 1
 
 
 def _year(value: int | None) -> int | None:
     """Discogs writes ``0`` for an unknown year."""
-    return value or None
+    return value if value and 0 < value <= _MAX_SMALLINT else None
+
+
+def _ref(value: int | None) -> int | None:
+    """Discogs writes ``0`` for a reference to no entity."""
+    return value if value and 0 < value <= _MAX_BIGINT else None
 
 
 def artist(schema: ArtistSchema) -> DiscogsArtist:
@@ -58,7 +67,7 @@ def label(schema: LabelSchema) -> DiscogsLabel:
         profile=schema.profile,
         contact_info=schema.contact_info,
         data_quality=schema.data_quality,
-        parent_label_id=parent.id if parent else None,
+        parent_label_id=_ref(parent.id) if parent else None,
         parent_label_name=parent.name if parent else "",
     )
 
@@ -68,7 +77,7 @@ def master(schema: MasterSchema) -> DiscogsMaster:
         id=schema.id,
         title=schema.title,
         year=_year(schema.year),
-        main_release_id=schema.main_release or None,
+        main_release_id=_ref(schema.main_release),
         data_quality=schema.data_quality,
     )
 
@@ -76,7 +85,7 @@ def master(schema: MasterSchema) -> DiscogsMaster:
 def _credit(credit: CreditSchema, *, is_extra: bool) -> ReleaseArtist:
     return ReleaseArtist(
         name=credit.name,
-        artist_id=credit.id or None,
+        artist_id=_ref(credit.id),
         anv=credit.anv,
         join=credit.join,
         role=credit.role,
@@ -85,11 +94,17 @@ def _credit(credit: CreditSchema, *, is_extra: bool) -> ReleaseArtist:
     )
 
 
+def _quantity(value: str | int | None) -> int | None:
+    """Read a typed quantity; ``isdecimal`` refuses ``²``, which ``isdigit`` lets through."""
+    raw = str(value)
+    if not raw.isdecimal() or len(raw) > len(str(_MAX_INTEGER)) or int(raw) > _MAX_INTEGER:
+        return None
+    return int(raw)
+
+
 def _format(fmt: FormatSchema) -> ReleaseFormat:
-    raw = str(fmt.qty) if fmt.qty is not None else ""
-    qty = int(raw) if raw.isdigit() else None
     return ReleaseFormat(
-        name=fmt.name, qty=qty, text=fmt.text, descriptions=tuple(fmt.descriptions)
+        name=fmt.name, qty=_quantity(fmt.qty), text=fmt.text, descriptions=tuple(fmt.descriptions)
     )
 
 
@@ -113,7 +128,7 @@ def release(schema: ReleaseSchema) -> DiscogsRelease:
     return DiscogsRelease(
         id=schema.id,
         title=schema.title,
-        master_id=schema.master_id or None,
+        master_id=_ref(schema.master_id),
         country=schema.country,
         released=schema.released,
         year=_year(schema.year),
@@ -124,8 +139,7 @@ def release(schema: ReleaseSchema) -> DiscogsRelease:
             *(_credit(c, is_extra=True) for c in schema.extraartists),
         ),
         labels=tuple(
-            ReleaseLabel(name=lb.name, label_id=lb.id or None, catno=lb.catno)
-            for lb in schema.labels
+            ReleaseLabel(name=lb.name, label_id=_ref(lb.id), catno=lb.catno) for lb in schema.labels
         ),
         formats=tuple(_format(f) for f in schema.formats),
         identifiers=tuple(
@@ -147,7 +161,7 @@ def artist_listing(schema: ArtistReleasesSchema) -> ListingPage:
                     id=item.id,
                     title=item.title,
                     year=_year(item.year),
-                    main_release_id=item.main_release or None,
+                    main_release_id=_ref(item.main_release),
                     role=item.role,
                 )
             )
@@ -176,7 +190,7 @@ def versions_listing(schema: VersionsSchema) -> ListingPage:
 
 def _released_year(released: str) -> int | None:
     head = released[:_YEAR_DIGITS]
-    return int(head) if head.isdigit() and int(head) else None
+    return int(head) if head.isdecimal() and int(head) else None
 
 
 def _page(

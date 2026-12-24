@@ -18,6 +18,8 @@ from uyecat.domain.discogs import (
 from uyecat.infra.db.discogs import models
 
 _MAX_CLOCK_PARTS = 3
+# Keeps the longest one, hours, within the integer column; people type durations by hand.
+_MAX_CLOCK_DIGITS = 5
 
 
 def ref(entity_id: int | None) -> int | None:
@@ -26,12 +28,10 @@ def ref(entity_id: int | None) -> int | None:
 
 
 def duration_seconds(text: str) -> int | None:
-    """``"3:45"`` -> 225, ``"1:02:03"`` -> 3723; ``None`` when empty or not clock-shaped."""
+    """``"3:45"`` -> 225, ``"1:02:03"`` -> 3723; ``None`` when it is no plausible clock."""
     parts = text.strip().split(":")
-    if (
-        not text.strip()
-        or not all(part.isdigit() for part in parts)
-        or len(parts) > _MAX_CLOCK_PARTS
+    if len(parts) > _MAX_CLOCK_PARTS or not all(
+        part.isdecimal() and len(part) <= _MAX_CLOCK_DIGITS for part in parts
     ):
         return None
     seconds = 0

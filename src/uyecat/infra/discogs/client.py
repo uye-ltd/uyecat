@@ -66,6 +66,11 @@ class DiscogsHttpClient(RetryingHttpClient):
         token = self._settings.token.get_secret_value().strip()
         return {"Authorization": f"Discogs token={token}"}
 
+    def _decode(self, response: httpx.Response, path: str) -> dict[str, Any]:
+        """Drop NUL characters: people paste them into Discogs, and PostgreSQL stores none."""
+        payload: dict[str, Any] = _without_nul(super()._decode(response, path))
+        return payload
+
     def _wait_without_header(self) -> float:
         return min(RATE_WINDOW, self._policy.backoff_max)
 
@@ -88,6 +93,16 @@ class DiscogsHttpClient(RetryingHttpClient):
             path,
             resets_at,
         )
+
+
+def _without_nul(value: Any) -> Any:  # noqa: ANN401 - any JSON value
+    if isinstance(value, str):
+        return value.replace("\x00", "")
+    if isinstance(value, list):
+        return [_without_nul(item) for item in value]
+    if isinstance(value, dict):
+        return {_without_nul(key): _without_nul(item) for key, item in value.items()}
+    return value
 
 
 def build_http_client(settings: DiscogsSettings) -> httpx.AsyncClient:

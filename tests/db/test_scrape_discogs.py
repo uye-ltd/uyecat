@@ -5,11 +5,14 @@ from dataclasses import replace
 from types import TracebackType
 from typing import Self
 
+import httpx
 import pytest
+import respx
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.app.fakes_discogs import FakeDiscogsGateway, listing
+from tests.conftest import make_discogs_settings
 from uyecat.app.dto import ScrapeRequest
 from uyecat.app.resume import DiscogsResumeSpec, prepare_resume
 from uyecat.app.scrape_discogs import (
@@ -41,10 +44,14 @@ from uyecat.infra.db.discogs.models import (
     DiscogsRawPayloadRow,
     DiscogsReleaseListingRow,
     DiscogsReleaseRow,
+    DiscogsReleaseTrackRow,
     DiscogsTaskEntityRow,
 )
 from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
+from uyecat.infra.discogs.client import DiscogsHttpClient
+from uyecat.infra.discogs.gateway import DiscogsApiGateway
+from uyecat.infra.http.ratelimit import AsyncTokenBucket
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -817,6 +824,67 @@ async def test_missing_pages_are_named_next_to_what_else_ended_the_run(
     assert report.stop_reason is StopReason.quota
     assert report.error.startswith("spent")
     assert "listing pages" in report.error
+
+
+@respx.mock
+async def test_values_no_column_can_hold_do_not_stop_the_queue(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    """The real gateway on answers people can type: Discogs checks few of its fields."""
+    api = "https://api.discogs.com"
+    listed = [{"id": 30, "title": "A\x00", "year": 99999}, {"id": 31, "title": "B"}]
+    odd = {
+        "id": 30,
+        "title": "A\x00",
+        "year": 99999,
+        "master_id": 10**20,
+        "artists": [{"id": 10**20, "name": "Band\x00"}],
+        "labels": [{"id": 10**20, "name": "Label"}],
+        "formats": [
+            {"name": "CD", "qty": "²", "descriptions": ["Al\x00bum"]},
+            {"name": "CD", "qty": 10**12},
+            {"name": "CD", "qty": "9" * 5000},
+        ],
+        "tracklist": [
+            {"title": "One", "duration": "²:00"},
+            {"title": "Two", "duration": "99999999:00:00"},
+            {"title": "Three", "duration": "9" * 5000},
+        ],
+        "no\x00te": {"deep": ["\x00"]},
+    }
+    respx.get(f"{api}/labels/7").respond(json={"id": 7, "name": "Label"})
+    respx.get(f"{api}/labels/7/releases").respond(
+        json={"pagination": {"page": 1, "pages": 1}, "releases": listed}
+    )
+    respx.get(f"{api}/releases/30").respond(json=odd)
+    respx.get(f"{api}/releases/31").respond(json={"id": 31, "title": "B"})
+
+    async with httpx.AsyncClient() as http:
+        client = DiscogsHttpClient(http, make_discogs_settings(), bucket=AsyncTokenBucket(1000.0))
+        report = await ScrapeDiscogsUseCase(
+            DiscogsApiGateway(client),
+            lambda task_id=None: SqlAlchemyDiscogsUnitOfWork(session_factory, task_id=task_id),
+            stop=StopController(),
+        ).execute(DiscogsRequest(DiscogsTarget.label, LABEL))
+
+    assert report.status is TaskStatus.succeeded
+    assert report.counters["releases_fetched"] == 2
+    async with SqlAlchemyDiscogsUnitOfWork(session_factory) as uow:
+        release = await uow.discogs.get_release(30)
+    assert release is not None
+    assert (release.title, release.year, release.master_id) == ("A", None, None)
+    assert [(a.name, a.artist_id) for a in release.artists] == [("Band", None)]
+    assert [f.qty for f in release.formats] == [None, None, None]
+    assert release.formats[0].descriptions == ("Album",)
+    async with session_factory() as session:
+        seconds = await session.scalars(select(DiscogsReleaseTrackRow.duration_seconds))
+        assert list(seconds) == [None, None, None]
+        raw = await session.scalar(
+            select(DiscogsRawPayloadRow.payload).where(DiscogsRawPayloadRow.entity_id == 30)
+        )
+    assert raw is not None
+    assert raw["note"] == {"deep": [""]}
+    assert raw["year"] == 99999  # otherwise as Discogs sent it
 
 
 async def test_label_run_lists_and_fetches_without_roles(
