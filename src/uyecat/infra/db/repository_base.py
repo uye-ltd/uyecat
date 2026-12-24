@@ -33,8 +33,8 @@ class SqlWriteBase:
         owner_ids: Sequence[int],
         rows: Sequence[dict[str, Any]],
     ) -> None:
-        if owner_ids:
-            await self._session.execute(delete(model).where(owner_column.in_(owner_ids)))
+        for owners in chunked(owner_ids):
+            await self._session.execute(delete(model).where(owner_column.in_(owners)))
         await self._insert_ignoring_conflicts(model, rows)
 
     async def _insert_ignoring_conflicts(

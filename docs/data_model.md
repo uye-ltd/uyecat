@@ -187,6 +187,12 @@ Use it when a mapper learns to read a field the payloads already contained. It f
 only — it creates no task and writes no provenance links, because it discovers nothing new; the
 entities keep the links of whatever task first fetched them. Running it twice changes nothing.
 
+Payloads are read oldest first, a page at a time. An entity that several payloads of a page carry is
+written once, as the newest of them has it, together with its images, credits and markets; a field
+that only an older payload carried is kept. The result is what replaying them one by one would leave.
+The counts in the report are of what the payloads carried, so an album found in ten saved tracks
+counts ten times.
+
 Its reach is bounded by what was stored: an entity whose payload was never saved (or was saved with
 `UYECAT_STORE_RAW_PAYLOADS=false`) can only be recovered by scraping it again.
 

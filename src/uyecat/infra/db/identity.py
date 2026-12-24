@@ -152,7 +152,8 @@ class IdentityResolver:
             created.extend(await self._mint(entity_type, entity, chunk))
 
         resolved = await self._from_database(entity_type, missing)
-        orphans = [internal for internal in created if internal not in resolved.values()]
+        claimed = set(resolved.values())
+        orphans = [internal for internal in created if internal not in claimed]
         if orphans:
             # Lost the race: another writer claimed the provider id first.
             await self._session.execute(entity.delete().where(entity.c.id.in_(orphans)))

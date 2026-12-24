@@ -19,7 +19,7 @@ from uyecat.domain.bandcamp_ports import (
     BandcampUnitOfWorkFactory,
 )
 from uyecat.domain.errors import BandcampParseError
-from uyecat.domain.harvest import Derived
+from uyecat.domain.harvest import Derived, merge
 from uyecat.domain.models import RawCursor
 from uyecat.domain.ports import PayloadDecoder, UnitOfWork, UnitOfWorkFactory
 
@@ -30,6 +30,7 @@ log = structlog.get_logger(__name__)
 class BackfillReport:
     payloads_read: int
     payloads_skipped: int
+    # What the payloads carried: an entity that several of them carry counts each time.
     counters: dict[str, int]
     dry_run: bool
 
@@ -78,24 +79,20 @@ class BackfillUseCase:
                 )
             if not page:
                 break
-            batch_counts: Counter[str] = Counter()
-            batch_skipped = 0
-            # A failed page rolls back; earlier pages are already committed.
-            async with self._uow_factory() as uow:
-                for payload in page:
-                    decoded = self._decoder.decode(payload)
-                    if decoded is None:
-                        batch_skipped += 1
-                        continue
-                    derived = _stamp(decoded, payload.fetched_at)
-                    if not dry_run:
-                        await self._write(uow, derived)
-                    _count(derived, batch_counts)
-                if not dry_run:
+            derived: list[Derived] = []
+            for payload in page:
+                decoded = self._decoder.decode(payload)
+                if decoded is None:
+                    skipped += 1
+                    continue
+                derived.append(_stamp(decoded, payload.fetched_at))
+                _count(decoded, counters)
+            if not dry_run:
+                # A failed page rolls back; earlier pages are already committed.
+                async with self._uow_factory() as uow:
+                    await self._write(uow, merge(derived))
                     await uow.commit()
-            counters.update(batch_counts)
             read += len(page)
-            skipped += batch_skipped
             last = page[-1]
             assert last.row_id is not None
             after = RawCursor(last.fetched_at, last.row_id)

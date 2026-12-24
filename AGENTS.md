@@ -354,7 +354,9 @@ would deadlock otherwise. Collaborator placeholders use
 verbatim JSON, and `uyecat backfill` replays it through the current mappers with no API
 calls — that is what the table is for, so prefer improving a mapper plus a backfill over re-scraping.
 Raw rows carry their source and a stable `row_id`; backfill pages by `(fetched_at, row_id)` and
-commits each page independently while preserving the original fetch timestamp.
+commits each page independently while preserving the original fetch timestamp. `merge`
+(`domain/harvest.py`) folds a page into one `Derived`, which must store exactly what replaying its
+payloads one by one would: `tests/db/test_spotify_backfill.py` compares the two.
 
 A track embeds a *simplified* album (no `label`, `popularity`, `copyrights`, `external_ids`).
 Those go through `upsert_album_stubs`, whose row dict omits the unknown columns so `_upsert` leaves
