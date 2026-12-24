@@ -91,10 +91,16 @@ def test_an_unknown_artist_name_exits_non_zero(runner: CliRunner, gateway: FakeG
     assert "no artist matches" in result.output
 
 
-def test_an_invalid_release_group_is_rejected(runner: CliRunner) -> None:
-    result = runner.invoke(app, ["scrape", "artist", ARTIST_ID, "--include-groups", "bootleg"])
+@pytest.mark.parametrize(
+    "command", [["scrape", "artist", ARTIST_ID], ["library", "deepen"], ["library", "status"]]
+)
+def test_an_invalid_release_group_is_a_usage_error(runner: CliRunner, command: list[str]) -> None:
+    result = runner.invoke(app, [*command, "--include-groups", "album,bootleg"])
 
-    assert result.exit_code != 0
+    assert result.exit_code == 2
+    output = " ".join(result.output.replace("│", " ").split())
+    assert "'bootleg'" in output
+    assert "album, single, compilation, appears_on" in output
 
 
 # --- search ----------------------------------------------------------------

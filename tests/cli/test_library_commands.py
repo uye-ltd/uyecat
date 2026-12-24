@@ -582,12 +582,6 @@ def test_deepen_narrows_the_release_groups(
     assert result.exit_code == 0
 
 
-def test_an_unknown_release_group_is_rejected(runner: CliRunner) -> None:
-    result = runner.invoke(app, ["library", "deepen", "--include-groups", "sideways"])
-
-    assert result.exit_code != 0
-
-
 def test_status_admits_it_cannot_estimate_yet(runner: CliRunner) -> None:
     """Nothing walked means no average; a dash beats a number we invented."""
     result = runner.invoke(app, ["library", "status"])

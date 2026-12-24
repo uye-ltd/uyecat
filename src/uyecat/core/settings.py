@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterable
 from functools import cache
 from typing import Annotated
 
@@ -229,16 +230,22 @@ class ScrapeSettings(BaseSettings):
     @field_validator("include_groups", mode="before")
     @classmethod
     def _split_include_groups(cls, value: str | tuple[str, ...]) -> tuple[str, ...]:
-        """Accept a comma-separated string as well as a sequence."""
-        if isinstance(value, str):
-            return tuple(part.strip() for part in value.split(",") if part.strip())
-        return tuple(value)
+        """Accept a comma-separated string as well as a sequence, of known groups only."""
+        parts = value.split(",") if isinstance(value, str) else value
+        return _album_groups(parts)
 
 
 def parse_album_groups(raw: str) -> tuple[AlbumGroup, ...]:
     """Read a comma-separated list of release groups, falling back to the two core ones."""
-    groups = tuple(AlbumGroup(part.strip()) for part in raw.split(",") if part.strip())
-    return groups or DEFAULT_ALBUM_GROUPS
+    return _album_groups(raw.split(",")) or DEFAULT_ALBUM_GROUPS
+
+
+def _album_groups(names: Iterable[str]) -> tuple[AlbumGroup, ...]:
+    groups = tuple(name.strip() for name in names if name.strip())
+    for name in groups:
+        if name not in AlbumGroup:
+            raise ValueError(f"{name!r} is not a release group; use {', '.join(AlbumGroup)}")
+    return tuple(AlbumGroup(name) for name in groups)
 
 
 class Settings(BaseSettings):

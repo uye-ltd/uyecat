@@ -156,5 +156,10 @@ def test_an_empty_list_of_release_groups_falls_back() -> None:
 
 
 def test_an_unknown_release_group_is_rejected() -> None:
-    with pytest.raises(ValueError, match="sideways"):
+    with pytest.raises(ValueError, match=r"'sideways'.*album, single, compilation, appears_on"):
         parse_album_groups("album,sideways")
+
+
+def test_an_unknown_configured_release_group_fails_with_the_settings() -> None:
+    with pytest.raises(ValidationError, match=r"'sideways'.*album, single, compilation"):
+        scrape_settings(include_groups="album,sideways")

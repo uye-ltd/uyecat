@@ -12,6 +12,7 @@ from uyecat.app.scrape_label import (
     ScrapeLabelUseCase,
 )
 from uyecat.app.stop import RunLimits
+from uyecat.cli.callbacks.release_groups import release_groups_cb
 from uyecat.cli.presentation.scrape import render_label, render_report
 from uyecat.cli.progress import progress_for
 from uyecat.cli.runner import resolve_format, run_with_context
@@ -43,7 +44,12 @@ def scrape_artist(
     ] = None,
     include_groups: Annotated[
         str | None,
-        Option("--include-groups", "-g", help="Comma-separated release groups to walk."),
+        Option(
+            "--include-groups",
+            "-g",
+            callback=release_groups_cb,
+            help="Comma-separated release groups to walk: album, single, compilation, appears_on.",
+        ),
     ] = None,
     no_tracks: Annotated[
         bool,

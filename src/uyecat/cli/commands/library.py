@@ -23,6 +23,7 @@ from uyecat.app.scan_library import (
 )
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
 from uyecat.app.stop import RunLimits
+from uyecat.cli.callbacks.release_groups import release_groups_cb
 from uyecat.cli.presentation.library import render, render_deepen, render_status
 from uyecat.cli.progress import progress_for
 from uyecat.cli.runner import resolve_format, run_with_context
@@ -56,7 +57,13 @@ StaleAfter = Annotated[
 ]
 IncludeGroups = Annotated[
     str | None,
-    Option("--include-groups", "-g", help="Release groups to walk. `appears_on` is 75%."),
+    Option(
+        "--include-groups",
+        "-g",
+        callback=release_groups_cb,
+        help="Comma-separated release groups to walk: album, single, compilation, appears_on. "
+        "The last is 75% of an average artist.",
+    ),
 ]
 FullTracks = Annotated[
     bool,
