@@ -256,7 +256,8 @@ uv run uyecat backfill
 uv run uyecat backfill --source bandcamp   # the default is spotify
 ```
 
-It makes no API calls, so it also works when Spotify's daily quota is spent.
+It makes no API calls, so it also works when Spotify's daily quota is spent. Ctrl-C stops it after the
+page in hand; what it has replayed stays, and a new run starts from the beginning.
 
 ## Idempotence and provenance
 

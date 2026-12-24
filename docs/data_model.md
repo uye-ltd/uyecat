@@ -193,6 +193,9 @@ that only an older payload carried is kept. The result is what replaying them on
 The counts in the report are of what the payloads carried, so an album found in ten saved tracks
 counts ten times.
 
+Ctrl-C lets the page in hand finish and be stored. There is no bookmark: a new run reads the payloads
+from the beginning.
+
 Its reach is bounded by what was stored: an entity whose payload was never saved (or was saved with
 `UYECAT_STORE_RAW_PAYLOADS=false`) can only be recovered by scraping it again.
 

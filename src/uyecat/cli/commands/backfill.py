@@ -6,6 +6,7 @@ from rich.table import Table
 from typer import Context, Option, Typer
 
 from uyecat.app.backfill import BackfillReport, BackfillUseCase, BandcampBackfillUseCase
+from uyecat.cli.presentation.stops import FROM_THE_START, STARTS_OVER, add_stop_row
 from uyecat.cli.runner import resolve_format, run_with_bandcamp, run_with_context
 from uyecat.core.container import AppContext, BandcampContext
 from uyecat.utils.console import get_console
@@ -48,17 +49,17 @@ def backfill(
     if source == "bandcamp":
 
         async def bandcamp_handler(context: BandcampContext) -> BackfillReport:
-            return await BandcampBackfillUseCase(context.uow_factory, context.parser).execute(
-                dry_run=dry_run
+            use_case = BandcampBackfillUseCase(
+                context.uow_factory, context.parser, stop=context.stop
             )
+            return await use_case.execute(dry_run=dry_run)
 
         report = run_with_bandcamp(bandcamp_handler)
     else:
 
         async def handler(context: AppContext) -> BackfillReport:
-            return await BackfillUseCase(context.uow_factory, decoder=context.decoder).execute(
-                endpoint=endpoint, dry_run=dry_run
-            )
+            use_case = BackfillUseCase(context.uow_factory, context.decoder, stop=context.stop)
+            return await use_case.execute(endpoint=endpoint, dry_run=dry_run)
 
         report = run_with_context(handler)
     render_output(report.as_dict(), fmt, text_render=lambda: _render(report))
@@ -72,4 +73,5 @@ def _render(report: BackfillReport) -> None:
         table.add_row("skipped (no handler)", str(report.payloads_skipped))
     for key, value in sorted(report.counters.items()):
         table.add_row(key, str(value))
+    add_stop_row(table, report.stop_reason, STARTS_OVER if report.dry_run else FROM_THE_START)
     console.print(table)

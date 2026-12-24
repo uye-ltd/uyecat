@@ -10,7 +10,9 @@ from tests.app.fakes import FakeCatalogRepository, FakeUnitOfWork
 from tests.conftest import load_fixture
 from tests.db.factories import ALBUM_ID, ARTIST_ID, make_raw_payload
 from uyecat.app.backfill import BackfillUseCase
+from uyecat.app.stop import StopController, StopReason
 from uyecat.domain.errors import ScraperError
+from uyecat.domain.harvest import Derived
 from uyecat.domain.models import RawPayload
 from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
 from uyecat.infra.spotify.decoder import SpotifyPayloadDecoder, handler_for
@@ -268,6 +270,50 @@ async def test_late_page_failure_keeps_earlier_page(
         await use_case.execute()
     assert first["id"] in repository.artists
     assert "broken" not in repository.artists
+
+
+class StopOnDecode(SpotifyPayloadDecoder):
+    """Asks for a stop while the first page is being read, as Ctrl-C would."""
+
+    def __init__(self, stop: StopController) -> None:
+        self._stop = stop
+
+    def decode(self, payload: RawPayload) -> Derived | None:
+        self._stop.request(StopReason.interrupted)
+        return super().decode(payload)
+
+
+async def test_a_stop_is_honoured_between_pages(
+    repository: FakeCatalogRepository, uow_factory: UnitOfWorkFactory
+) -> None:
+    for name in ("first", "second"):
+        payload = load_fixture("artist") | {"id": name}
+        repository.raw.append(stored(f"/artists/{name}", payload))
+    stop = StopController()
+
+    report = await BackfillUseCase(
+        uow_factory, decoder=StopOnDecode(stop), stop=stop, batch_size=1
+    ).execute()
+
+    assert report.stop_reason is StopReason.interrupted
+    assert report.as_dict()["stop_reason"] == "interrupted"
+    assert report.payloads_read == 1
+    assert set(repository.artists) == {"first"}  # the page in hand was finished
+
+    again = await BackfillUseCase(uow_factory, decoder=SpotifyPayloadDecoder()).execute()
+
+    assert again.payloads_read == 2  # from the beginning
+
+
+async def test_a_stop_that_comes_with_the_last_page_leaves_nothing_undone(
+    repository: FakeCatalogRepository, uow_factory: UnitOfWorkFactory
+) -> None:
+    repository.raw.append(stored("/artists/first", load_fixture("artist")))
+    stop = StopController()
+
+    report = await BackfillUseCase(uow_factory, decoder=StopOnDecode(stop), stop=stop).execute()
+
+    assert report.stop_reason is None
 
 
 async def test_backfill_uses_source_fetch_time(

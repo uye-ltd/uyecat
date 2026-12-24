@@ -1,4 +1,6 @@
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from uuid import UUID, uuid4
 
 import pytest
@@ -6,7 +8,7 @@ from typer.testing import CliRunner
 
 from tests.app.fakes import FakeCatalogRepository, FakeGateway
 from tests.db.factories import ALBUM_ID, ARTIST_ID, make_album, make_artist, make_link, sid
-from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
 from uyecat.cli.app import app
 from uyecat.core.container import AppContext
 from uyecat.domain.errors import CatalogUnavailableError
@@ -415,6 +417,28 @@ def test_backfill_renders_a_table(runner: CliRunner) -> None:
 
     assert result.exit_code == 0
     assert "payloads read" in result.output
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_an_interrupted_backfill_says_that_it_starts_over(
+    runner: CliRunner, monkeypatch: pytest.MonkeyPatch, dry_run: bool
+) -> None:
+    runner.invoke(app, ["scrape", "artist", ARTIST_ID])
+
+    @contextmanager
+    def pressed_at_once(stop: StopController) -> Iterator[None]:
+        stop.request(StopReason.interrupted)
+        yield
+
+    monkeypatch.setattr("uyecat.cli.runner.stop_on_signals", pressed_at_once)
+
+    result = runner.invoke(app, ["backfill", *(["--dry-run"] if dry_run else [])])
+
+    assert result.exit_code == 0
+    said = " ".join(result.output.replace("│", " ").split())
+    assert "stopped" in said
+    assert "starts from the beginning" in said
+    assert ("is stored" in said) is not dry_run
 
 
 def test_brackets_in_names_and_errors_are_printed_as_they_are(

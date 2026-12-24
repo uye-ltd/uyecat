@@ -6,6 +6,7 @@ from datetime import datetime
 
 import structlog
 
+from uyecat.app.stop import StopController, StopReason
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampEntityType,
@@ -33,6 +34,8 @@ class BackfillReport:
     # What the payloads carried: an entity that several of them carry counts each time.
     counters: dict[str, int]
     dry_run: bool
+    # Set when payloads were left unread. A replay keeps no bookmark: the next one starts over.
+    stop_reason: StopReason | None = None
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -40,6 +43,7 @@ class BackfillReport:
             "payloads_skipped": self.payloads_skipped,
             "counters": self.counters,
             "dry_run": self.dry_run,
+            "stop_reason": self.stop_reason.value if self.stop_reason else None,
         }
 
 
@@ -51,10 +55,16 @@ class BackfillUseCase:
     """
 
     def __init__(
-        self, uow_factory: UnitOfWorkFactory, decoder: PayloadDecoder, *, batch_size: int = 500
+        self,
+        uow_factory: UnitOfWorkFactory,
+        decoder: PayloadDecoder,
+        *,
+        stop: StopController | None = None,
+        batch_size: int = 500,
     ) -> None:
         self._decoder = decoder
         self._uow_factory = uow_factory
+        self._stop = stop or StopController()
         self._batch_size = batch_size
 
     async def execute(
@@ -65,6 +75,7 @@ class BackfillUseCase:
     ) -> BackfillReport:
         counters: Counter[str] = Counter()
         read = skipped = 0
+        reason: StopReason | None = None
 
         async with self._uow_factory() as uow:
             through_id = await uow.payloads.max_raw_payload_id()
@@ -77,7 +88,7 @@ class BackfillUseCase:
                     endpoint=endpoint,
                     limit=self._batch_size,
                 )
-            if not page:
+            if not page or (reason := self._stop.check()):
                 break
             derived: list[Derived] = []
             for payload in page:
@@ -102,6 +113,7 @@ class BackfillUseCase:
             payloads_skipped=skipped,
             counters=dict(counters),
             dry_run=dry_run,
+            stop_reason=reason,
         )
 
     async def _write(self, uow: UnitOfWork, derived: Derived) -> None:
@@ -157,11 +169,13 @@ class BandcampBackfillUseCase:
         uow_factory: BandcampUnitOfWorkFactory,
         parser: BandcampParser,
         *,
+        stop: StopController | None = None,
         batch_size: int = 50,
     ) -> None:
         # A document is a whole page, ~190 KB, so far fewer fit in a batch than API payloads.
         self._uow_factory = uow_factory
         self._parser = parser
+        self._stop = stop or StopController()
         self._batch_size = max(1, batch_size)
 
     async def execute(self, *, dry_run: bool = False) -> BackfillReport:
@@ -169,13 +183,14 @@ class BandcampBackfillUseCase:
             through_id = await uow.bandcamp.max_raw_payload_id()
         counters: Counter[str] = Counter()
         read = skipped = after_id = 0
+        reason: StopReason | None = None
         while True:
             # A failed page rolls back; earlier pages are already committed.
             async with self._uow_factory() as uow:
                 page = await uow.bandcamp.raw_payload_page(
                     after_id=after_id, through_id=through_id, limit=self._batch_size
                 )
-                if not page:
+                if not page or (reason := self._stop.check()):
                     break
                 for payload in page:
                     try:
@@ -211,6 +226,7 @@ class BandcampBackfillUseCase:
             payloads_skipped=skipped,
             counters=dict(counters),
             dry_run=dry_run,
+            stop_reason=reason,
         )
 
     async def _replay_account(

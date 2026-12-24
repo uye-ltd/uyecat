@@ -7,7 +7,8 @@ from rich.table import Table
 from uyecat.app.stop import StopReason
 
 RERUN = "re-run the same command to continue"
-FROM_THE_START = "what was read is stored, but a new run starts from the beginning"
+STARTS_OVER = "a new run starts from the beginning"
+FROM_THE_START = f"what was read is stored, but {STARTS_OVER}"
 
 
 def resume(task_id: UUID) -> str:

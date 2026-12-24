@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.bandcamp.conftest import FROZEN_NOW, document
 from uyecat.app.backfill import BandcampBackfillUseCase
+from uyecat.app.stop import StopController, StopReason
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampDocument,
@@ -234,6 +235,33 @@ async def test_backfill_holds_only_one_page_of_documents_at_a_time(
 
     assert seen_at_parse == [1]
     assert (report.payloads_read, len(loaded)) == (2, 2)
+
+
+async def test_backfill_stops_between_pages(factory: async_sessionmaker[AsyncSession]) -> None:
+    await seed(factory)
+    stop = StopController()
+
+    class Interrupted(HtmlBandcampParser):
+        def parse_account(self, document: BandcampDocument) -> BandcampAccount | None:
+            stop.request(StopReason.interrupted)
+            return super().parse_account(document)
+
+    report = await BandcampBackfillUseCase(
+        lambda task_id=None: SqlAlchemyBandcampUnitOfWork(factory, task_id=task_id),
+        Interrupted(),
+        stop=stop,
+        batch_size=1,
+    ).execute()
+
+    assert report.stop_reason is StopReason.interrupted
+    assert (report.payloads_read, report.counters) == (1, {"accounts": 1})
+    async with factory() as session:
+        account = await session.get(BandcampAccountRow, 100)
+        release = await session.get(BandcampReleaseRow, ("album", 5))
+    assert account is not None
+    assert account.name != "Old name"  # the page in hand was finished
+    assert release is not None
+    assert release.title == "Old title"
 
 
 async def test_backfill_accepts_a_release_stored_before_its_account(
