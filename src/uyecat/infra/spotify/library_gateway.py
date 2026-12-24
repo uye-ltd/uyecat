@@ -145,9 +145,7 @@ class SpotifyLibraryGateway:
     async def iter_playlist_items(self, playlist_id: str) -> AsyncIterator[PlaylistTrack]:
         """Yield the playlist's tracks in order, skipping episodes and local files."""
         endpoint = f"/playlists/{playlist_id}/items"
-        position = 0
-        async for item in self._playlist_slots(endpoint):
-            position += 1
+        async for position, item in self._playlist_slots(endpoint):
             if item is None:
                 continue
             entry = parse(PlaylistItemSchema, item, endpoint)
@@ -166,15 +164,18 @@ class SpotifyLibraryGateway:
                 is_local=entry.is_local,
             )
 
-    async def _playlist_slots(self, endpoint: str) -> AsyncIterator[dict[str, Any] | None]:
+    async def _playlist_slots(
+        self, endpoint: str
+    ) -> AsyncIterator[tuple[int, dict[str, Any] | None]]:
+        """Yield the entries with their positions, counted from one."""
         try:
-            async for item in iter_slots(
+            async for place, item in iter_slots(
                 self._client,
                 endpoint,
                 page_size=self._page_size,
                 params={"market": self._market},
             ):
-                yield item
+                yield place + 1, item
         except SpotifyApiError as exc:
             if exc.status_code in _UNAVAILABLE:
                 raise PlaylistUnavailableError(str(exc)) from exc

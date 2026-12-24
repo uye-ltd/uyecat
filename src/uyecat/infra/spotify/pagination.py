@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import structlog
@@ -22,8 +23,8 @@ async def iter_items(
     page_size: int,
     params: QueryParams | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
-    """Yield every item of a paged endpoint, walking offsets until the pages run out."""
-    async for item in iter_slots(client, path, page_size=page_size, params=params):
+    """Yield every item of a paged endpoint, walking until the pages run out."""
+    async for _, item in iter_slots(client, path, page_size=page_size, params=params):
         if item is not None:
             yield item
 
@@ -34,10 +35,14 @@ async def iter_slots(
     *,
     page_size: int,
     params: QueryParams | None = None,
-) -> AsyncIterator[dict[str, Any] | None]:
-    """Like ``iter_items``, but a ``null`` entry is yielded too, for callers that count."""
+) -> AsyncIterator[tuple[int, dict[str, Any] | None]]:
+    """Like ``iter_items``, but with each entry's place in the listing, ``null`` ones too.
+
+    The walk follows ``next``, so an empty or short page in the middle does not end it.
+    """
     limit = page_size
     offset = 0
+    followed: str | None = None
 
     while True:
         query = {**(params or {}), "limit": limit, "offset": offset}
@@ -50,14 +55,31 @@ async def iter_slots(
             limit = SAFE_PAGE_LIMIT
             continue
 
-        # Offsets and the end of the walk go by what was sent, nulls included.
+        # Places go by what was sent, nulls included.
         items = page.get("items") or []
-        for item in items:
-            yield item if isinstance(item, dict) else None
+        for place, item in enumerate(items, start=offset):
+            yield place, item if isinstance(item, dict) else None
 
-        if not items or not page.get("next"):
+        link = page.get("next")
+        if not link:
             return
-        offset += len(items)
+        stated = _offset_in(link)
+        following = offset + len(items) if stated is None else stated
+        if following <= offset or link == followed:
+            log.warning("offset stopped advancing, ending walk", path=path, offset=offset)
+            return
+        total = page.get("total")
+        if not items and (not isinstance(total, int) or following >= total):
+            return
+        offset, followed = following, link
+
+
+def _offset_in(link: str) -> int | None:
+    """Read the offset a ``next`` link points at. The last one counts, if it names several."""
+    try:
+        return int(parse_qs(urlsplit(link).query)["offset"][-1])
+    except (KeyError, ValueError):
+        return None
 
 
 async def iter_cursor_items(
