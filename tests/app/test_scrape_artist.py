@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from itertools import groupby
 from uuid import UUID
@@ -28,6 +28,7 @@ from uyecat.domain.errors import (
 )
 from uyecat.domain.models import (
     AlbumGroup,
+    ArtistAlbumLink,
     ArtistCredit,
     ExternalIds,
     Fetched,
@@ -526,3 +527,62 @@ async def test_only_an_album_stored_as_fully_is_skipped(
     await use_case.execute(request_for(ARTIST_ID, **wanted), fresh_since=before)
 
     assert len(gateway.album_batches) == (2 if fetched_again else 1)
+
+
+# --- quota while listing ----------------------------------------------------
+
+
+@pytest.fixture
+def listing_quota(gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Refuse part way through the artist's release listing."""
+
+    async def refuse(
+        _artist_id: str, _groups: Sequence[AlbumGroup]
+    ) -> AsyncIterator[ArtistAlbumLink]:
+        yield make_link()
+        raise make_quota_error("/artists/abc/albums")
+
+    monkeypatch.setattr(gateway, "iter_artist_albums", refuse)
+
+
+@pytest.mark.usefixtures("listing_quota")
+async def test_quota_while_listing_closes_the_task_as_partial(
+    use_case: ScrapeArtistUseCase, gateway: FakeGateway, repository: FakeCatalogRepository
+) -> None:
+    report = await use_case.execute(request_for())
+
+    assert report.status is TaskStatus.partial
+    assert report.stop_reason is StopReason.quota
+    assert report.error is not None
+    [task] = repository.tasks
+    assert task.status is TaskStatus.partial
+    assert task.finished_at is not None
+    assert task.error == report.error
+    assert list(repository.limits) == ["artists"]
+    # A cut listing is not walked: nothing is fetched and the artist stays owed.
+    assert gateway.album_batches == []
+    assert repository.completions == {}
+
+
+@pytest.mark.usefixtures("listing_quota")
+async def test_quota_while_listing_a_child_escapes_after_closing_its_task(
+    use_case: ScrapeArtistUseCase, repository: FakeCatalogRepository
+) -> None:
+    with pytest.raises(QuotaExhaustedError):
+        await use_case.execute(request_for(), parent_id=UUID(int=1))
+
+    [task] = repository.tasks
+    assert task.status is TaskStatus.partial
+    assert task.finished_at is not None
+    assert list(repository.limits) == ["artists"]
+
+
+@pytest.mark.usefixtures("listing_quota")
+async def test_quota_while_listing_in_a_dry_run_raises_and_writes_nothing(
+    use_case: ScrapeArtistUseCase, repository: FakeCatalogRepository
+) -> None:
+    with pytest.raises(QuotaExhaustedError):
+        await use_case.execute(request_for(dry_run=True))
+
+    assert repository.tasks == []
+    assert repository.limits == {}
