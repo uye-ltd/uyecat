@@ -47,6 +47,9 @@ name alone becomes a *pending* suggestion, which joins nothing.
 - Two ids of one provider are different on purpose: two Discogs artists, or two Discogs works,
   are joined only by your decision. Spotify does have copies of one album, and those are joined.
 - Versions count: a live album, a remix release or "Volume 2" is not the plain title.
+- Discogs writes a parallel title as `Original = Translation`. The whole title matches like any
+  other. A release of a linked artist titled like one part only, with the same version and a type
+  that does not contradict, is suggested as *pending* and never linked, whatever the years.
 - A Discogs master is a group, and its releases are the editions of it. A release without a
   master is a group of its own.
 - "Various", "Not On Label" and similar are not entities. The credit keeps its text.

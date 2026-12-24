@@ -6,7 +6,7 @@ work* (live, remix, instrumental). Only the latter becomes part of the compariso
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import lru_cache
 
@@ -82,6 +82,8 @@ _BRACKETED = re.compile(r"\s*[\(\[]([^()\[\]]+)[\)\]]")
 _DASH_SUFFIX = re.compile(rf"\s+[{DASHES}]\s+([^{DASHES}]+)$")
 _TRAILING_EP = re.compile(r"\s+e\.?p\.?$", re.IGNORECASE)
 _SPELLINGS = {"vol": "volume", "pt": "part"}
+# Discogs writes a title and its translation as "Original = Translation".
+_PARALLEL = " = "
 
 
 def classify_marker(marker: str) -> VersionKind | None:
@@ -137,4 +139,19 @@ def parse_title(title: str) -> TitleKey:
         variant="|".join(variants),
         is_reissue=VersionKind.reissue in kinds,
         is_ep=is_ep,
+    )
+
+
+def parallel_titles(title: str) -> tuple[TitleKey, ...]:
+    """Return each part of a Discogs "Original = Translation" title as a title of its own.
+
+    A part keeps the version of the whole title, so a marker written beside one part holds for
+    all of them. Empty for a title of one part.
+    """
+    parts = title.split(_PARALLEL)
+    if len(parts) == 1:
+        return ()
+    variant = parse_title(title).variant
+    return tuple(
+        replace(parse_title(part), variant=variant) for part in parts if normalize_text(part)
     )

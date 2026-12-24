@@ -11,6 +11,9 @@ Order of work, each step using only what the earlier ones decided:
 4. Labels of one name that meet on a group.
 5. Editions by barcode, within a group.
 
+Parts of a Discogs "Original = Translation" title join nothing: after step 3 they only add
+suggestions.
+
 Step 3 is where artists and groups depend on each other: a linked artist links groups, and a
 linked group links its other artists. Every round but the last removes at least one cluster, so
 it ends. Every rule is applied to the whole state as one batch (``Clusters.merge``), so the
@@ -55,7 +58,7 @@ from uyecat.domain.matching import (
     years_agree,
 )
 from uyecat.domain.normalization import normalize_artist
-from uyecat.domain.versions import parse_title
+from uyecat.domain.versions import parallel_titles, parse_title
 
 # A code on more releases than this is a placeholder, not a barcode.
 MAX_BARCODE_BUCKET: Final = 100
@@ -119,15 +122,17 @@ def _work(snapshot: SourceSnapshot, key: SourceKey, editions: Sequence[SourceEdi
         {c.artist for e in editions for c in e.credits if c.artist and c.artist in snapshot.artists}
     )
     known = [e.type for e in editions if e.type is not ReleaseType.unknown]
+    title = work_title(snapshot, key, editions)
     return Work(
         key=key,
-        title=parse_title(work_title(snapshot, key, editions)),
+        title=parse_title(title),
         # The most common type among the editions; the name breaks a tie.
         type=max(sorted(set(known)), key=known.count) if known else ReleaseType.unknown,
         artists=tuple(artists),
         names=frozenset().union(*(snapshot.artists[a].names for a in artists)),
         first_year=min(years, default=None),
         years=frozenset(years),
+        parallel=parallel_titles(title) if key.source is CatalogSource.discogs else (),
     )
 
 
@@ -176,6 +181,7 @@ class _Resolver:
             if not joined:
                 break
         self._hints[CatalogKind.group] |= group_hints
+        self._suggest_by_parallel_titles()
 
         self._labels_by_groups()
         self._editions_by_barcode(buckets)
@@ -461,6 +467,33 @@ class _Resolver:
                 and not self._groups.has(b.key, a.key.source)
             ):
                 hints.add(_pair(a.key, b.key, MatchMethod.artist_title_year))
+
+    def _suggest_by_parallel_titles(self) -> None:
+        """Ask about a title that equals one part of a Discogs "Original = Translation".
+
+        One part may be generic ("Live"), so this never joins anything.
+        """
+        parts: defaultdict[tuple[SourceKey, str, str], set[SourceKey]] = defaultdict(set)
+        for work in self._works.values():
+            for part in work.parallel:
+                for artist in work.artists:
+                    parts[self._artists.find(artist), part.key, part.variant].add(work.key)
+        if not parts:
+            return
+        for work in self._works.values():
+            if work.key.source is CatalogSource.discogs:
+                continue
+            for artist in work.artists:
+                root = self._artists.find(artist)
+                found = parts.get((root, work.title.key, work.title.variant), ())
+                if len(found) > MAX_TITLE_BUCKET:
+                    continue
+                self._hints[CatalogKind.group].update(
+                    _pair(work.key, key, MatchMethod.artist_title_year)
+                    for key in found
+                    if types_agree(work.type, self._works[key].type) is not Verdict.no
+                    and self._credits_agree(work, self._works[key])
+                )
 
     # -- labels --------------------------------------------------------------------------------
 

@@ -416,6 +416,94 @@ def test_yearly_releases_do_not_chain_into_one(world: World) -> None:
     assert sizes == {2}
 
 
+# -- parallel titles ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("title", ["Lullaby", "Колыбельная", "Wiegenlied"])
+def test_a_half_of_a_discogs_parallel_title_is_only_asked_about(world: World, title: str) -> None:
+    world.linked_burial()
+    world.spotify("1", title, "b1=Burial")
+    world.discogs("1", "Колыбельная = Lullaby = Wiegenlied", "77=Burial", master=5)
+    result = world.resolve()
+    assert not result.groups.same(s("1"), d("master:5"))
+    assert not result.releases.same(s("1"), d("1"))
+    assert pending(result, CatalogKind.group) == {frozenset((s("1"), d("master:5")))}
+
+
+def test_releases_sharing_one_generic_half_do_not_merge(world: World) -> None:
+    world.linked_burial()
+    world.spotify("1", "Live", "b1=Burial")
+    world.bandcamp("album:2", "Live", "b1=Burial")
+    world.discogs("1", "Live = Вживую", "77=Burial", master=5)
+    world.discogs("2", "Live = En Directo", "77=Burial", master=6)
+    result = world.resolve()
+    assert not result.groups.same(d("master:5"), d("master:6"))
+    assert not result.groups.same(s("1"), d("master:5"))
+    assert not result.groups.same(s("1"), d("master:6"))
+
+
+def test_only_discogs_titles_are_read_in_halves(world: World) -> None:
+    world.linked_burial()
+    world.spotify("1", "Live = Berlin", "b1=Burial")
+    world.discogs("1", "Live = Paris", "77=Burial", master=5)
+    assert world.resolve().pending[CatalogKind.group] == []
+
+
+def test_the_whole_parallel_title_still_joins(world: World) -> None:
+    world.linked_burial()
+    world.spotify("1", "Колыбельная = Lullaby", "b1=Burial")
+    world.discogs("1", "Колыбельная = Lullaby", "77=Burial", master=5)
+    result = world.resolve()
+    assert result.groups.same(s("1"), d("master:5"))
+    assert result.pending[CatalogKind.group] == []
+
+
+@pytest.mark.parametrize(
+    ("spotify", "discogs"),
+    [
+        ("Lullaby", "Колыбельная=Lullaby"),
+        ("Lullaby (Live)", "Колыбельная = Lullaby"),
+        ("Lullaby", "Колыбельная (Live) = Lullaby"),
+        ("Lullaby", "? = Колыбельная"),
+    ],
+)
+def test_a_half_keeps_the_rules_of_a_title(world: World, spotify: str, discogs: str) -> None:
+    world.linked_burial()
+    world.spotify("1", spotify, "b1=Burial")
+    world.discogs("1", discogs, "77=Burial", master=5)
+    assert world.resolve().pending[CatalogKind.group] == []
+
+
+@pytest.mark.parametrize(
+    ("spotify", "discogs"),
+    [
+        (("x=Someone Else",), ("77=Burial",)),
+        (("b1=Burial", "x=Somebody"), ("77=Burial", "88=Another")),
+    ],
+)
+def test_a_half_needs_the_same_artists(
+    world: World, spotify: tuple[str, ...], discogs: tuple[str, ...]
+) -> None:
+    world.linked_burial()
+    world.spotify("1", "Lullaby", *spotify)
+    world.discogs("1", "Колыбельная = Lullaby", *discogs, master=5)
+    assert world.resolve().pending[CatalogKind.group] == []
+
+
+def test_a_decision_about_a_half_match_wins(world: World) -> None:
+    world.linked_burial()
+    world.spotify("1", "Lullaby", "b1=Burial")
+    world.discogs("1", "Колыбельная = Lullaby", "77=Burial", master=5)
+    pair = CatalogKind.group, s("1"), d("master:5")
+
+    rejected = world.resolve(decide(*pair, Decision.reject))
+    confirmed = world.resolve(decide(*pair, Decision.confirm))
+
+    assert rejected.pending[CatalogKind.group] == []
+    assert confirmed.groups.same(s("1"), d("master:5"))
+    assert confirmed.pending[CatalogKind.group] == []
+
+
 # -- labels ----------------------------------------------------------------------------------
 
 

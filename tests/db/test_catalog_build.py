@@ -367,6 +367,32 @@ async def test_ids_survive_growth_and_retired_ids_are_not_reused(
     assert after["spotify", "y"] > max(before.values())
 
 
+async def test_a_half_of_a_parallel_title_is_left_pending(
+    session: AsyncSession, session_factory: Factory, build: Build
+) -> None:
+    aurora = ReleaseArtist(name="Aurora", artist_id=5)
+    await spotify_album(session, "proof", "Frozen Lake", "x=Aurora", upc=UPC)
+    await discogs_release(session, 1, "Frozen Lake", aurora, barcode=UPC)
+    await spotify_album(session, "a", "Lullaby", "x=Aurora")
+    await discogs_release(session, 2, "Колыбельная = Lullaby", aurora)
+    await session.commit()
+
+    counters = await build()
+    catalog = await dump(session_factory, CATALOG)
+    assert await build() == counters
+    assert await dump(session_factory, CATALOG) == catalog
+
+    groups = await ids(session, CatalogGroupLinkRow)
+    assert groups["spotify", "a"] != groups["discogs", "release:2"]
+    link = CatalogGroupLinkRow
+    row = (await session.scalars(select(link).where(link.status == "pending"))).one()
+    assert {(row.source, row.source_key), (row.matched_source, row.matched_key)} == {
+        ("spotify", "a"),
+        ("discogs", "release:2"),
+    }
+    assert row.method == "artist_title_year"
+
+
 async def test_a_reject_splits_a_merge_and_survives_rebuilds(
     session: AsyncSession, build: Build
 ) -> None:

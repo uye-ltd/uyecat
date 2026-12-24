@@ -72,7 +72,8 @@ class Work:
     """One source's idea of a release group, reduced to what is compared.
 
     ``years`` are the years of all its editions and ``first_year`` the earliest. ``names`` are
-    the comparison names of its main artists.
+    the comparison names of its main artists. ``parallel`` holds the parts of a Discogs
+    "Original = Translation" title, which only ever raise a question.
     """
 
     key: SourceKey
@@ -82,6 +83,7 @@ class Work:
     names: frozenset[str] = frozenset()
     first_year: int | None = None
     years: frozenset[int] = frozenset()
+    parallel: tuple[TitleKey, ...] = ()
 
 
 def year_of(text: str | None) -> int | None:
