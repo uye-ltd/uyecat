@@ -105,8 +105,8 @@ _INSERT_APPEARANCES = text(
     WITH heard (source, release_key, artist_key) AS (
         SELECT 'spotify', ax.external_id, rx.external_id
         FROM spotify.track_artists ta
-        JOIN spotify.tracks t ON t.id = ta.track_id
-        JOIN spotify.album_external_ids ax ON ax.album_id = t.album_id AND ax.source = 'spotify'
+        JOIN spotify.album_tracks l ON l.track_id = ta.track_id
+        JOIN spotify.album_external_ids ax ON ax.album_id = l.album_id AND ax.source = 'spotify'
         JOIN spotify.artist_external_ids rx
           ON rx.artist_id = ta.artist_id AND rx.source = 'spotify'
         UNION

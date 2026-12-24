@@ -591,6 +591,38 @@ async def test_spotify_track_credits_and_appears_on_are_appearances(
     assert set(found[1:]) == {("Guest", "appearance"), ("Host", "appearance")}
 
 
+async def test_a_guest_on_a_shared_track_appears_once_in_every_group_that_has_it(
+    session: AsyncSession, build: Build
+) -> None:
+    # The first two are editions of one album.
+    for key, title in (("a", "Frozen Lake"), ("a2", "Frozen Lake"), ("b", "Collected")):
+        await spotify_album(session, key, title, "x=Aurora")
+    credited = (ArtistCredit(sid("x"), "Aurora"), ArtistCredit(sid("g"), "Guest"))
+    catalog = SqlAlchemyRepositories(session).catalog
+    await catalog.upsert_artist_credits(credited)
+    await catalog.upsert_tracks(
+        [
+            make_track(source_id=sid("t"), album_source_id=sid(key), artists=credited)
+            for key in ("a", "a2", "b")
+        ]
+    )
+    await session.commit()
+
+    async def appearances() -> list[tuple[str, str]]:
+        rows = await session.execute(
+            select(CatalogGroupRow.title, CatalogGroupArtistRow.name)
+            .join(CatalogGroupRow, CatalogGroupRow.id == CatalogGroupArtistRow.group_id)
+            .where(CatalogGroupArtistRow.role == "appearance")
+            .order_by(CatalogGroupRow.title)
+        )
+        return [(title, name) for title, name in rows]
+
+    for _ in range(2):
+        assert (await build())["appearances"] == 2
+        assert await appearances() == [("Collected", "Guest"), ("Frozen Lake", "Guest")]
+        await session.commit()
+
+
 async def test_empty_sources_build_an_empty_catalog(build: Build) -> None:
     counters = await build()
     assert not any(counters.values())
