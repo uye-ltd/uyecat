@@ -89,7 +89,7 @@ def _render(report: BackfillReport) -> None:
     table = Table(title=title, show_header=False)
     table.add_row("payloads read", str(report.payloads_read))
     if report.payloads_skipped:
-        table.add_row("skipped (no handler)", str(report.payloads_skipped))
+        table.add_row("payloads skipped", str(report.payloads_skipped))
     for key, value in sorted(report.counters.items()):
         table.add_row(key, str(value))
     add_stop_row(table, report.stop_reason, STARTS_OVER if report.dry_run else FROM_THE_START)
