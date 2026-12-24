@@ -59,7 +59,8 @@ by position, then by id, so `catalog_id` stays the same between queries.
 | `album_images`, `album_copyrights`, `album_markets` | Album child collections |
 | `album_artists` | Artists credited on the release, with their order |
 | `artist_albums` | Edge from `/artists/{id}/albums`, carrying `album_group` |
-| `tracks` | Disc and track number, duration, explicit flag, playability, popularity, preview URL, ISRC/EAN/UPC, `linked_from_id` |
+| `album_tracks` | Every album that lists a track, with its disc and track number there |
+| `tracks` | The album it was last written with, disc and track number, duration, explicit flag, playability, popularity, preview URL, ISRC/EAN/UPC, `linked_from_id` |
 | `track_artists`, `track_markets` | Track child collections |
 | `raw_payloads` | Verbatim API responses keyed by `(entity_type, entity_id, source, endpoint)`, with a replay cursor |
 | `playlists` (+ `playlist_external_ids`, `playlist_images`) | Name, owner, snapshot, visibility |
@@ -183,15 +184,17 @@ uyecat backfill                     # apply
 uyecat backfill --endpoint /me/tracks
 ```
 
-Use it when a mapper learns to read a field the payloads already contained. It fills in attributes
-only — it creates no task and writes no provenance links, because it discovers nothing new; the
-entities keep the links of whatever task first fetched them. Running it twice changes nothing.
+Use it when a mapper learns to read a field the payloads already contained, and once after the
+upgrade that added [`album_tracks`](#a-track-can-be-on-several-albums). It fills in attributes and
+the links between albums and tracks — it creates no task and writes no provenance links, because it
+discovers nothing new; the entities keep the links of whatever task first fetched them. Running it
+twice changes nothing.
 
 Payloads are read oldest first, a page at a time. An entity that several payloads of a page carry is
 written once, as the newest of them has it, together with its images, credits and markets; a field
-that only an older payload carried is kept. The result is what replaying them one by one would leave.
-The counts in the report are of what the payloads carried, so an album found in ten saved tracks
-counts ten times.
+that only an older payload carried is kept, and so is every album that lists a track. The result is
+what replaying them one by one would leave. The counts in the report are of what the payloads
+carried, so an album found in ten saved tracks counts ten times.
 
 Ctrl-C lets the page in hand finish and be stored. There is no bookmark: a new run reads the payloads
 from the beginning.
@@ -225,15 +228,25 @@ present, so the missing columns are never touched.
 `raw_payloads` deliberately has no `task_id`: it is a cache of the latest response per endpoint,
 overwritten on every fetch, not an entity a task discovered.
 
-### A track belongs to one album
+### A track can be on several albums
 
-`tracks.album_id` holds a single album. With a market set, Spotify may answer an album with a
-substitute for a track that is not available there, and the substitute can be a track of another
-release (`linked_from_id` then names the one replaced). Two albums that list the same track id share
-one row, and the album written last owns it; the other shows fewer tracks than its `total_tracks`.
+With a market set, Spotify may answer an album with a substitute for a track that is not available
+there, and the substitute can be a track of another release (`linked_from_id` then names the one
+replaced). Copies of one album share track ids too. `album_tracks` therefore has a row for every
+album that lists a track, and that is the table to ask for the tracks of an album. `tracks.album_id`
+is only the album the track was last written with; `public.blue_tracks` reads that one.
 
-In a sample of 633 fully read albums (December 2026) 8 lacked tracks for this reason, about 1% of all
-tracks. Nothing is lost: the album's response in `raw_payloads` still lists them.
+- `disc_number` and `track_number` are those the payload gave, and are not part of the key: a
+  substitute may carry the numbers it has on its own release, so two tracks can share a position.
+- Links accumulate. A saved track or a playlist item names one track of an album, never the whole
+  list, and another market lists other tracks, so writing an album again removes nothing. An album
+  read for two markets may therefore show more tracks than its `total_tracks`.
+
+**After upgrading to revision `ab1200000018`**, run `uyecat backfill` once. Until then a track had one
+album, so the last one written took it from the others (about 1% of tracks in December 2026). The
+migration can only copy the album each track still has; the backfill reads the rest from the stored
+responses, with no requests. An album without a stored response gets its tracks back when it is
+scraped again. The same goes for upgrading again after a downgrade, which drops the table.
 
 ## Two kinds of artist link
 
@@ -256,6 +269,7 @@ placeholder but never overwrite an artist that was scraped in full. Scraping tha
   `INSERT … ON CONFLICT DO UPDATE`.
 - Child collections are deleted and re-inserted for the parents being written, so a release that
   loses an image or a copyright line does not keep a stale row.
+- `artist_albums` and `album_tracks` are upserted and never cleared.
 - `task_entities` only ever grows, so a re-run adds provenance instead of replacing it.
 - Work is committed in batches — per 20 albums for `scrape artist` and `scrape label`, per 200 items (or per playlist)
   for a library sweep — so an interrupted run leaves finished work behind.

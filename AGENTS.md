@@ -373,6 +373,12 @@ payloads one by one would: `tests/db/test_spotify_backfill.py` compares the two.
 rows newer than their payloads (left by a run with raw payloads off) and must not compare `fetched_at`:
 simplified albums move it too, so full payloads would be skipped and new columns stay empty.
 
+`album_tracks` has every album that lists a track; read an album's tracks from there. One track id can
+be on several albums (relinking, copies), and `tracks.album_id` is only the one it was last written
+with, which `blue_tracks` reads. `upsert_tracks` writes the links, and they accumulate: no payload but a
+whole album is a complete list, and markets differ. `merge` folds the versions of a track into one, so
+it carries their links apart, in `Derived.album_tracks`.
+
 A track embeds a *simplified* album (no `label`, `popularity`, `copyrights`, `external_ids`).
 Those go through `upsert_album_stubs`, whose row dict omits the unknown columns so `_upsert` leaves
 them alone; writing one through `upsert_albums` would null them out on a fully fetched album.

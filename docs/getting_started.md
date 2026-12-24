@@ -312,6 +312,10 @@ uv run uyecat db downgrade -- -1     # `--` is needed for relative revisions
 uv run uyecat db reset --yes         # drops every table, then re-applies
 ```
 
+After the upgrade to `ab1200000018` run `uv run uyecat backfill` once: it finds, in the saved
+responses, the albums that lost a track to another one. See
+[the data model](data_model.md#a-track-can-be-on-several-albums).
+
 `db reset` deletes everything collected from Spotify, Discogs and Bandcamp, and the catalog. Only
 your login and your match decisions are [carried across](data_model.md#what-db-reset-keeps).
 
