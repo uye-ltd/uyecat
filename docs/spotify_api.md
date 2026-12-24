@@ -123,6 +123,13 @@ a concurrency semaphore (`UYECAT_CONCURRENCY`, default 5), and on failure:
 
 Retries are capped by `UYECAT_MAX_RETRIES` (default 5).
 
+An artist or label walk does not end at one album it cannot read. When a batch fails for any reason
+but the quota or the login, its albums are read again one at a time. One that still fails, itself or
+in its track reads, is stepped over whole: nothing of it is stored, the log names it, and
+`albums_failed` counts it. The run ends `partial`; `task resume` and the next `library deepen` try
+only what is missing. Five such albums in a row end the walk as `failed`, since the fault is then
+hardly theirs. `library deepen` counts the row across artists.
+
 ### An exhausted quota is not a pause
 
 When the app's rolling quota runs out, Spotify answers 429 with a `Retry-After` measured in

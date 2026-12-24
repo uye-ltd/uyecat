@@ -23,6 +23,7 @@ from tests.db.factories import (
 )
 from uyecat.app.scrape_label import LabelRequest, ScrapeLabelUseCase
 from uyecat.app.stop import RunLimits, StopController, StopReason
+from uyecat.domain.errors import CatalogUnavailableError
 from uyecat.domain.models import (
     EntityType,
     SearchPage,
@@ -246,6 +247,32 @@ async def test_a_candidate_that_is_gone_leaves_the_run_partial(
 
     assert report.attempt_counters["albums_missing"] == 1
     assert (report.status, report.stop_reason) == (TaskStatus.partial, None)
+
+
+async def test_an_unreadable_candidate_is_tried_again_on_resume(
+    gateway: FakeGateway,
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., ScrapeLabelUseCase],
+) -> None:
+    ids = ["album-0", "album-1", "album-2"]
+    gateway.albums = {value: make_album(source_id=sid(value), label="Warp") for value in ids}
+    gateway.album_failures = {ids[1]: CatalogUnavailableError("502")}
+    offer(gateway, *ids)
+    request = LabelRequest(label=LABEL, fetch_full_tracks=False)
+
+    first = await make_use_case().execute(request)
+
+    assert (first.status, first.error) == (TaskStatus.partial, None)
+    assert first.attempt_counters["albums_failed"] == 1
+    assert (first.counters["confirmed"], first.counters["rejected"]) == (2, 0)
+
+    gateway.album_failures = {}
+    gateway.album_batches.clear()
+    second = await make_use_case().execute(request, existing_task=repository.tasks[0])
+
+    assert gateway.album_batches == [[ids[1]]]
+    assert second.status is TaskStatus.succeeded
+    assert second.counters["confirmed"] == 3
 
 
 async def test_a_short_track_list_leaves_the_run_partial(

@@ -604,6 +604,9 @@ class FakeGateway:
     artist_failure: Exception | None = None
     artist_failures: dict[str, Exception] = field(default_factory=dict)
     album_failure: Exception | None = None
+    # By album id: reading the album, alone or in a batch, and listing its tracks.
+    album_failures: dict[str, Exception] = field(default_factory=dict)
+    album_track_failures: dict[str, Exception] = field(default_factory=dict)
     label_search_failure: Exception | None = None
 
     async def search_artists(self, query: str, limit: int) -> list[Artist]:
@@ -630,6 +633,9 @@ class FakeGateway:
         self.album_batches.append(list(album_ids))
         if self.album_failure is not None:
             raise self.album_failure
+        for album_id in album_ids:
+            if album_id in self.album_failures:
+                raise self.album_failures[album_id]
         if self.fail_on_album in album_ids:
             raise RuntimeError("upstream exploded")
         return [
@@ -652,6 +658,8 @@ class FakeGateway:
 
     async def iter_album_tracks(self, album_id: str) -> AsyncIterator[Fetched[Track]]:
         self.album_track_calls.append(album_id)
+        if album_id in self.album_track_failures:
+            raise self.album_track_failures[album_id]
         for track in self.album_tracks.get(album_id, []):
             yield wrap(track, EntityType.track, track.source_id)
 

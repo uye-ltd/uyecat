@@ -8,7 +8,13 @@ from uuid import UUID, uuid4
 
 import structlog
 
-from uyecat.app.albums import DEFAULT_ALBUM_BATCH, AlbumBatch, AlbumFetcher, incomplete
+from uyecat.app.albums import (
+    DEFAULT_ALBUM_BATCH,
+    AlbumBatch,
+    AlbumFetcher,
+    FailureStreak,
+    incomplete,
+)
 from uyecat.app.dto import ScrapeReport, ScrapeRequest
 from uyecat.app.progress import NullProgressReporter
 from uyecat.app.quota import remember
@@ -55,6 +61,7 @@ class ScrapeArtistUseCase:
         self._album_batch_size = album_batch_size
         self._progress = progress or NullProgressReporter()
         self._clock = clock
+        self._unreadable = FailureStreak()
 
     async def execute(
         self,
@@ -97,10 +104,11 @@ class ScrapeArtistUseCase:
                 return self._report(task, artist, TaskStatus.succeeded, counters, dry_run=True)
 
             status, error = await self._scrape_releases(task, request, links, counters, fresh_since)
-            # Walked to the end, even if some releases are gone: asking again changes nothing.
-            walked = status is TaskStatus.succeeded
-            if walked and incomplete(counters):
+            finished = status is TaskStatus.succeeded
+            if finished and incomplete(counters):
                 status = TaskStatus.partial
+            # Releases that are gone do not matter: asking again changes nothing. A failed read may.
+            walked = finished and not counters["albums_failed"]
             report = self._report(task, artist, status, counters, error=error)
             async with self._uow_factory(task.id) as uow:
                 if walked:
@@ -210,6 +218,7 @@ class ScrapeArtistUseCase:
             self._gateway,
             fetch_tracks=request.fetch_tracks,
             fetch_full_tracks=request.fetch_full_tracks,
+            streak=self._unreadable,
         )
         batch = await fetcher.fetch([link.album_source_id.value for link in links])
         known = {album.source_id.value for album in batch.albums}

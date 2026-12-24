@@ -266,6 +266,10 @@ album. See `docs/spotify_api.md` for the measurements behind both.
 search differ only in where the album ids come from, so everything after that — batched
 album reads, track lists, the optional per-track ISRC fetch — lives there. Persistence does
 not, because an artist walk records `artist_albums` edges and a label search has none.
+It also steps over albums that cannot be read: a failed batch is re-read one album at a time, an
+album is stored whole or counted in `albums_failed`, and `MAX_CONSECUTIVE_FAILURES` in a row raise.
+The row (`FailureStreak`) belongs to the use case, so a deepen run counts it across artists. An
+artist with `albums_failed` gets no `catalog_completions` row; one with only `*_missing` does.
 
 ### Identity and multi-source
 

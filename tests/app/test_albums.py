@@ -1,13 +1,24 @@
 """Where an album's tracks come from, and what that costs."""
 
 from collections import Counter
+from collections.abc import Sequence
 
 import pytest
 
 from tests.app.fakes import FakeGateway
-from tests.db.factories import ALBUM_ID, GUEST_ID, TRACK_ID, make_album, make_track, sid
-from uyecat.app.albums import AlbumFetcher
-from uyecat.domain.models import Album
+from tests.db.factories import (
+    ALBUM_ID,
+    GUEST_ID,
+    TRACK_ID,
+    make_album,
+    make_quota_error,
+    make_track,
+    sid,
+)
+from uyecat.app.albums import AlbumBatch, AlbumFetcher, FailureStreak
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES
+from uyecat.domain.errors import CatalogUnavailableError, NotAuthorizedError, ScraperError
+from uyecat.domain.models import Album, Fetched, Track
 
 OTHER_ALBUM_ID = "6dVIqQ8qmQ5GBnJ9shOYGF"
 
@@ -25,8 +36,11 @@ def gateway() -> FakeGateway:
     )
 
 
-async def fetch(gateway: FakeGateway, **kwargs: bool) -> tuple[list[str], Counter[str]]:
-    batch = await AlbumFetcher(gateway, **kwargs).fetch([ALBUM_ID])
+async def fetch(
+    gateway: FakeGateway, *, fetch_tracks: bool = True, fetch_full_tracks: bool = True
+) -> tuple[list[str], Counter[str]]:
+    fetcher = AlbumFetcher(gateway, fetch_tracks=fetch_tracks, fetch_full_tracks=fetch_full_tracks)
+    batch = await fetcher.fetch([ALBUM_ID])
     return [track.source_id.value for track in batch.tracks], batch.counters
 
 
@@ -131,3 +145,121 @@ async def test_a_missing_album_is_counted(gateway: FakeGateway) -> None:
     batch = await AlbumFetcher(gateway).fetch([ALBUM_ID, "nope"])
 
     assert batch.counters["albums_missing"] == 1
+
+
+# --- an album that cannot be read -------------------------------------------
+
+
+def shelf(gateway: FakeGateway, size: int) -> list[str]:
+    """Give the gateway that many albums, each with one track of its own inline."""
+    ids = [f"album-{index}" for index in range(size)]
+    gateway.albums = {
+        value: make_album(
+            source_id=sid(value),
+            tracks=(make_track(source_id=sid(f"track-{value}"), album_source_id=sid(value)),),
+            tracks_total=1,
+        )
+        for value in ids
+    }
+    return ids
+
+
+def stored(batch: AlbumBatch) -> list[str]:
+    return [album.source_id.value for album in batch.albums]
+
+
+async def test_one_unreadable_album_does_not_take_its_batch_with_it(gateway: FakeGateway) -> None:
+    ids = shelf(gateway, 3)
+    gateway.album_failures = {ids[1]: CatalogUnavailableError("502")}
+
+    batch = await AlbumFetcher(gateway, fetch_full_tracks=False).fetch(ids)
+
+    assert stored(batch) == [ids[0], ids[2]]
+    assert [track.album_source_id.value for track in batch.tracks] == [ids[0], ids[2]]
+    assert len(batch.raw) == 2
+    assert batch.counters == {"albums": 2, "albums_missing": 0, "tracks": 2, "albums_failed": 1}
+    assert gateway.album_batches == [ids, *([value] for value in ids)]
+
+
+async def test_a_failing_track_list_fails_its_own_album_only(gateway: FakeGateway) -> None:
+    ids = shelf(gateway, 2)
+    gateway.albums[ids[0]] = make_album(source_id=sid(ids[0]), tracks=(), tracks_total=60)
+    gateway.album_track_failures = {ids[0]: CatalogUnavailableError("502")}
+
+    batch = await AlbumFetcher(gateway, fetch_full_tracks=False).fetch(ids)
+
+    assert stored(batch) == [ids[1]]
+    assert batch.counters["albums_failed"] == 1
+    assert len(batch.raw) == 1
+
+
+async def test_a_failing_full_track_read_fails_its_own_album_only(
+    gateway: FakeGateway, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Storing the simplified tracks would mark as complete an album whose ISRCs were not read."""
+    ids = shelf(gateway, 2)
+    serve = gateway.get_tracks
+
+    async def refuse_one(track_ids: Sequence[str]) -> list[Fetched[Track]]:
+        if f"track-{ids[0]}" in track_ids:
+            raise CatalogUnavailableError("502")
+        return await serve(track_ids)
+
+    monkeypatch.setattr(gateway, "get_tracks", refuse_one)
+
+    batch = await AlbumFetcher(gateway).fetch(ids)
+
+    assert stored(batch) == [ids[1]]
+    assert batch.counters["albums_failed"] == 1
+
+
+async def test_failures_in_a_row_are_a_general_fault(gateway: FakeGateway) -> None:
+    ids = shelf(gateway, MAX_CONSECUTIVE_FAILURES + 3)
+    gateway.album_failures = {
+        value: CatalogUnavailableError(f"502 {value}")
+        for value in ids[1 : 1 + MAX_CONSECUTIVE_FAILURES]
+    }
+
+    with pytest.raises(CatalogUnavailableError, match=ids[MAX_CONSECUTIVE_FAILURES]):
+        await AlbumFetcher(gateway, fetch_full_tracks=False).fetch(ids)
+
+    assert gateway.album_batches[1:] == [[value] for value in ids[: MAX_CONSECUTIVE_FAILURES + 1]]
+
+
+async def test_failures_with_a_good_album_between_them_are_not(gateway: FakeGateway) -> None:
+    ids = shelf(gateway, 2 * MAX_CONSECUTIVE_FAILURES - 1)
+    good = ids[MAX_CONSECUTIVE_FAILURES - 1]
+    gateway.album_failures = {
+        value: CatalogUnavailableError("502") for value in ids if value != good
+    }
+
+    batch = await AlbumFetcher(gateway, fetch_full_tracks=False).fetch(ids)
+
+    assert stored(batch) == [good]
+    assert batch.counters["albums_failed"] == len(ids) - 1
+
+
+async def test_the_streak_goes_on_across_batches_and_fetchers(gateway: FakeGateway) -> None:
+    """Batches of one album would otherwise never add up to a general fault."""
+    ids = shelf(gateway, MAX_CONSECUTIVE_FAILURES)
+    gateway.album_failure = CatalogUnavailableError("502")
+    streak = FailureStreak()
+
+    for value in ids[:-1]:
+        batch = await AlbumFetcher(gateway, streak=streak).fetch([value])
+        assert batch.counters == {"albums_failed": 1}
+    with pytest.raises(CatalogUnavailableError):
+        await AlbumFetcher(gateway, streak=streak).fetch([ids[-1]])
+
+
+@pytest.mark.parametrize("error", [make_quota_error("/albums"), NotAuthorizedError("logged out")])
+async def test_a_refusal_of_the_run_itself_is_not_retried_by_album(
+    gateway: FakeGateway, error: ScraperError
+) -> None:
+    ids = shelf(gateway, 3)
+    gateway.album_failure = error
+
+    with pytest.raises(type(error)):
+        await AlbumFetcher(gateway).fetch(ids)
+
+    assert gateway.album_batches == [ids]

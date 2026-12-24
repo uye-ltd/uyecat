@@ -351,6 +351,29 @@ async def test_failures_in_a_row_end_the_run(
     assert gateway.artist_calls == MAX_CONSECUTIVE_FAILURES
 
 
+async def test_unreadable_albums_in_a_row_count_across_artists(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    """Otherwise artists with few albums would each end `partial` and hide a general fault."""
+    artists = [f"{index:022d}" for index in range(3 * MAX_CONSECUTIVE_FAILURES)]
+    for artist in artists:
+        await seen_by(repository, TaskKind.saved_albums, artist)
+    gateway.links = [make_link(artist_source_id=sid(artist)) for artist in artists]
+    gateway.album_failure = CatalogUnavailableError("albums are down")
+
+    report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert report.status is TaskStatus.failed
+    assert "albums are down" in (report.error or "")
+    assert report.attempt_counters == {
+        "artists": 2 * MAX_CONSECUTIVE_FAILURES - 1,
+        "partial": MAX_CONSECUTIVE_FAILURES - 1,
+        "failed": MAX_CONSECUTIVE_FAILURES,
+    }
+
+
 async def test_refused_credentials_end_the_run_at_once(
     repository: FakeCatalogRepository,
     gateway: FakeGateway,

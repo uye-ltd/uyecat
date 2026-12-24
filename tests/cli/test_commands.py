@@ -6,6 +6,7 @@ from typer.testing import CliRunner
 
 from tests.app.fakes import FakeCatalogRepository, FakeGateway
 from tests.db.factories import ALBUM_ID, ARTIST_ID, make_album, make_artist, make_link, sid
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES
 from uyecat.cli.app import app
 from uyecat.core.container import AppContext
 from uyecat.domain.errors import CatalogUnavailableError
@@ -414,6 +415,11 @@ def test_brackets_in_names_and_errors_are_printed_as_they_are(
     runner: CliRunner, gateway: FakeGateway
 ) -> None:
     gateway.artist = make_artist(name="[/x] Brackets")
+    # One unreadable album would only be stepped over.
+    gateway.links = [
+        make_link(album_source_id=sid(f"album-{index}"))
+        for index in range(MAX_CONSECUTIVE_FAILURES)
+    ]
     gateway.album_failure = CatalogUnavailableError("unexpected [/x]")
 
     result = runner.invoke(app, ["scrape", "artist", ARTIST_ID])

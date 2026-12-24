@@ -11,6 +11,10 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
+import structlog
+
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES
+from uyecat.domain.errors import NotAuthorizedError, QuotaExhaustedError, ScraperError
 from uyecat.domain.models import (
     Album,
     ArtistCredit,
@@ -18,6 +22,8 @@ from uyecat.domain.models import (
     Track,
 )
 from uyecat.domain.ports import CatalogGateway
+
+log = structlog.get_logger(__name__)
 
 DEFAULT_ALBUM_BATCH = 20
 
@@ -41,10 +47,27 @@ class AlbumBatch:
             seen.update({credit.source_id.value: credit for credit in track.artists})
         return list(seen.values())
 
+    def add(self, other: "AlbumBatch") -> None:
+        self.albums.extend(other.albums)
+        self.tracks.extend(other.tracks)
+        self.raw.extend(other.raw)
+        self.counters.update(other.counters)
+
+
+@dataclass(slots=True)
+class FailureStreak:
+    """How many albums in a row could not be read.
+
+    Its owner decides how far a row reaches. An artist walk shares one between all the artists
+    of a run: with few albums each, none of them alone would show that the source is down.
+    """
+
+    length: int = 0
+
 
 def incomplete(counters: Mapping[str, int]) -> bool:
     """Whether a walk that reached its end lacks something it was meant to store."""
-    return any(counters.get(key) for key in ("albums_missing", "tracks_missing"))
+    return any(counters.get(key) for key in ("albums_missing", "albums_failed", "tracks_missing"))
 
 
 class AlbumFetcher:
@@ -56,12 +79,45 @@ class AlbumFetcher:
         *,
         fetch_tracks: bool = True,
         fetch_full_tracks: bool = True,
+        streak: FailureStreak | None = None,
     ) -> None:
         self._gateway = gateway
         self._fetch_tracks = fetch_tracks
         self._fetch_full_tracks = fetch_full_tracks
+        self._streak = streak or FailureStreak()
 
     async def fetch(self, album_ids: Sequence[str]) -> AlbumBatch:
+        """Read the albums whole: one that cannot be, with its tracks, is only counted.
+
+        A failed batch does not say which album is at fault, so its albums are read again one
+        by one. ``MAX_CONSECUTIVE_FAILURES`` in a row is not about the albums any more, and
+        the last error is raised.
+        """
+        try:
+            batch = await self._read(album_ids)
+        except (QuotaExhaustedError, NotAuthorizedError):
+            raise
+        except ScraperError as exc:
+            if len(album_ids) == 1:
+                return self._step_over(album_ids[0], exc)
+            log.warning(
+                "album batch failed, reading one by one", size=len(album_ids), error=str(exc)
+            )
+            batch = AlbumBatch()
+            for album_id in album_ids:
+                batch.add(await self.fetch([album_id]))
+            return batch
+        self._streak.length = 0
+        return batch
+
+    def _step_over(self, album_id: str, exc: ScraperError) -> AlbumBatch:
+        self._streak.length += 1
+        if self._streak.length >= MAX_CONSECUTIVE_FAILURES:
+            raise exc
+        log.warning("could not read album", album_id=album_id, error=str(exc))
+        return AlbumBatch(counters=Counter(albums_failed=1))
+
+    async def _read(self, album_ids: Sequence[str]) -> AlbumBatch:
         counters: Counter[str] = Counter()
         fetched = await self._gateway.get_albums(list(album_ids))
         albums = [item.value for item in fetched]

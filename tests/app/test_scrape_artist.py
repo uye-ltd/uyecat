@@ -20,7 +20,7 @@ from tests.db.factories import (
 )
 from uyecat.app.dto import ScrapeReport, ScrapeRequest
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.app.stop import RunLimits, StopController, StopReason
+from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, RunLimits, StopController, StopReason
 from uyecat.domain.errors import (
     ArtistNotFoundError,
     CatalogUnavailableError,
@@ -376,17 +376,44 @@ async def test_a_refusal_before_the_task_exists_is_remembered(
     assert repository.tasks == []
 
 
-async def test_an_ordinary_upstream_failure_is_still_the_artists(
+async def test_an_upstream_that_reads_no_album_fails_the_artist(
     gateway: FakeGateway,
     uow_factory: UnitOfWorkFactory,
 ) -> None:
+    discography(gateway, MAX_CONSECUTIVE_FAILURES)
     gateway.album_failure = CatalogUnavailableError("upstream exploded")
 
     report = await ScrapeArtistUseCase(
         gateway, uow_factory, parse_reference=parse_artist_ref
     ).execute(ScrapeRequest(reference=ARTIST_ID))
 
-    assert report.status is TaskStatus.failed
+    assert (report.status, report.error) == (TaskStatus.failed, "upstream exploded")
+
+
+async def test_an_unreadable_album_is_stepped_over_and_tried_again(
+    use_case: ScrapeArtistUseCase, gateway: FakeGateway, repository: FakeCatalogRepository
+) -> None:
+    ids = discography(gateway, 3)
+    request = request_for(fetch_full_tracks=False)
+    gateway.album_failures = {ids[1]: CatalogUnavailableError("502")}
+
+    first = await use_case.execute(request)
+
+    assert (first.status, first.error) == (TaskStatus.partial, None)
+    assert first.attempt_counters["albums_failed"] == 1
+    assert sorted(repository.albums) == [ids[0], ids[2]]
+    assert sorted(album for _, album in repository.links) == [ids[0], ids[2]]
+    assert repository.completions == {}  # so that `deepen` comes back
+
+    gateway.album_failures = {}
+    gateway.album_batches.clear()
+    task = repository.tasks[0]
+    second = await use_case.execute(request, existing_task=task, fresh_since=task.started_at)
+
+    assert gateway.album_batches == [[ids[1]]]
+    assert second.status is TaskStatus.succeeded
+    assert second.counters["albums"] == 3
+    assert (ARTIST_ID, request.profile.key) in repository.completions
 
 
 async def test_resume_does_not_keep_old_missing_counts(
