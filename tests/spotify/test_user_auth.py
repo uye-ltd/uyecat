@@ -293,6 +293,38 @@ async def test_a_renewal_survives_a_passing_failure(
     assert await provider.token() == "new-access"
 
 
+@respx.mock
+async def test_a_cancelled_renewal_is_still_saved(
+    http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
+) -> None:
+    """Spotify has rotated the refresh token by then, so dropping the answer loses the login."""
+    await store.save(stored())
+    auth = provider(http, settings, store, clock)
+    asked, answer = asyncio.Event(), asyncio.Event()
+
+    async def slow(_: httpx.Request) -> httpx.Response:
+        asked.set()
+        await answer.wait()
+        return token_response()
+
+    route = respx.post(TOKEN_URL).mock(side_effect=slow)
+    renewing = asyncio.create_task(auth.token(refused="old-access"))
+    await asked.wait()
+    renewing.cancel()
+    waiting = asyncio.create_task(auth.token(refused="old-access"))
+    await asyncio.sleep(0)
+    renewing.cancel()
+    await asyncio.sleep(0)
+    assert not renewing.done()
+    answer.set()
+
+    with pytest.raises(asyncio.CancelledError):
+        await renewing
+    assert store.tokens["client"].refresh_token == "new-refresh"
+    assert await waiting == "new-access"
+    assert route.call_count == 1
+
+
 # --- another process sharing the store --------------------------------------
 
 

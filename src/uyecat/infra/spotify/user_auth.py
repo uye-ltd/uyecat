@@ -1,7 +1,7 @@
 """User authorization: Authorization Code with PKCE, backed by a persistent token store."""
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -95,7 +95,7 @@ class UserTokenProvider:
                 raise SpotifyAuthError(_login_hint("not logged in", self._required))
             self._require_scopes(current)
             if current.access_token == refused or current.is_expired(self._now()):
-                current = await self._renew(current)
+                current = await _to_the_end(self._renew(current))
             self._token = current
             return current.access_token
 
@@ -187,6 +187,25 @@ class UserTokenProvider:
 
     def _expiry(self, payload: dict[str, Any]) -> datetime:
         return self._now() + timedelta(seconds=float(payload.get("expires_in", 3600)))
+
+
+async def _to_the_end[T](work: Coroutine[Any, Any, T]) -> T:
+    """Finish *work* even if the caller is cancelled meanwhile; the cancellation follows it.
+
+    A renewal cut short may already have used up the stored refresh token, and the one that
+    replaces it is in the answer nobody would read.
+    """
+    task = asyncio.create_task(work)
+    cancelled: asyncio.CancelledError | None = None
+    while not task.done():
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError as exc:
+            cancelled = exc
+    if cancelled is None:
+        return task.result()
+    # Reading the error of the task also keeps asyncio from reporting it as never retrieved.
+    raise cancelled from (None if task.cancelled() else task.exception())
 
 
 def _scopes(payload: dict[str, Any]) -> tuple[str, ...]:
