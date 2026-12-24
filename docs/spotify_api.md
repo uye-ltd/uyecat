@@ -230,9 +230,11 @@ in the code may branch on a search `total`; the reason `SearchPage` carries no c
 stop that from being tried.
 
 The consequence for the 1000 cap is that it cannot be predicted, only hit. When the walk
-reaches it, the report sets `truncated` and says to narrow the query with `--year` — which
+reaches it, the report sets `truncated`, the task keeps it among its attempt counters (`task show`
+prints them), and the command says to narrow the query with `--year` — which
 is a documented filter. Splitting automatically would mean paging the first 1000 hits again
-inside each half, for no new information.
+inside each half, for no new information. The status stays `succeeded`: resuming would hit the same
+cap.
 
 Label strings are messy — "Warp", "Warp Records", "WARP RECORDS LTD." — so comparison folds
 case, punctuation and trailing corporate words (`normalize_label`). `--exact` turns that

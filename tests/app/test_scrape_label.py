@@ -190,8 +190,10 @@ async def test_a_dry_run_counts_without_fetching(
     assert repository.albums == {}
 
 
-async def test_truncation_is_carried_into_the_report(
-    gateway: FakeGateway, make_use_case: Callable[..., ScrapeLabelUseCase]
+async def test_truncation_is_carried_into_the_report_and_the_task(
+    gateway: FakeGateway,
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., ScrapeLabelUseCase],
 ) -> None:
     gateway.albums = {ALBUM_ID: make_album(label="Warp")}
     offer(gateway, ALBUM_ID, truncated=True)
@@ -199,6 +201,10 @@ async def test_truncation_is_carried_into_the_report(
     report = await make_use_case().execute(LabelRequest(label=LABEL))
 
     assert report.truncated
+    assert report.status is TaskStatus.succeeded  # no resume would find more
+    [task] = repository.tasks
+    assert task.attempt_counters["truncated"] == 1
+    assert "truncated" not in task.counters  # it does not add up over attempts
 
 
 async def test_a_budget_stops_between_batches(

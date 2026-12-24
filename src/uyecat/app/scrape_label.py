@@ -203,7 +203,9 @@ class ScrapeLabelUseCase:
         pending: list[SourceId] = []
         async for page in self._gateway.iter_label_albums(request.label, years=request.years):
             seen.candidates += len(page.source_ids)
-            seen.truncated |= page.truncated
+            if page.truncated:
+                seen.truncated = True
+                counters["truncated"] = 1
             self._progress.set_total(seen.candidates)
             due = list(page.source_ids)
             if fresh_since is not None and due:

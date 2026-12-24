@@ -87,7 +87,8 @@ A CHECK allows exactly these pairs. A new kind needs a migration of that CHECK a
 `TASK_KINDS` (`domain/models.py`).
 
 - Counters are committed in the same transaction as the data they count. A resumed task adds to
-  them; `attempt_counters` holds the last attempt alone.
+  them; `attempt_counters` holds the last attempt alone. What an attempt lacked or passed over
+  (`*_missing`, `*_failed`, `*_skipped`, `truncated`) does not add up, so it is only there.
 - Discogs and Bandcamp tasks also count `requests`. Running a finished Discogs collection,
   `bandcamp account` or `bandcamp label --account-url` again is a `succeeded` task with zero of them.
   `bandcamp release` always fetches, and `artist` and `label` by name repeat their searches.

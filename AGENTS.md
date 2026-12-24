@@ -242,8 +242,8 @@ in full and confirmed against the real field. Confirmed albums are linked `membe
 ones `discovered` — both stored, since both were paid for. Search paging runs to the first empty page:
 Spotify's `total` is a lower bound that grows as you page and `next` is null on a first page
 with more behind it, so neither may be branched on — `SearchPage` deliberately carries no
-count. Hitting the 1000-offset cap sets `truncated`, and narrowing is the operator's job via
-`--year`.
+count. Hitting the 1000-offset cap sets `truncated` (also an attempt counter of the task), and
+narrowing is the operator's job via `--year`.
 Comparison goes through `normalize_label` (`domain/labels.py`), which folds
 spellings without dropping distinguishing words. See `docs/spotify_api.md`.
 

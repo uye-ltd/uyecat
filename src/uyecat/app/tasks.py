@@ -21,11 +21,13 @@ REFRESHED = "listing_refreshed"
 
 
 def is_record_count(key: str) -> bool:
+    """Whether attempts add up to a total. The rest describes one attempt only."""
     return not key.endswith(("_missing", "_failed", "_skipped")) and key not in {
         "releases_found",
         "failed",
         "partial",
         "succeeded",
+        "truncated",
     }
 
 
