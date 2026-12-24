@@ -97,6 +97,13 @@ def test_the_driver_can_be_swapped() -> None:
     assert dsn.startswith("postgresql+psycopg://")
 
 
+def test_a_blank_database_url_counts_as_unset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Compose sets it blank so that a URL in ``.env`` cannot reach the containers."""
+    monkeypatch.setenv("UYECAT_DB_URL", "")
+
+    assert make_url(db_settings(host="postgres").dsn()).host == "postgres"
+
+
 # --- scrape ----------------------------------------------------------------
 
 

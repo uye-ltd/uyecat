@@ -58,6 +58,10 @@ docker compose run --rm app scrape artist 4Z8W4fKeB5YxbusRsdQVPb
 Compose starts PostgreSQL, waits for its health check, runs `alembic upgrade head` through the
 one-shot `migrate` service, and only then runs the command.
 
+Postgres is published on `127.0.0.1` only, since it holds your OAuth tokens and the default password
+is well known. `UYECAT_DB_BIND` publishes it on another address. Inside the containers
+`UYECAT_DB_URL` is ignored: they always use the `postgres` service.
+
 ## Running the CLI locally
 
 ```bash
