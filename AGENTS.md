@@ -356,7 +356,9 @@ calls — that is what the table is for, so prefer improving a mapper plus a bac
 Raw rows carry their source and a stable `row_id`; backfill pages by `(fetched_at, row_id)` and
 commits each page independently while preserving the original fetch timestamp. `merge`
 (`domain/harvest.py`) folds a page into one `Derived`, which must store exactly what replaying its
-payloads one by one would: `tests/db/test_spotify_backfill.py` compares the two.
+payloads one by one would: `tests/db/test_spotify_backfill.py` compares the two. A backfill overwrites
+rows newer than their payloads (left by a run with raw payloads off) and must not compare `fetched_at`:
+simplified albums move it too, so full payloads would be skipped and new columns stay empty.
 
 A track embeds a *simplified* album (no `label`, `popularity`, `copyrights`, `external_ids`).
 Those go through `upsert_album_stubs`, whose row dict omits the unknown columns so `_upsert` leaves

@@ -259,6 +259,10 @@ uv run uyecat backfill --source bandcamp   # the default is spotify
 It makes no API calls, so it also works when Spotify's daily quota is spent. Ctrl-C stops it after the
 page in hand; what it has replayed stays, and a new run starts from the beginning.
 
+After runs with `UYECAT_STORE_RAW_PAYLOADS=false` do not backfill Spotify: the saved responses are
+older than the rows, and their values would come back. See
+[the data model](data_model.md#backfilling-from-stored-payloads).
+
 ## Idempotence and provenance
 
 Scrapes are idempotent — re-running the same command updates rows in place instead of duplicating

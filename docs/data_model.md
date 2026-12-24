@@ -199,6 +199,14 @@ from the beginning.
 Its reach is bounded by what was stored: an entity whose payload was never saved (or was saved with
 `UYECAT_STORE_RAW_PAYLOADS=false`) can only be recovered by scraping it again.
 
+It also puts back what the payloads say, whatever is stored now. After runs with
+`UYECAT_STORE_RAW_PAYLOADS=false` the rows are newer than the payloads, and a backfill returns those
+rows, `fetched_at` included, to the older values. Payloads are deliberately not compared with
+`fetched_at`: an album seen inside a track moves it too, though that copy lacks most columns, so a
+comparison would skip the full album that has them. Scrape the entities again, or do not run a
+backfill over them. The Bandcamp backfill does compare, since only a whole document sets
+`fetched_at` there, and skips a document older than its row.
+
 ### Simplified albums never overwrite full ones
 
 A track embeds a *simplified* album: name, type, release date, images and artists, but no `label`,
@@ -356,7 +364,8 @@ same way while it holds `bandcamp artist` or `label` tasks. `db reset` erases th
 
 Every response is stored as JSONB alongside the normalised tables. A new field in the Spotify API
 can therefore be backfilled with SQL instead of a second scrape. Set
-`UYECAT_STORE_RAW_PAYLOADS=false` to turn this off.
+`UYECAT_STORE_RAW_PAYLOADS=false` to turn this off; the payloads already stored then grow outdated,
+and a [backfill](#backfilling-from-stored-payloads) would bring their older values back.
 
 Bandcamp keeps the newest document of each account and release as text, not of listing or search
 pages. `UYECAT_BANDCAMP_STORE_RAW_PAYLOADS=false` turns that off.
