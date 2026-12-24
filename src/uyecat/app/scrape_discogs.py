@@ -134,6 +134,7 @@ class ScrapeDiscogsUseCase:
         self._stop = stop
         self._release_batch = max(1, release_batch)
         self._clock = clock
+        self._cut: StopReason | None = None
 
     async def execute(
         self, request: DiscogsRequest, *, existing_task: ScrapeTask | None = None
@@ -143,6 +144,7 @@ class ScrapeDiscogsUseCase:
             if existing_task is not None:
                 reopen(task)
             run = TaskRun(self._uow_factory, task, self._stop, self._clock)
+            self._cut = None
             await run.start()
             error: str | None = None
             failed = False
@@ -151,18 +153,18 @@ class ScrapeDiscogsUseCase:
             except QuotaExhaustedError as exc:
                 # Not a failure: the allowance is spent, committed work is good.
                 self._stop.request(StopReason.quota)
+                self._cut = StopReason.quota
                 error = str(exc)
             except ScraperError as exc:
                 log.exception("discogs scrape failed", error=str(exc))
                 failed = True
                 error = str(exc)
-            reason = self._stop.check()
             missed = run.counters[RELEASES_FAILED]
             if missed and error is None:
                 error = f"releases not fetched: {missed}; the next run tries them again"
             if failed:
                 status = TaskStatus.failed
-            elif reason is not None or missed:
+            elif self._cut is not None or missed:
                 status = TaskStatus.partial
             else:
                 status = TaskStatus.succeeded
@@ -175,7 +177,7 @@ class ScrapeDiscogsUseCase:
                 attempt_counters=without_requests(task.attempt_counters),
                 task_id=task.id,
                 requests=run.requests,
-                stop_reason=reason,
+                stop_reason=self._cut,
                 error=error,
             )
 
@@ -195,7 +197,11 @@ class ScrapeDiscogsUseCase:
         )
 
     def _stopped(self) -> bool:
-        return self._stop.check() is not None
+        """Whether to leave the work that remains; ask only where some does."""
+        reason = self._stop.check()
+        if reason is not None:
+            self._cut = reason
+        return reason is not None
 
     async def _run(self, request: DiscogsRequest, run: TaskRun) -> None:
         if self._stopped():

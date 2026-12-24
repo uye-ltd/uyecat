@@ -319,6 +319,48 @@ async def test_stopping_at_any_point_resumes_without_waste(
         assert gateway.count("release:") == 5
 
 
+@pytest.mark.parametrize("limits", [RunLimits(max_requests=3), RunLimits(max_units=3)])
+async def test_a_budget_equal_to_the_work_is_not_a_stop(
+    run: Callable[..., object], gateway: FakeDiscogsGateway, limits: RunLimits
+) -> None:
+    gateway.label_pages[LABEL] = [listing(1, 1, releases=(ListedRelease(id=30),))]
+    if limits.max_units:
+        gateway.label_pages[LABEL] = build_gateway().label_pages[LABEL]
+
+    report, _ = await run(DiscogsRequest(DiscogsTarget.label, LABEL), limits=limits)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert report.stop_reason is None
+
+
+@pytest.mark.parametrize(("at", "cut"), [("release:31", True), ("release:32", False)])
+async def test_an_interrupt_counts_only_when_work_was_left(
+    session_factory: async_sessionmaker[AsyncSession],
+    gateway: FakeDiscogsGateway,
+    monkeypatch: pytest.MonkeyPatch,
+    at: str,
+    cut: bool,
+) -> None:
+    stop = StopController()
+    record = gateway._call
+
+    def call(key: str) -> None:
+        if key == at:
+            stop.request(StopReason.interrupted)
+        record(key)
+
+    monkeypatch.setattr(gateway, "_call", call)
+
+    report = await ScrapeDiscogsUseCase(
+        gateway,
+        lambda task_id=None: SqlAlchemyDiscogsUnitOfWork(session_factory, task_id=task_id),
+        stop=stop,
+    ).execute(DiscogsRequest(DiscogsTarget.label, LABEL))
+
+    assert report.status is (TaskStatus.partial if cut else TaskStatus.succeeded)
+    assert report.stop_reason is (StopReason.interrupted if cut else None)
+
+
 async def test_total_requests_do_not_depend_on_interruptions(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
