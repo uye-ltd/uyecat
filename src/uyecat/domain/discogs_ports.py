@@ -87,6 +87,14 @@ class DiscogsRepository(Protocol):
         """
         ...
 
+    async def link_known_editions(self, target_type: DiscogsTarget, target_id: int) -> list[int]:
+        """Link every stored edition of the target's masters to it; return the ones added.
+
+        How far a master's versions are read is kept per master, so a walk passes over the pages
+        that the walk of another target has read, and would miss the releases on them.
+        """
+        ...
+
     async def mark_gone(self, entity_type: DiscogsEntityType, entity_id: int) -> None:
         """Remember that Discogs answered 404 for a release or master, so it is not asked again."""
         ...

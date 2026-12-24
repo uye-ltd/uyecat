@@ -18,6 +18,9 @@ Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
 
 - `/artists/{id}/releases` items are `master` or `release`; ids are in different spaces. A master
   is expanded through `/masters/{id}/versions` and only its editions are stored as releases.
+- How far a master's versions are read is kept once per master, whichever artists list it. After
+  expanding, a run links the stored editions of its masters to its own target
+  (`releases_shared`), without requests.
 - Items carry a `role` (`Main`, `Appearance`, `TrackAppearance`, `UnofficialRelease`...). Only
   `Main` is collected unless `--all-roles`. Changing the choice on an already listed artist
   needs `--force`, because the listing is not walked again otherwise.

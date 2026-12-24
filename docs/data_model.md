@@ -268,7 +268,8 @@ release children `release_artists`, `release_labels` (with `catno`), `release_fo
   fetch are the listed ones with `is_stub`.
 - **Masters and gone entities.** `master_listings` links targets to the masters a listing showed;
   `masters.versions_next_page` / `versions_completed_at` record how far `/masters/{id}/versions`
-  got. `releases.gone_at` / `masters.gone_at` mark a 404 (deleted or merged) so it is not asked
+  got, once per master. An artist sharing a master with another one gets the editions stored by that
+  walk from `releases.master_id`. `releases.gone_at` / `masters.gone_at` mark a 404 (deleted or merged) so it is not asked
   again. `sync_state.refetch_before` is set by `--force` and makes earlier fetches due again.
 - `fetched_at` records data age; nothing from Discogs is displayed.
 

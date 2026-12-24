@@ -38,6 +38,7 @@ from uyecat.infra.db.discogs.models import (
     DiscogsRawPayloadRow,
     DiscogsReleaseListingRow,
     DiscogsReleaseRow,
+    DiscogsTaskEntityRow,
 )
 from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 
@@ -52,9 +53,10 @@ GONE_EDITION = 21
 GONE_MASTER = 14
 
 
-def rel(release_id: int, title: str = "") -> DiscogsRelease:
+def rel(release_id: int, title: str = "", master_id: int | None = None) -> DiscogsRelease:
     return DiscogsRelease(
         id=release_id,
+        master_id=master_id,
         title=title or f"Release {release_id}",
         artists=(ReleaseArtist(name="Band (2)", artist_id=ARTIST),),
     )
@@ -104,7 +106,9 @@ def build_gateway() -> FakeDiscogsGateway:
             SECOND_MASTER: [listing(1, 1, releases=(ListedRelease(id=40),))],
         },
         releases={
-            **{i: rel(i) for i in (10, 11, 20, 22, 30, 31, 32, 40)},
+            **{i: rel(i) for i in (10, 11, 30, 31, 32)},
+            **{i: rel(i, master_id=MASTER) for i in (20, 22)},
+            40: rel(40, master_id=SECOND_MASTER),
             12: rel(12, "Release twelve"),
         },
         masters={},
@@ -505,6 +509,87 @@ async def test_a_listing_that_shrinks_while_paging_still_completes(
 
     assert report.status is TaskStatus.succeeded
     assert (await stored(session_factory))["fetched"] == EXPECTED_FETCHED
+
+
+OTHER_ARTIST = 2
+
+
+def share_the_master(gateway: FakeDiscogsGateway) -> DiscogsRequest:
+    """Add a second artist whose listing holds nothing but the first one's master."""
+    gateway.artists[OTHER_ARTIST] = DiscogsArtist(id=OTHER_ARTIST, name="Other")
+    gateway.artist_pages[OTHER_ARTIST] = [
+        listing(1, 1, masters=(ListedMaster(id=MASTER, role="TrackAppearance"),))
+    ]
+    return DiscogsRequest(DiscogsTarget.artist, OTHER_ARTIST, all_roles=True)
+
+
+async def listed_for(
+    session_factory: async_sessionmaker[AsyncSession], target_id: int
+) -> dict[int, str]:
+    async with session_factory() as session:
+        rows = await session.execute(
+            select(DiscogsReleaseListingRow.release_id, DiscogsReleaseListingRow.role).where(
+                DiscogsReleaseListingRow.target_id == target_id
+            )
+        )
+        return dict(rows.tuples().all())
+
+
+# Requests of the first artist: 1 artist, 2 listing pages, 2 version pages, then releases.
+@pytest.mark.parametrize("budget", [4, 5])
+async def test_a_shared_master_gives_its_editions_to_every_artist_that_lists_it(
+    run: Callable[..., object],
+    gateway: FakeDiscogsGateway,
+    session_factory: async_sessionmaker[AsyncSession],
+    budget: int,
+) -> None:
+    second = share_the_master(gateway)
+    first, _ = await run(limits=RunLimits(max_requests=budget))  # type: ignore[misc]
+    assert first.status is TaskStatus.partial
+    assert gateway.count("release:") == 0
+
+    report, _ = await run(second)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    assert await listed_for(session_factory, OTHER_ARTIST) == dict.fromkeys(
+        (20, GONE_EDITION, 22), "TrackAppearance"
+    )
+    assert (await stored(session_factory))["fetched"] == [20, 22]
+    assert report.counters["releases_shared"] == (2 if budget == 4 else 3)
+    # Listed by the other walk, so members of this task as well, stored by it or not.
+    async with session_factory() as session:
+        linked = await session.execute(
+            select(DiscogsTaskEntityRow.entity_id, DiscogsTaskEntityRow.role).where(
+                DiscogsTaskEntityRow.task_id == report.task_id,
+                DiscogsTaskEntityRow.entity_type == "release",
+            )
+        )
+        assert dict(linked.tuples().all()) == dict.fromkeys((20, GONE_EDITION, 22), "member")
+
+
+async def test_a_rerun_repairs_a_target_stored_without_its_shared_editions(
+    run: Callable[..., object],
+    gateway: FakeDiscogsGateway,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    second = share_the_master(gateway)
+    await run()  # type: ignore[misc]
+    await run(second)  # type: ignore[misc]
+    async with session_factory() as session:  # what an earlier version left behind
+        await session.execute(
+            text("DELETE FROM discogs.release_listings WHERE target_id = :id"),
+            {"id": OTHER_ARTIST},
+        )
+        await session.commit()
+    spent = gateway.request_count
+
+    report, _ = await run(second)  # type: ignore[misc]
+
+    assert set(await listed_for(session_factory, OTHER_ARTIST)) == {20, GONE_EDITION, 22}
+    assert report.counters == {"releases_shared": 3}
+    assert gateway.request_count == spent  # the first artist has fetched them
+    again, _ = await run(second)  # type: ignore[misc]
+    assert again.counters == {}
 
 
 async def test_label_run_lists_and_fetches_without_roles(

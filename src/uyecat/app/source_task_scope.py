@@ -120,6 +120,13 @@ class TaskScopedDiscogsRepository:
         )
         await self._link_listed(page.releases, [master_id])
 
+    async def link_known_editions(self, target_type: DiscogsTarget, target_id: int) -> list[int]:
+        added = await self._inner.link_known_editions(target_type, target_id)
+        await self._link(
+            discogs_links(DiscogsEntityType.release, added, role=TaskEntityRole.member)
+        )
+        return added
+
     async def _link_listed(self, releases: Sequence[ListedRelease], masters: list[int]) -> None:
         member = TaskEntityRole.member
         await self._link(

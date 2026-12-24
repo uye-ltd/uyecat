@@ -286,6 +286,31 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
             )
         )
 
+    async def link_known_editions(self, target_type: DiscogsTarget, target_id: int) -> list[int]:
+        editions = (
+            select(
+                DiscogsMasterListingRow.target_type,
+                DiscogsMasterListingRow.target_id,
+                DiscogsReleaseRow.id,
+                DiscogsMasterListingRow.role,
+            )
+            .join(
+                DiscogsReleaseRow,
+                DiscogsReleaseRow.master_id == DiscogsMasterListingRow.master_id,
+            )
+            .where(
+                DiscogsMasterListingRow.target_type == target_type.value,
+                DiscogsMasterListingRow.target_id == target_id,
+            )
+        )
+        statement = (
+            pg_insert(DiscogsReleaseListingRow)
+            .from_select(["target_type", "target_id", "release_id", "role"], editions)
+            .on_conflict_do_nothing()
+            .returning(DiscogsReleaseListingRow.release_id)
+        )
+        return list((await self._session.scalars(statement)).all())
+
     async def mark_gone(self, entity_type: DiscogsEntityType, entity_id: int) -> None:
         now = self._clock()
         if entity_type is DiscogsEntityType.release:

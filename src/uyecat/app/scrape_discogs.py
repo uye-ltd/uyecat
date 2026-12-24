@@ -7,7 +7,8 @@ in flight and **re-running the same command continues**:
 1. the listing, page by page (``sync_state.next_page``);
 2. masters the listing showed, whose editions come from ``/masters/{id}/versions``. A master
    is not an edition and its id is not a release id, so it is only ever a way to find
-   releases;
+   releases. Its progress is shared by every target that lists it, so the editions another walk
+   has read are then taken from the database (``releases_shared``);
 3. listed releases not fetched yet (stubs), one per commit. One that fails is stepped over
    and left for the next run.
 
@@ -209,6 +210,7 @@ class ScrapeDiscogsUseCase:
             return
         if not await self._expand_masters(request, run):
             return
+        await self._link_known_editions(request, run)
         await self._fetch_releases(request, run)
 
     async def _ensure_entity(self, request: DiscogsRequest, run: TaskRun) -> None:
@@ -346,6 +348,14 @@ class ScrapeDiscogsUseCase:
             if done:
                 return True
             page = listing.page + 1
+
+    async def _link_known_editions(self, request: DiscogsRequest, run: TaskRun) -> None:
+        """List the editions of shared masters that the walks of other targets have read."""
+        async with self._uow_factory(run.task.id) as uow:
+            added = await uow.discogs.link_known_editions(request.target_type, request.target_id)
+            if added:
+                run.counters["releases_shared"] += len(added)
+                await run.commit(uow)
 
     async def _fetch_releases(self, request: DiscogsRequest, run: TaskRun) -> None:
         """Fetch what is due, one release per transaction, stepping over the ones that fail.

@@ -317,9 +317,11 @@ in small pieces: the listing (`sync_state.next_page`), masters whose editions ar
 so re-running costs no requests; `--force` stamps `sync_state.refetch_before`, which makes every
 listed release due again and is itself resumable. An artist listing item of type `master` is a
 master, not an edition: its editions come from `/masters/{id}/versions` and only those are stored
-as releases (master and release ids are separate spaces). A 404 on a release or master sets
-`gone_at` and it is not asked again until `--force`. Only role `Main` is collected unless
-`--all-roles`. Each run is a task in `ops.tasks`; `discogs.sync_state` is only the bookmark.
+as releases (master and release ids are separate spaces). That progress belongs to the master, not
+to the target, so `link_known_editions` lists for this target what other walks have read. A 404 on
+a release or master sets `gone_at` and it is not asked again until `--force`. Only role `Main` is
+collected unless `--all-roles`. Each run is a task in `ops.tasks`; `discogs.sync_state` is only the
+bookmark.
 Discogs data is stored, never displayed; see `docs/discogs_api.md`.
 
 ### Catalog
