@@ -73,7 +73,8 @@ class ScrapeArtistUseCase:
     ) -> ScrapeReport:
         """Walk one artist. Albums stored in full since *fresh_since* are not fetched again.
 
-        Without it everything is fetched. A resumed task passes its own start.
+        Without it everything is fetched. A resumed task passes its own start. *parent_id* is
+        the task running this one now; only then is a spent quota raised rather than reported.
         """
         fetched_artist = await self._fetch_artist(request)
         artist = fetched_artist.value
@@ -103,7 +104,9 @@ class ScrapeArtistUseCase:
             if request.dry_run:
                 return self._report(task, artist, TaskStatus.succeeded, counters, dry_run=True)
 
-            status, error = await self._scrape_releases(task, request, links, counters, fresh_since)
+            status, error = await self._scrape_releases(
+                task, request, links, counters, fresh_since, nested=parent_id is not None
+            )
             finished = status is TaskStatus.succeeded
             if finished and incomplete(counters):
                 status = TaskStatus.partial
@@ -155,7 +158,14 @@ class ScrapeArtistUseCase:
         links: Sequence[ArtistAlbumLink],
         counters: Counter[str],
         fresh_since: datetime | None,
+        *,
+        nested: bool,
     ) -> tuple[TaskStatus, str | None]:
+        """Fetch and store the releases.
+
+        *nested* says that a `deepen` is running this walk, not that the task once came from one:
+        a child resumed by itself has nobody above it to count its units or catch its errors.
+        """
         try:
             if fresh_since is not None:
                 links = await self._skip_completed(task, request, links, counters, fresh_since)
@@ -166,7 +176,7 @@ class ScrapeArtistUseCase:
                 await self._process_album_batch(task, request, chunk, counters)
                 progressed = True
                 self._progress.advance(len(chunk))
-                if task.parent_id is None:
+                if not nested:
                     self._stop.note_unit(len(chunk))
         except QuotaExhaustedError as exc:
             # Caught before the general handler and re-raised on purpose. Swallowing it
@@ -176,7 +186,7 @@ class ScrapeArtistUseCase:
             self._stop.request(StopReason.quota)
             await remember(self._uow_factory, exc)
             await self._persist_finish(_stopped(task, counters, self._clock()))
-            if task.parent_id is not None:
+            if nested:
                 raise
             return TaskStatus.partial, str(exc)
         except ScraperError as exc:

@@ -213,7 +213,8 @@ under its first path segment, and `rate_limits` keeps the newest per group for
 `ScrapeArtistUseCase` re-raises `QuotaExhaustedError` ahead of its general `except
 ScraperError`, on purpose: swallowing it into a failed report told callers the *artist* was
 at fault, and `deepen` would then grind through every remaining candidate against a spent
-quota.
+quota. It is raised only to a caller that passes `parent_id`; a child task resumed by itself ends
+`partial`, whatever its stored `parent_id` says.
 
 `StopController` (`app/stop.py`) carries a stop request — SIGINT/SIGTERM from
 `cli/runner.py`, an exhausted quota, or a spent `RunLimits` budget — and use cases consult it

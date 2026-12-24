@@ -355,6 +355,29 @@ async def test_an_exhausted_quota_is_not_the_artists_fault(
     assert repository.tasks[0].finished_at is not None
 
 
+async def test_a_child_resumed_by_itself_ends_partial_on_a_spent_quota(
+    gateway: FakeGateway, repository: FakeCatalogRepository, uow_factory: UnitOfWorkFactory
+) -> None:
+    """No `deepen` is waiting for the error then: `task resume` would only exit with it."""
+    gateway.album_failure = make_quota_error("/albums")
+    use_case = ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref)
+    with pytest.raises(QuotaExhaustedError):
+        await use_case.execute(request_for(), parent_id=UUID(int=1))
+    [child] = repository.tasks
+    assert child.parent_id == UUID(int=1)
+
+    # Another run, so nothing has asked it to stop yet.
+    use_case = ScrapeArtistUseCase(gateway, uow_factory, parse_reference=parse_artist_ref)
+    report = await use_case.execute(
+        request_for(), existing_task=child, fresh_since=child.started_at
+    )
+
+    assert (report.status, report.stop_reason) == (TaskStatus.partial, StopReason.quota)
+    assert report.error is not None
+    [task] = repository.tasks
+    assert (task.status, task.error) == (TaskStatus.partial, report.error)
+
+
 @pytest.mark.parametrize("reference", [ARTIST_ID, "Radiohead"])
 async def test_a_refusal_before_the_task_exists_is_remembered(
     gateway: FakeGateway,
