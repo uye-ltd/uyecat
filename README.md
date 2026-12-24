@@ -116,7 +116,8 @@ first.
 
 Discogs runs follow the same rules: re-running continues, a finished run costs no requests,
 `--refresh` finds what is new, `--force` restarts and refetches, `--max-requests` / `--max-releases` cut a run to a slice and
-Ctrl-C stops cleanly. `discogs artist` collects only the `Main` role unless `--all-roles` is
+Ctrl-C stops cleanly. A stopped `--refresh` or `--force` run goes on with `task resume <id>`, since
+running it again starts over. `discogs artist` collects only the `Main` role unless `--all-roles` is
 given. Output is counters and ids: Discogs data is stored, not displayed (see `docs/discogs_api.md`).
 
 Bandcamp runs follow the same rules: `bandcamp account <url>` reads the account, its `/music`

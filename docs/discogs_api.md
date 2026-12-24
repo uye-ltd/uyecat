@@ -46,8 +46,8 @@ Every `discogs artist|label` run is a task in `ops.tasks`, with links in `discog
 (see [Data model](data_model.md#tasks-schema-ops)). `task list --source discogs` and `task show` print
 ids, options and counters only, and an unexpected error is stored by its type, because its text may
 quote stored data. The token is in neither `params` nor `error`. `task resume` goes on from
-`discogs.sync_state` in the same task; running the command again does so in a new one. `discogs search`
-is not a task.
+`discogs.sync_state` in the same task; running the command again does so in a new one, except that
+`--refresh` and `--force` start over each time. `discogs search` is not a task.
 
 ## Terms of use and what is shown
 

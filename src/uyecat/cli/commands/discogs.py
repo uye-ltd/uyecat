@@ -93,7 +93,8 @@ def collect_artist(
 ) -> None:
     """Collect an artist's releases: masters expand to all their editions.
 
-    Re-running the same command continues an interrupted run; a finished one costs nothing.
+    Re-running continues an interrupted run, and a finished one costs nothing. After --force or
+    --refresh it would start over: continue those with `task resume`.
     """
     _collect(
         ctx,
@@ -118,7 +119,8 @@ def collect_label(
 ) -> None:
     """Collect a label's releases.
 
-    Re-running the same command continues an interrupted run; a finished one costs nothing.
+    Re-running continues an interrupted run, and a finished one costs nothing. After --force or
+    --refresh it would start over: continue those with `task resume`.
     """
     _collect(
         ctx,

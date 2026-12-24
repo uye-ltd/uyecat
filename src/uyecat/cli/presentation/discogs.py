@@ -5,16 +5,13 @@ from rich.table import Table
 
 from uyecat.app.scrape_discogs import DiscogsReport
 from uyecat.app.stop import StopReason
+from uyecat.cli.presentation.stops import add_stop_row, resume
 from uyecat.domain.discogs import DiscogsSearchHit
 from uyecat.utils.console import get_console
 
 console = get_console()
 
-_STOP_HINTS = {
-    StopReason.interrupted: "stopped on request; re-run the same command to continue",
-    StopReason.quota: "Discogs is throttling beyond what this run will wait; re-run later",
-    StopReason.budget: "run budget spent; re-run the same command to continue",
-}
+_QUOTA_HINT = "Discogs is throttling beyond what this run will wait"
 
 
 def render_report(report: DiscogsReport) -> None:
@@ -27,11 +24,9 @@ def render_report(report: DiscogsReport) -> None:
     for key, value in sorted(report.counters.items()):
         table.add_row(key, str(value))
     table.add_row("requests", str(report.requests))
-    if report.stop_reason:
-        table.add_row(
-            "stopped",
-            f"[warning]{report.stop_reason.value} - {_STOP_HINTS[report.stop_reason]}[/warning]",
-        )
+    if report.task_id:
+        hint = _QUOTA_HINT if report.stop_reason is StopReason.quota else None
+        add_stop_row(table, report.stop_reason, resume(report.task_id), hint=hint)
     if report.error:
         table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)

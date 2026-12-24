@@ -4,9 +4,10 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
+from rich.console import Console
 from typer.testing import CliRunner
 
 from tests.app.fakes_discogs import FakeDiscogsGateway
@@ -14,6 +15,7 @@ from tests.conftest import make_settings
 from uyecat.app.scrape_discogs import DiscogsReport, DiscogsRequest
 from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
 from uyecat.cli.app import app
+from uyecat.cli.presentation.discogs import render_report
 from uyecat.core.container import DiscogsContext
 from uyecat.core.settings import Settings
 from uyecat.domain.discogs import DiscogsSearchHit, DiscogsTarget
@@ -164,12 +166,31 @@ def test_json_output(runner: CliRunner) -> None:
 
 
 def test_a_stopped_run_exits_zero_and_says_why(runner: CliRunner, seen: Seen) -> None:
-    seen.report = replace(seen.report, status=TaskStatus.partial, stop_reason=StopReason.budget)
+    seen.report = replace(
+        seen.report, status=TaskStatus.partial, stop_reason=StopReason.budget, task_id=uuid4()
+    )
 
     result = runner.invoke(app, ["discogs", "artist", "1"])
 
     assert result.exit_code == 0
     assert "budget" in result.output
+
+
+def test_a_stopped_run_is_continued_through_its_task(
+    seen: Seen, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Running a --force or --refresh command again would start it over."""
+    console = Console(width=300, record=True)
+    monkeypatch.setattr("uyecat.cli.presentation.discogs.console", console)
+    task_id = uuid4()
+    stopped = replace(seen.report, status=TaskStatus.partial, task_id=task_id)
+
+    for reason in StopReason:
+        render_report(replace(stopped, stop_reason=reason))
+        output = console.export_text()
+        assert f"task resume {task_id}" in output
+        assert "re-run" not in output
+        assert "Spotify" not in output
 
 
 def test_a_failed_run_exits_one(runner: CliRunner, seen: Seen) -> None:

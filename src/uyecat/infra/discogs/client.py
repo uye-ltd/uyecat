@@ -82,7 +82,7 @@ class DiscogsHttpClient(RetryingHttpClient):
         resets_at = self._now() + timedelta(seconds=retry_after)
         return DiscogsRateLimitError(
             httpx.codes.TOO_MANY_REQUESTS,
-            f"rate limited until {resets_at:%H:%M UTC}; re-run then, committed work is kept. "
+            f"rate limited until {resets_at:%H:%M UTC}; go on then, committed work is kept. "
             f"Raise UYECAT_DISCOGS_MAX_RETRY_AFTER to wait longer instead "
             f"({error_message(response)})",
             path,
