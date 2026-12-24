@@ -52,7 +52,7 @@ uv run --group docs mkdocs serve
 `.github/workflows/ci.yml` triggers on push/PR to `main` and `dev`. One job:
 
 - **`ci`** — ruff format check → ruff lint → mypy (`src/` and `tests/`) → `docker compose config`
-  → pytest → pip-audit → `mkdocs build` → trivy (CRITICAL/HIGH CVE scan).
+  → `docker compose build` → pytest → pip-audit → `mkdocs build` → trivy (CRITICAL/HIGH CVE scan).
 
 Database tests start a throwaway Postgres container via testcontainers, so the job needs Docker
 (present on `ubuntu-latest`). `UYECAT_TEST_DB_URL` reuses an existing database instead.

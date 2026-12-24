@@ -33,6 +33,9 @@ jobs:
       - name: Validate compose file
         run: docker compose config --quiet
 
+      - name: Build the image
+        run: docker compose build
+
       - name: Run tests
         # Database tests start a throwaway Postgres container via testcontainers.
         run: uv run pytest
