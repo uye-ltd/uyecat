@@ -637,6 +637,19 @@ async def test_only_marked_playlists_are_reported_as_stored(
     assert await repository.queries.playlist_item_snapshots() == {PLAYLIST_ID: "snap-1"}
 
 
+async def test_stored_snapshots_can_be_limited_to_those_read_since(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    await repository.catalog.upsert_playlists([make_playlist()])
+    await repository.catalog.mark_playlist_items_fetched(sid(PLAYLIST_ID), "snap-1", MARKED_AT)
+
+    async def since(moment: datetime) -> dict[str, str]:
+        return await repository.queries.playlist_item_snapshots(since=moment)
+
+    assert await since(MARKED_AT) == {PLAYLIST_ID: "snap-1"}
+    assert await since(MARKED_AT + timedelta(seconds=1)) == {}
+
+
 # --- choosing artists to deepen ---------------------------------------------
 
 

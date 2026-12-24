@@ -196,8 +196,12 @@ class FakeCatalogRepository:
             self.item_snapshots[playlist.value] = snapshot_id
         self.items_fetched_at[playlist.value] = fetched_at
 
-    async def playlist_item_snapshots(self) -> dict[str, str]:
-        return dict(self.item_snapshots)
+    async def playlist_item_snapshots(self, *, since: datetime | None = None) -> dict[str, str]:
+        return {
+            playlist: snapshot
+            for playlist, snapshot in self.item_snapshots.items()
+            if since is None or self.items_fetched_at[playlist] >= since
+        }
 
     async def upsert_raw_payloads(self, payloads: Sequence[RawPayload]) -> None:
         self.raw.extend(payloads)

@@ -16,6 +16,7 @@ from tests.app.fakes import (
 from tests.db.factories import (
     ALBUM_ID,
     ARTIST_ID,
+    GUEST_ID,
     PLAYLIST_ID,
     make_album,
     make_artist,
@@ -27,7 +28,7 @@ from tests.db.factories import (
 from uyecat.app.deepen import DeepenRequest
 from uyecat.app.library_status import LibraryStatusUseCase
 from uyecat.cli.app import app
-from uyecat.domain.models import Playlist, RateLimit, TaskStatus
+from uyecat.domain.models import Playlist, RateLimit, TaskKind, TaskStatus
 from uyecat.infra.spotify.user_auth import UserToken
 
 pytestmark = pytest.mark.usefixtures("context")
@@ -334,6 +335,48 @@ def test_force_reaches_the_use_case(
     runner.invoke(app, ["library", "playlists", "--force"])
 
     assert library.items_requested == [PLAYLIST_ID]
+
+
+@pytest.mark.parametrize("options", [[], ["--force"]])
+def test_a_stopped_sweep_names_the_command_that_goes_on(
+    runner: CliRunner,
+    token_store: FakeTokenStore,
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+    options: list[str],
+) -> None:
+    """Running it again with --force would read the same playlists once more."""
+    authorize(token_store, "playlist-read-private", "playlist-read-collaborative")
+    library.playlists = [make_playlist(), make_playlist("second")]
+
+    result = runner.invoke(app, ["library", "playlists", "--max-playlists", "1", *options])
+
+    output = " ".join(result.output.replace("│", " ").split())
+    assert (f"task resume {repository.tasks[0].id}" in output) is bool(options)
+    assert ("re-run the same command" in output) is not bool(options)
+
+
+@pytest.mark.parametrize("stale_after", ["30", "0"])
+def test_a_stopped_deepen_names_the_command_that_goes_on(
+    runner: CliRunner,
+    token_store: FakeTokenStore,
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+    stale_after: str,
+) -> None:
+    """With --stale-after 0 every run is owed everyone, the artists it has just walked too."""
+    authorize(token_store, "user-follow-read")
+    library.followed = [make_artist(), make_artist(source_id=sid(GUEST_ID))]
+    runner.invoke(app, ["library", "followed"])
+
+    result = runner.invoke(
+        app, ["library", "deepen", "--max-artists", "1", "--stale-after", stale_after]
+    )
+
+    output = " ".join(result.output.replace("│", " ").split())
+    deepen = next(task for task in repository.tasks if task.kind is TaskKind.deepen)
+    assert (f"task resume {deepen.id}" in output) is (stale_after == "0")
+    assert ("re-run the same command" in output) is (stale_after != "0")
 
 
 def test_an_unchanged_playlist_is_reported_as_skipped(

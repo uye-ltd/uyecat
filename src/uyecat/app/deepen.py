@@ -131,6 +131,9 @@ class DeepenReport:
     stop_reason: StopReason | None = None
     error: str | None = None
     dry_run: bool = False
+    # `--stale-after 0`: the same command would walk everyone again, only the task remembers whom
+    # it has walked.
+    refreshes_all: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -388,6 +391,7 @@ class DeepenUseCase:
             stop_reason=self._stop.check(),
             error=error,
             dry_run=bool(task.params.get("dry_run")),
+            refreshes_all=task.params.get("stale_after_days") == 0,
         )
 
 

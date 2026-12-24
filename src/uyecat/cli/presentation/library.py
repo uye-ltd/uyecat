@@ -14,7 +14,7 @@ from uyecat.app.quota import QuotaView
 from uyecat.app.scan_library import (
     ScanReport,
 )
-from uyecat.cli.presentation.stops import FROM_THE_START, RERUN, add_stop_row
+from uyecat.cli.presentation.stops import FROM_THE_START, RERUN, add_stop_row, resume
 from uyecat.domain.models import LibraryStatus, RateLimit
 from uyecat.utils.console import get_console
 
@@ -30,7 +30,7 @@ def render(report: ScanReport) -> None:
         table.add_row(f"total {key}", str(value))
     for key, value in sorted(report.attempt_counters.items()):
         table.add_row(f"attempt {key}", str(value))
-    add_stop_row(table, report.stop_reason, RERUN if report.source.incremental else FROM_THE_START)
+    add_stop_row(table, report.stop_reason, _how_to_continue(report))
     if report.error:
         table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)
@@ -46,10 +46,18 @@ def render_deepen(report: DeepenReport) -> None:
         table.add_row(f"total {key}", str(value))
     for key, value in sorted(report.attempt_counters.items()):
         table.add_row(f"attempt {key}", str(value))
-    add_stop_row(table, report.stop_reason, RERUN)
+    add_stop_row(
+        table, report.stop_reason, resume(report.task_id) if report.refreshes_all else RERUN
+    )
     if report.error:
         table.add_row("error", f"[danger]{escape(report.error)}[/danger]")
     console.print(table)
+
+
+def _how_to_continue(report: ScanReport) -> str:
+    if not report.source.incremental:
+        return FROM_THE_START
+    return resume(report.task_id) if report.forced else RERUN
 
 
 def render_status(view: LibraryView, stale_after: int) -> None:

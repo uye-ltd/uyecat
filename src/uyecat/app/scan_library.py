@@ -112,6 +112,8 @@ class ScanReport:
     attempt_counters: dict[str, int] = field(default_factory=dict)
     stop_reason: StopReason | None = None
     error: str | None = None
+    # `--force`: the same command would read everything again, only the task remembers its place.
+    forced: bool = False
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -204,7 +206,8 @@ class ScanLibraryUseCase:
             try:
                 # Batches are written as they arrive: a long sweep leaves finished work behind
                 # instead of holding the whole library in memory until the end.
-                async for harvest in self._harvest(request):
+                resumed_from = existing_task.started_at if existing_task else None
+                async for harvest in self._harvest(request, resumed_from):
                     await self._persist(task, request, harvest, counters)
                     unread = harvest.unread or unread
                     progressed = progressed or harvest.progress
@@ -255,7 +258,9 @@ class ScanLibraryUseCase:
 
     # --- harvesting ---------------------------------------------------------
 
-    async def _harvest(self, request: ScanRequest) -> AsyncIterator[Harvest]:
+    async def _harvest(
+        self, request: ScanRequest, resumed_from: datetime | None
+    ) -> AsyncIterator[Harvest]:
         match request.source:
             case LibrarySource.followed_artists:
                 harvests = self._harvest_followed()
@@ -264,7 +269,7 @@ class ScanLibraryUseCase:
             case LibrarySource.saved_albums:
                 harvests = self._harvest_saved_albums(request)
             case LibrarySource.my_playlists:
-                harvests = self._harvest_my_playlists(request)
+                harvests = self._harvest_my_playlists(request, resumed_from)
             case LibrarySource.playlist:
                 harvests = self._harvest_one_playlist(request)
         if self._stop.check():
@@ -322,10 +327,12 @@ class ScanLibraryUseCase:
             harvest.add_track(fetched.value)
             harvest.raw.append(fetched.raw)
 
-    async def _harvest_my_playlists(self, request: ScanRequest) -> AsyncIterator[Harvest]:
+    async def _harvest_my_playlists(
+        self, request: ScanRequest, resumed_from: datetime | None
+    ) -> AsyncIterator[Harvest]:
         """Yield one batch per playlist: a natural boundary, and bounded in memory."""
         owner = await self._library.current_user_id() if request.owned_only else None
-        stored: dict[str, str] = {} if request.force else await self._stored_snapshots()
+        stored = await self._stored_snapshots(request, resumed_from)
         failures = 0
         progressed = False
         async for item in self._library.iter_my_playlists():
@@ -404,9 +411,16 @@ class ScanLibraryUseCase:
                 )
         harvest.playlist_contents.append((playlist.source_id, entries))
 
-    async def _stored_snapshots(self) -> dict[str, str]:
+    async def _stored_snapshots(
+        self, request: ScanRequest, resumed_from: datetime | None
+    ) -> dict[str, str]:
+        """Return what need not be read again: under `--force`, only what this task has read."""
+        if request.force and resumed_from is None:
+            return {}
         async with self._uow_factory() as uow:
-            return await uow.queries.playlist_item_snapshots()
+            return await uow.queries.playlist_item_snapshots(
+                since=resumed_from if request.force else None
+            )
 
     # --- persistence --------------------------------------------------------
 
@@ -510,6 +524,7 @@ class ScanLibraryUseCase:
             attempt_counters=dict(counters),
             stop_reason=reason,
             error=error,
+            forced=request.force,
         )
 
 

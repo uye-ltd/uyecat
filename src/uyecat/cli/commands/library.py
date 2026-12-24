@@ -50,7 +50,9 @@ DeepenArtists = Annotated[
 ]
 StaleAfter = Annotated[
     int,
-    Option("--stale-after", min=0, help="Days before a fetched artist is worth redoing."),
+    Option(
+        "--stale-after", min=0, help="Days before a fetched artist is worth redoing; 0 for all."
+    ),
 ]
 IncludeGroups = Annotated[
     str | None,
@@ -106,7 +108,8 @@ def playlists(
     """Scrape your playlists and everything in them.
 
     Unchanged playlists are skipped, so re-running after an interrupted sweep continues
-    where it stopped rather than paying for the whole library again.
+    where it stopped rather than paying for the whole library again. With --force it starts
+    over; `task resume` continues it.
     """
     _run(
         ctx,

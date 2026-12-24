@@ -435,6 +435,46 @@ async def test_force_ignores_the_snapshot(
     assert library.items_requested == [PLAYLIST_ID]
 
 
+async def test_a_resumed_forced_sweep_goes_on_where_it_stopped(
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    playlists_named(library, "first", "second", "third")
+    for name in ("first", "second", "third"):
+        repository.item_snapshots[name] = "snap-1"
+        repository.items_fetched_at[name] = ADDED
+    request = ScanRequest(source=LibrarySource.my_playlists, force=True)
+    one_playlist = RunLimits(max_units=1)
+
+    await make_use_case(stop=StopController(one_playlist)).execute(request)
+    task = await repository.get_task(repository.tasks[0].id)
+    await make_use_case(stop=StopController(one_playlist)).execute(request, existing_task=task)
+
+    assert library.items_requested == ["first", "second"]
+
+    # Read in this task, but it has changed since.
+    library.playlists[0] = make_playlist("first", snapshot="snap-2")
+    task = await repository.get_task(repository.tasks[0].id)
+    report = await make_use_case().execute(request, existing_task=task)
+
+    assert report.status is TaskStatus.succeeded
+    assert library.items_requested == ["first", "second", "first", "third"]
+
+
+async def test_a_new_forced_sweep_reads_everything_again(
+    library: FakeLibraryGateway,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    playlists_named(library, "first", "second")
+    request = ScanRequest(source=LibrarySource.my_playlists, force=True)
+
+    await make_use_case().execute(request)
+    await make_use_case().execute(request)
+
+    assert library.items_requested == ["first", "second"] * 2
+
+
 # --- stopping ---------------------------------------------------------------
 
 

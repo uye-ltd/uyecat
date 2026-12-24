@@ -64,7 +64,7 @@ COUNTED_TABLES = (
 
 
 class SqlAlchemyCatalogQueries(SqlRepositoryBase):
-    async def playlist_item_snapshots(self) -> dict[str, str]:
+    async def playlist_item_snapshots(self, *, since: datetime | None = None) -> dict[str, str]:
         """Map each playlist's provider id to the snapshot whose items are stored.
 
         Playlists with no marker are left out, so a caller reads their absence as "owed".
@@ -77,6 +77,8 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
                 PlaylistRow.items_snapshot_id.is_not(None),
             )
         )
+        if since is not None:
+            stmt = stmt.where(PlaylistRow.items_fetched_at >= since)
         rows = (await self._session.execute(stmt)).all()
         return {row.external_id: row.items_snapshot_id for row in rows}
 

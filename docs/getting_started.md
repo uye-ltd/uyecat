@@ -127,7 +127,9 @@ reached is committed.
 How to go on depends on the command, and its output says so:
 
 - `library playlists` and `library deepen`: **re-run the same command**. What is already stored is
-  skipped, so each run takes the next slice.
+  skipped, so each run takes the next slice. With `library playlists --force` and
+  `library deepen --stale-after 0` a new run starts over, so continue those with
+  `task resume <task-id>`: it skips the playlists or artists read since the task began.
 - `scrape artist` and `scrape label`: `task resume <task-id>`. Albums stored since the task began
   are skipped and counted in `albums_skipped`. Running the command again fetches everything anew.
 - `library followed`, `saved-tracks` and `saved-albums` are read from the start every time. They
@@ -175,7 +177,7 @@ uv run uyecat library deepen --from saved-albums           # tomorrow: the next 
   album collaborators. An artist a task enumerated in its own right, such as one you follow,
   counts either way.
 - `--stale-after DAYS` (default 30) — artists fetched more recently are skipped, which is what
-  makes repeated runs add up. `0` refreshes everyone.
+  makes repeated runs add up. `0` refreshes everyone; continue such a run with `task resume`.
 - `--include-groups album,single` — worth passing. An average artist's 287 releases are 75%
   `appears_on`: other people's compilations they feature on, not their catalogue.
 - `--full-tracks` — off by default here, unlike `scrape artist`. It buys ISRC (the key for

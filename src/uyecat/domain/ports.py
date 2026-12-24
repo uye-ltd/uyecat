@@ -223,7 +223,9 @@ class QuotaRepository(Protocol):
 
 @runtime_checkable
 class CatalogQueries(Protocol):
-    async def playlist_item_snapshots(self) -> dict[str, str]: ...
+    async def playlist_item_snapshots(self, *, since: datetime | None = None) -> dict[str, str]:
+        """Map playlists to the snapshot stored, of those read no earlier than *since* if given."""
+        ...
 
     async def get_artist(self, source_id: SourceId) -> Artist | None: ...
 

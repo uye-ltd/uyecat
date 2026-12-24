@@ -201,7 +201,8 @@ budget pass, or a slice smaller than the listing would never advance.
 by `mark_playlist_items_fetched` in the same transaction as `replace_playlist_tracks`. Comparing
 against `playlists.snapshot_id` instead would be wrong: that is written when the playlist is
 merely *seen*, so a run that died straight after would mark it done forever. `--force` bypasses
-the gate.
+the gate, except for playlists whose `items_fetched_at` is no earlier than the start of the task being
+resumed. So a stopped `--force` or `deepen --stale-after 0` goes on by `task resume`, not by re-running.
 
 The allowance is a **rolling 24-hour window, per endpoint group** — verified twice against
 the same exhaustion, both `Retry-After` values pointing at the same second, while other
