@@ -40,9 +40,9 @@ class ClientCredentialsTokenProvider:
         self._token: str | None = None
         self._expires_at = 0.0
 
-    async def token(self, *, force_refresh: bool = False) -> str:
+    async def token(self, *, refused: str | None = None) -> str:
         async with self._lock:
-            if force_refresh or self._is_expired():
+            if self._is_expired() or self._token == refused:
                 await self._request_token()
             if self._token is None:
                 raise SpotifyAuthError("no access token available")

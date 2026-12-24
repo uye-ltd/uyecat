@@ -1,3 +1,5 @@
+import asyncio
+
 import httpx
 import pytest
 import respx
@@ -74,13 +76,28 @@ async def test_token_is_renewed_before_the_expiry_margin(
 
 
 @respx.mock
-async def test_forced_refresh_bypasses_the_cache(
+async def test_a_refused_token_is_replaced_before_it_expires(
     provider: ClientCredentialsTokenProvider,
 ) -> None:
     respx.post(TOKEN_URL).mock(side_effect=[_token_response("first"), _token_response("second")])
 
     assert await provider.token() == "first"
-    assert await provider.token(force_refresh=True) == "second"
+    assert await provider.token(refused="first") == "second"
+
+
+@respx.mock
+async def test_a_refusal_of_a_token_already_replaced_renews_nothing(
+    provider: ClientCredentialsTokenProvider,
+) -> None:
+    route = respx.post(TOKEN_URL).mock(
+        side_effect=[_token_response("first"), _token_response("second")]
+    )
+    await provider.token()
+
+    answers = await asyncio.gather(*(provider.token(refused="first") for _ in range(5)))
+
+    assert answers == ["second"] * 5
+    assert route.call_count == 2
 
 
 @respx.mock

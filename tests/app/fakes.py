@@ -782,7 +782,7 @@ class FakeUserTokens:
         self._client_id = client_id
         self.exchanged: list[str] = []
 
-    async def token(self, *, force_refresh: bool = False) -> str:  # noqa: ARG002
+    async def token(self, *, refused: str | None = None) -> str:  # noqa: ARG002
         token = self._store.tokens.get(self._client_id)
         if token is None:
             raise SpotifyAuthError("not logged in")

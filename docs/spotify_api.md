@@ -82,8 +82,9 @@ setting is cleared, in which case `available_markets` comes back (while `is_play
 `scrape`, `search` and `show` read public catalog data with the app-only **Client Credentials**
 flow: no user authorization, no scopes, no refresh tokens, and the access token is held in memory.
 `library` reads your own account and runs as the user (Authorization Code with PKCE); see
-[Authorization](auth.md). Either token is renewed before it expires; an HTTP 401 forces one refresh
-and a single retry, and a token request that fails in passing is retried like any other.
+[Authorization](auth.md). Either token is renewed before it expires; an HTTP 401 forces one refresh,
+shared by every request that token was refused to, and a single retry. A token request that fails in
+passing is retried like any other.
 
 The client secret is read from `UYECAT_CLIENT_SECRET` into a Pydantic `SecretStr`, so it
 never appears in logs or reprs.
@@ -102,7 +103,7 @@ a concurrency semaphore (`UYECAT_CONCURRENCY`, default 5), and on failure:
 | 429 with a longer `Retry-After` | Stop with a clear error — see below |
 | 429 without the header | Exponential backoff with jitter |
 | 5xx, timeouts, transport errors | Exponential backoff with jitter |
-| 401 | One forced token refresh, then retry |
+| 401 | One token refresh, shared by all refused requests, then retry |
 | 403 / 410 on a batch endpoint | Disable batching for the run, fall back to singular reads |
 | 404 | Skip the entity, log a warning, mark the run `partial` |
 | Other 4xx | Raise with the `error.message` from the body |

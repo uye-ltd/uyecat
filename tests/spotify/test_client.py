@@ -8,6 +8,7 @@ import respx
 from tests.spotify.conftest import BASE_URL, FROZEN_NOW, RecordingSleeper, StubTokenProvider
 from uyecat.core.settings import ApiSettings
 from uyecat.infra.http.ratelimit import AsyncTokenBucket
+from uyecat.infra.spotify.auth import ClientCredentialsTokenProvider
 from uyecat.infra.spotify.client import SpotifyHttpClient, build_http_client
 from uyecat.infra.spotify.errors import (
     SpotifyApiError,
@@ -145,6 +146,35 @@ async def test_unauthorized_triggers_exactly_one_refresh(
 
     assert tokens.refresh_count == 1
     assert route.calls[1].request.headers["Authorization"] == "Bearer token-2"
+
+
+@respx.mock
+async def test_a_token_refused_many_times_is_renewed_once(
+    http: httpx.AsyncClient, api_settings: ApiSettings
+) -> None:
+    """Requests waiting for their turn go out with the new token, the refused ones retry."""
+    issued = respx.post(api_settings.token_url).mock(
+        side_effect=[httpx.Response(200, json={"access_token": f"token-{n}"}) for n in range(1, 30)]
+    )
+
+    async def answer(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.001)
+        stale = request.headers["Authorization"] == "Bearer token-1"
+        return httpx.Response(401 if stale else 200, json={})
+
+    route = respx.get(ENDPOINT).mock(side_effect=answer)
+    client = SpotifyHttpClient(
+        http,
+        ClientCredentialsTokenProvider(http, api_settings),
+        api_settings,
+        bucket=AsyncTokenBucket(1000.0),
+    )
+
+    await asyncio.gather(*(client.get("/artists/abc") for _ in range(20)))
+
+    assert issued.call_count == 2
+    # Only what was in flight with the old token had to be sent twice.
+    assert route.call_count <= 20 + api_settings.concurrency
 
 
 @respx.mock

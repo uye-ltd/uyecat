@@ -52,7 +52,7 @@ class TokenStore(Protocol):
 class UserAuthenticator(Protocol):
     """What the CLI needs from user authorization: a token, and a way to obtain one."""
 
-    async def token(self, *, force_refresh: bool = False) -> str: ...
+    async def token(self, *, refused: str | None = None) -> str: ...
 
     async def exchange_code(
         self,
@@ -88,13 +88,13 @@ class UserTokenProvider:
         self._lock = asyncio.Lock()
         self._token: UserToken | None = None
 
-    async def token(self, *, force_refresh: bool = False) -> str:
+    async def token(self, *, refused: str | None = None) -> str:
         async with self._lock:
             current = self._token or await self._store.load(self._settings.client_id)
             if current is None:
                 raise SpotifyAuthError(_login_hint("not logged in", self._required))
             self._require_scopes(current)
-            if force_refresh or current.is_expired(self._now()):
+            if current.access_token == refused or current.is_expired(self._now()):
                 current = await self._renew(current)
             self._token = current
             return current.access_token

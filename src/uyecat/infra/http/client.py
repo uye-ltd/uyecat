@@ -83,8 +83,8 @@ class RetryingHttpClient(ABC):
     def _rate_limited(self, response: httpx.Response, path: str, retry_after: float) -> Exception:
         """Build the error for a 429 this run will not wait out."""
 
-    async def _renew_authorization(self) -> bool:
-        """Answer a 401. True when the request is worth sending once more."""
+    async def _renew_authorization(self, refused: httpx.Response) -> bool:  # noqa: ARG002
+        """Answer the 401 *refused*. True when the request is worth sending once more."""
         return False
 
     def _wait_without_header(self) -> float | None:
@@ -112,7 +112,7 @@ class RetryingHttpClient(ABC):
             status = response.status_code
             if status == httpx.codes.UNAUTHORIZED and not renewed and not last:
                 renewed = True
-                if await self._renew_authorization():
+                if await self._renew_authorization(response):
                     attempt += 1
                     continue
             if status not in RETRIABLE_STATUS:
@@ -121,10 +121,11 @@ class RetryingHttpClient(ABC):
             attempt += 1
 
     async def _send(self, url: str, query: dict[str, Any]) -> httpx.Response:
-        headers = await self._headers()
         await self._bucket.acquire()
         async with self._slots:
             await self._resumed.wait()
+            # Read last: a token can be replaced while this request waits for its turn.
+            headers = await self._headers()
             self._requests += 1
             return await self._http.get(url, params=query, headers=headers)
 

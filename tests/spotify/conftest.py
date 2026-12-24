@@ -18,8 +18,8 @@ class StubTokenProvider:
         self.token_value = token
         self.refresh_count = 0
 
-    async def token(self, *, force_refresh: bool = False) -> str:
-        if force_refresh:
+    async def token(self, *, refused: str | None = None) -> str:
+        if refused == self.token_value:
             self.refresh_count += 1
             self.token_value = f"token-{self.refresh_count + 1}"
         return self.token_value

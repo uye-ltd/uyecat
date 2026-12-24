@@ -1,5 +1,6 @@
 """The PKCE token provider: exchange, refresh, rotation and scope enforcement."""
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -179,13 +180,27 @@ async def test_an_expired_token_is_refreshed(
 
 
 @respx.mock
-async def test_a_forced_refresh_bypasses_a_valid_token(
+async def test_a_refused_token_is_replaced_before_it_expires(
     http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
 ) -> None:
     await store.save(stored())
     respx.post(TOKEN_URL).mock(return_value=token_response())
 
-    assert await provider(http, settings, store, clock).token(force_refresh=True) == ("new-access")
+    assert await provider(http, settings, store, clock).token(refused="old-access") == "new-access"
+
+
+@respx.mock
+async def test_a_refusal_of_a_token_already_replaced_renews_nothing(
+    http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
+) -> None:
+    await store.save(stored())
+    route = respx.post(TOKEN_URL).mock(return_value=token_response())
+    auth = provider(http, settings, store, clock)
+
+    answers = await asyncio.gather(*(auth.token(refused="old-access") for _ in range(5)))
+
+    assert answers == ["new-access"] * 5
+    assert route.call_count == 1
 
 
 @respx.mock
@@ -195,7 +210,7 @@ async def test_a_rotated_refresh_token_is_kept(
     await store.save(stored())
     respx.post(TOKEN_URL).mock(return_value=token_response(refresh_token="rotated"))
 
-    await provider(http, settings, store, clock).token(force_refresh=True)
+    await provider(http, settings, store, clock).token(refused="old-access")
 
     saved = await store.load("client")
     assert saved is not None
@@ -210,7 +225,7 @@ async def test_an_unrotated_refresh_token_survives(
     body = {"access_token": "new-access", "expires_in": 3600, "scope": "user-library-read"}
     respx.post(TOKEN_URL).mock(return_value=httpx.Response(200, json=body))
 
-    await provider(http, settings, store, clock).token(force_refresh=True)
+    await provider(http, settings, store, clock).token(refused="old-access")
 
     saved = await store.load("client")
     assert saved is not None
@@ -225,7 +240,7 @@ async def test_a_failed_refresh_surfaces_clearly(
     respx.post(TOKEN_URL).mock(side_effect=httpx.ConnectError("offline"))
 
     with pytest.raises(SpotifyAuthError, match="token request failed"):
-        await provider(http, settings, store, clock).token(force_refresh=True)
+        await provider(http, settings, store, clock).token(refused="old-access")
 
 
 # --- scopes ----------------------------------------------------------------
@@ -292,24 +307,24 @@ def rotated(**overrides: object) -> UserToken:
     return stored(**(defaults | overrides))
 
 
-@pytest.mark.parametrize("force_refresh", [False, True])
+@pytest.mark.parametrize("refused", [None, "old-access"])
 @respx.mock
 async def test_a_newer_stored_token_is_used_instead_of_refreshing(
     http: httpx.AsyncClient,
     settings: ApiSettings,
     store: FakeTokenStore,
     clock: FakeClock,
-    force_refresh: bool,
+    refused: str | None,
 ) -> None:
     await store.save(stored())
     auth = provider(http, settings, store, clock)
     await auth.token()
     await store.save(rotated())
-    if not force_refresh:
+    if refused is None:
         clock.now = NOW + timedelta(hours=2)
     route = respx.post(TOKEN_URL).mock(return_value=token_response())
 
-    assert await auth.token(force_refresh=force_refresh) == "their-access"
+    assert await auth.token(refused=refused) == "their-access"
     assert not route.called
 
 
@@ -354,5 +369,5 @@ async def test_a_revoked_login_still_fails(
     )
 
     with pytest.raises(SpotifyAuthError, match="invalid_grant"):
-        await provider(http, settings, store, clock).token(force_refresh=True)
+        await provider(http, settings, store, clock).token(refused="old-access")
     assert route.call_count == 1

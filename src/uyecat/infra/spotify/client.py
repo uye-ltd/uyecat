@@ -25,7 +25,13 @@ _RETIRED_STATUS = frozenset({httpx.codes.FORBIDDEN, httpx.codes.GONE})
 
 
 class TokenProvider(Protocol):
-    async def token(self, *, force_refresh: bool = False) -> str: ...
+    async def token(self, *, refused: str | None = None) -> str:
+        """Return a usable token. *refused* is one the API answered 401 to.
+
+        It is renewed only if it is still the current one, so many requests refused together
+        cost one renewal.
+        """
+        ...
 
 
 def retry_policy(settings: ApiSettings) -> RetryPolicy:
@@ -66,8 +72,9 @@ class SpotifyHttpClient(RetryingHttpClient):
     async def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {await self._tokens.token()}"}
 
-    async def _renew_authorization(self) -> bool:
-        await self._tokens.token(force_refresh=True)
+    async def _renew_authorization(self, refused: httpx.Response) -> bool:
+        sent = refused.request.headers["Authorization"].removeprefix("Bearer ")
+        await self._tokens.token(refused=sent)
         return True
 
     def _error(self, status: int, message: str, path: str) -> SpotifyApiError:
