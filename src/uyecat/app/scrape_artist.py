@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import structlog
 
-from uyecat.app.albums import DEFAULT_ALBUM_BATCH, AlbumBatch, AlbumFetcher
+from uyecat.app.albums import DEFAULT_ALBUM_BATCH, AlbumBatch, AlbumFetcher, incomplete
 from uyecat.app.dto import ScrapeReport, ScrapeRequest
 from uyecat.app.progress import NullProgressReporter
 from uyecat.app.quota import remember
@@ -99,7 +99,7 @@ class ScrapeArtistUseCase:
             status, error = await self._scrape_releases(task, request, links, counters, fresh_since)
             # Walked to the end, even if some releases are gone: asking again changes nothing.
             walked = status is TaskStatus.succeeded
-            if walked and (counters["albums_missing"] or counters["tracks_missing"]):
+            if walked and incomplete(counters):
                 status = TaskStatus.partial
             report = self._report(task, artist, status, counters, error=error)
             async with self._uow_factory(task.id) as uow:

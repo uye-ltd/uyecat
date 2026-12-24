@@ -19,7 +19,7 @@ from uuid import UUID, uuid4
 
 import structlog
 
-from uyecat.app.albums import DEFAULT_ALBUM_BATCH, AlbumBatch, AlbumFetcher
+from uyecat.app.albums import DEFAULT_ALBUM_BATCH, AlbumBatch, AlbumFetcher, incomplete
 from uyecat.app.progress import NullProgressReporter
 from uyecat.app.queries import estimate_label_requests
 from uyecat.app.quota import remember
@@ -171,7 +171,8 @@ class ScrapeLabelUseCase:
                 log.exception("label scrape failed", label=request.label)
                 return await self._finish(task, TaskStatus.failed, counters, seen, error=str(exc))
 
-            status = TaskStatus.succeeded if finished else TaskStatus.partial
+            complete = finished and not incomplete(counters)
+            status = TaskStatus.succeeded if complete else TaskStatus.partial
             return await self._finish(task, status, counters, seen)
 
     # --- walking ------------------------------------------------------------

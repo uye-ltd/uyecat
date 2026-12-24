@@ -236,6 +236,30 @@ async def test_an_exhausted_quota_is_partial_not_failed(
     assert repository.limits["me"].resets_at == QUOTA_RESETS_AT
 
 
+async def test_a_candidate_that_is_gone_leaves_the_run_partial(
+    gateway: FakeGateway, make_use_case: Callable[..., ScrapeLabelUseCase]
+) -> None:
+    gateway.albums = {ALBUM_ID: make_album(label="Warp")}
+    offer(gateway, ALBUM_ID, "gone")
+
+    report = await make_use_case().execute(LabelRequest(label=LABEL))
+
+    assert report.attempt_counters["albums_missing"] == 1
+    assert (report.status, report.stop_reason) == (TaskStatus.partial, None)
+
+
+async def test_a_short_track_list_leaves_the_run_partial(
+    gateway: FakeGateway, make_use_case: Callable[..., ScrapeLabelUseCase]
+) -> None:
+    gateway.albums = {ALBUM_ID: make_album(label="Warp", tracks_total=1)}
+    offer(gateway, ALBUM_ID)
+
+    report = await make_use_case().execute(LabelRequest(label=LABEL, fetch_full_tracks=False))
+
+    assert report.attempt_counters["tracks_missing"] == 1
+    assert report.status is TaskStatus.partial
+
+
 async def test_a_label_with_no_hits_succeeds_quietly(
     make_use_case: Callable[..., ScrapeLabelUseCase],
 ) -> None:

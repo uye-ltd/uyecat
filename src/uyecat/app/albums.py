@@ -8,7 +8,7 @@ differs: an artist walk records ``artist_albums`` edges, a label search has none
 """
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 
 from uyecat.domain.models import (
@@ -40,6 +40,11 @@ class AlbumBatch:
         for track in self.tracks:
             seen.update({credit.source_id.value: credit for credit in track.artists})
         return list(seen.values())
+
+
+def incomplete(counters: Mapping[str, int]) -> bool:
+    """Whether a walk that reached its end lacks something it was meant to store."""
+    return any(counters.get(key) for key in ("albums_missing", "tracks_missing"))
 
 
 class AlbumFetcher:
