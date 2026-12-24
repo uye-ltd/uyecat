@@ -47,8 +47,9 @@ Marked `deprecated: true` in the schema and unavailable to apps created after 20
 `/artists/{id}/related-artists` · `/audio-features` · `/audio-analysis` · `/recommendations` ·
 `/markets` · `/browse/*`
 
-Losing the batch endpoints is what makes a large scrape expensive: an artist with 200 releases needs
-roughly 2500 single requests instead of about 150.
+Losing the batch endpoints is what makes a large scrape expensive: an artist with 200 releases of
+about 12 tracks needs roughly 2600 requests instead of under 100, or about 200 instead of under 20
+without the per-track read.
 
 `UYECAT_ALLOW_DEPRECATED` defaults to **true**, so `GET /albums?ids=` (20 per call) and
 `GET /tracks?ids=` (50 per call) are used anyway: they still answer, and a full Radiohead scrape
@@ -186,7 +187,7 @@ Spotify's own advice, in order of effect:
 2. **Use `snapshot_id`** so unchanged playlists are not re-read. `library playlists` does, via
    `playlists.items_snapshot_id`.
 3. **Prefer batch endpoints** — `UYECAT_ALLOW_DEPRECATED=true` (the default) does, at
-   roughly 4x fewer requests end to end.
+   over 10x fewer requests (see "What a deep walk actually costs").
 4. **Do not re-fetch what a payload already carried.** A full album brings its first page of
    tracks and a track brings its album; both are stored rather than read again, and
    `uyecat backfill` recovers them from `raw_payloads` with no requests at all.

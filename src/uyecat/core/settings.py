@@ -38,7 +38,7 @@ class ApiSettings(BaseSettings):
     redirect_port: int = Field(default=8888, ge=1, le=65535)
     login_timeout: float = Field(default=300.0, gt=0)
     # Batch endpoints (/artists, /albums, /tracks) are marked deprecated in the OpenAPI spec but
-    # cut request volume by ~20x, and they still answer for this app. On by default; the gateway
+    # cut request volume by over 10x, and they still answer for this app. On by default; the gateway
     # disables them for the rest of a run on the first refusal and falls back to singular reads.
     allow_deprecated: bool = True
 
