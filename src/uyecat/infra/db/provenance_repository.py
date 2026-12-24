@@ -11,6 +11,7 @@ from sqlalchemy import (
     case,
     func,
     literal,
+    or_,
     select,
     union,
 )
@@ -100,7 +101,10 @@ class SqlAlchemyProvenanceRepository(SqlRepositoryBase):
                         # Roles only ever get more specific, so ordering cannot demote one.
                         "role": case(
                             (
-                                statement.excluded.role == TaskEntityRole.discovered,
+                                or_(
+                                    TaskEntityRow.role == TaskEntityRole.target,
+                                    statement.excluded.role == TaskEntityRole.discovered,
+                                ),
                                 TaskEntityRow.role,
                             ),
                             else_=statement.excluded.role,

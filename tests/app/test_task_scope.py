@@ -19,7 +19,7 @@ from tests.db.factories import (
     sid,
 )
 from uyecat.app.task_scope import TaskScopedCatalogRepository
-from uyecat.domain.models import EntityType
+from uyecat.domain.models import EntityLink, EntityType, TaskEntityRole
 from uyecat.domain.ports import CatalogRepository
 
 TASK_ID = uuid4()
@@ -140,3 +140,13 @@ async def test_edges_and_payloads_are_not_linked(
     assert store.links
     assert store.raw
     assert store.entity_links == {}
+
+
+async def test_the_double_never_demotes_a_role_either(store: FakeCatalogRepository) -> None:
+    seen: list[str] = []
+    for role in ("discovered", "member", "discovered", "target", "member", "discovered"):
+        link = EntityLink(source_id=sid(ARTIST_ID), role=TaskEntityRole(role))
+        await store.link_entities(TASK_ID, EntityType.artist, [link])
+        seen.extend(link.role.value for link in store.entity_links.values())
+
+    assert seen == ["discovered", "member", "member", "target", "target", "target"]

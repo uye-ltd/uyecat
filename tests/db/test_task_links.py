@@ -243,3 +243,20 @@ async def test_a_stored_album_is_linked_with_everything_on_it(
     album = next(row for row in await link_rows(session) if row.entity_type is EntityType.album)
     assert album.role is TaskEntityRole.member  # not demoted
     assert await repository.provenance.task_entity_counts(writer.id) == {}
+
+
+async def test_a_role_only_ever_gets_more_specific(
+    repository: SqlAlchemyRepositories, session: AsyncSession
+) -> None:
+    task = make_task()
+    await repository.tasks.save_task(task)
+
+    seen = []
+    for role in ("discovered", "member", "discovered", "target", "member", "discovered"):
+        await repository.provenance.link_entities(
+            task.id, EntityType.artist, links(ARTIST_ID, role=TaskEntityRole(role))
+        )
+        session.expire_all()
+        seen.append((await link_rows(session))[0].role.value)
+
+    assert seen == ["discovered", "member", "member", "target", "target", "target"]

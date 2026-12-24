@@ -221,7 +221,9 @@ class FakeCatalogRepository:
             key = (task_id, entity_type, entity_id)
             existing = self.entity_links.get(key)
             role = link.role
-            if existing and link.role is TaskEntityRole.discovered:
+            if existing and (
+                existing.role is TaskEntityRole.target or link.role is TaskEntityRole.discovered
+            ):
                 role = existing.role
             self.entity_links[key] = TaskEntityLink(
                 task_id=task_id,
