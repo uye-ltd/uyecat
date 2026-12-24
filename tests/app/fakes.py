@@ -1,7 +1,8 @@
 """In-memory doubles for the gateway and persistence ports."""
 
 from collections.abc import AsyncIterator, Sequence
-from dataclasses import dataclass, field, replace
+from copy import copy, deepcopy
+from dataclasses import dataclass, field, fields, replace
 from datetime import UTC, datetime, timedelta
 from types import TracebackType
 from typing import Self
@@ -227,11 +228,12 @@ class FakeCatalogRepository:
             )
 
     async def save_task(self, task: ScrapeTask) -> None:
+        """Keep a copy: a later change to the caller's object is not stored until saved again."""
         self.tasks = [existing for existing in self.tasks if existing.id != task.id]
-        self.tasks.append(task)
+        self.tasks.append(deepcopy(task))
 
     async def recent_tasks(self, limit: int) -> list[ScrapeTask]:
-        return list(reversed(self.tasks))[:limit]
+        return deepcopy(list(reversed(self.tasks))[:limit])
 
     async def list_tasks(
         self, filters: TaskListFilter, *, limit: int, offset: int
@@ -250,13 +252,13 @@ class FakeCatalogRepository:
             tasks = [task for task in tasks if task.started_at >= filters.since]
         if filters.until:
             tasks = [task for task in tasks if task.started_at <= filters.until]
-        return tasks[offset : offset + limit], len(tasks)
+        return deepcopy(tasks[offset : offset + limit]), len(tasks)
 
     async def get_task(self, task_id: UUID) -> ScrapeTask | None:
-        return next((task for task in self.tasks if task.id == task_id), None)
+        return deepcopy(next((task for task in self.tasks if task.id == task_id), None))
 
     async def child_tasks(self, task_id: UUID) -> list[ScrapeTask]:
-        return [task for task in self.tasks if task.parent_id == task_id]
+        return deepcopy([task for task in self.tasks if task.parent_id == task_id])
 
     async def task_entity_counts(
         self, task_id: UUID, source: TaskSource = TaskSource.spotify
@@ -280,7 +282,7 @@ class FakeCatalogRepository:
             for link in self.entity_links.values()
             if link.entity_type is entity_type and link.entity_id == entity_id
         }
-        return [task for task in self.tasks if task.id in ids]
+        return deepcopy([task for task in self.tasks if task.id in ids])
 
     async def get_artist(self, source_id: SourceId) -> Artist | None:
         return self.artists.get(source_id.value)
@@ -485,8 +487,50 @@ class FakeCatalogRepository:
         }
 
 
+def _fork(store: FakeCatalogRepository) -> FakeCatalogRepository:
+    """Copy the containers, so that writes to one side do not show on the other.
+
+    ``internal_ids`` stays shared: like a sequence, it is not rolled back.
+    """
+    forked = copy(store)
+    for item in fields(store):
+        if item.name != "internal_ids":
+            setattr(forked, item.name, copy(getattr(store, item.name)))
+    return forked
+
+
+def _publish(
+    before: FakeCatalogRepository,
+    after: FakeCatalogRepository,
+    target: FakeCatalogRepository,
+) -> None:
+    """Apply to *target* what changed between *before* and *after*, leaving the rest alone."""
+    for item in fields(target):
+        old, new = getattr(before, item.name), getattr(after, item.name)
+        current = getattr(target, item.name)
+        if item.name == "internal_ids":
+            continue
+        if item.name == "tasks":
+            unchanged = {id(task) for task in old}
+            changed = [task for task in new if id(task) not in unchanged]
+            replaced = {task.id for task in changed}
+            target.tasks = [task for task in target.tasks if task.id not in replaced] + changed
+        elif isinstance(new, dict):
+            for key in old.keys() - new.keys():
+                current.pop(key, None)
+            current.update({k: v for k, v in new.items() if k not in old or old[k] is not v})
+        elif isinstance(new, list):
+            current.extend(new[len(old) :])
+        else:
+            current.update(new - old)
+
+
 class FakeUnitOfWork:
-    """Mirrors the real unit of work, including the task-scoping decorator."""
+    """Mirrors the real unit of work: its own transaction, and the task-scoping decorator.
+
+    Reads and writes go to a private copy of the store. Only ``commit`` carries the writes
+    over; leaving the block without it, by an exception or otherwise, discards them.
+    """
 
     # Declared as the port type so the double satisfies the invariant protocol attribute.
     catalog: CatalogRepository
@@ -498,19 +542,27 @@ class FakeUnitOfWork:
 
     def __init__(self, catalog: FakeCatalogRepository, *, task_id: UUID | None = None) -> None:
         self.store = catalog
-        self.queries = catalog
-        self.quotas = catalog
-        self.payloads = catalog
-        self.provenance = catalog
-        self.tasks = catalog
-        base: CatalogRepository = catalog
+        self._task_id = task_id
+        self._begin()
+
+    def _begin(self) -> None:
+        working = _fork(self.store)
+        self._working = working
+        self._before = _fork(working)
+        self.queries = working
+        self.quotas = working
+        self.payloads = working
+        self.provenance = working
+        self.tasks = working
+        base: CatalogRepository = working
         self.catalog = (
-            TaskScopedCatalogRepository(base, task_id, catalog) if task_id is not None else base
+            TaskScopedCatalogRepository(base, self._task_id, working)
+            if self._task_id is not None
+            else base
         )
-        self.commits = 0
-        self.rollbacks = 0
 
     async def __aenter__(self) -> Self:
+        self._begin()
         return self
 
     async def __aexit__(
@@ -519,13 +571,14 @@ class FakeUnitOfWork:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        return
+        self._begin()
 
     async def commit(self) -> None:
-        self.commits += 1
+        _publish(self._before, self._working, self.store)
+        self._begin()
 
     async def rollback(self) -> None:
-        self.rollbacks += 1
+        self._begin()
 
 
 @dataclass
