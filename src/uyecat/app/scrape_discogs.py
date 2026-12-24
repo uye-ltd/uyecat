@@ -12,9 +12,10 @@ in flight and **re-running the same command continues**:
 3. listed releases not fetched yet (stubs), one per commit. One that fails is stepped over
    and left for the next run.
 
-A finished run has nothing in any queue, so running it again costs no requests. ``--force``
-restarts the listing and makes every listed release due for a refetch, and that too is
-resumable by a plain re-run.
+A finished run has nothing in any queue, so running it again costs no requests. ``--refresh``
+reads the listing and the masters' versions again and fetches what is new; ``--force`` does that
+and makes every listed release due for a refetch. Both are resumed by the task, or by a plain
+re-run without the option.
 
 A 404 on a listed release or master means it was deleted or merged. It is recorded as gone,
 counted, and not asked for again; it does not fail the run. A 404 in the middle of a listing ends
@@ -35,6 +36,7 @@ import structlog
 from uyecat.app.source_task_scope import discogs_links, discogs_target
 from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
 from uyecat.app.tasks import (
+    REFRESHED,
     RESTARTED,
     TaskRun,
     describe_safely,
@@ -83,6 +85,7 @@ class DiscogsRequest:
     target_type: DiscogsTarget
     target_id: int
     force: bool = False
+    refresh: bool = False
     # An artist listing carries a role per item; by default only the artist's own work.
     all_roles: bool = False
     store_raw_payloads: bool = True
@@ -198,6 +201,7 @@ class ScrapeDiscogsUseCase:
             target=str(request.target_id),
             params={
                 "force": request.force,
+                "refresh": request.refresh,
                 "all_roles": request.all_roles,
                 "store_raw_payloads": request.store_raw_payloads,
             },
@@ -218,6 +222,14 @@ class ScrapeDiscogsUseCase:
             async with self._uow_factory(run.task.id) as uow:
                 await uow.discogs.reset_sync_state(request.target_type, request.target_id)
                 run.counters[RESTARTED] += 1
+                # A restart is a refresh too, so a resume must not re-open the listing for it.
+                if request.refresh:
+                    run.counters[REFRESHED] += 1
+                await run.commit(uow)
+        elif request.refresh:
+            async with self._uow_factory(run.task.id) as uow:
+                await uow.discogs.refresh_listing(request.target_type, request.target_id)
+                run.counters[REFRESHED] += 1
                 await run.commit(uow)
         if not await self._walk_listing(request, run):
             return

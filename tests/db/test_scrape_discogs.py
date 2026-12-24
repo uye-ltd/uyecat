@@ -10,6 +10,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from tests.app.fakes_discogs import FakeDiscogsGateway, listing
+from uyecat.app.dto import ScrapeRequest
+from uyecat.app.resume import DiscogsResumeSpec, prepare_resume
 from uyecat.app.scrape_discogs import (
     DiscogsReport,
     DiscogsRequest,
@@ -42,6 +44,7 @@ from uyecat.infra.db.discogs.models import (
     DiscogsTaskEntityRow,
 )
 from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
+from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -279,6 +282,105 @@ async def test_force_restarts_the_listing_and_refetches_everything(
     assert first is not None
     assert second is not None
     assert second > first
+
+
+REFRESH = DiscogsRequest(DiscogsTarget.artist, ARTIST, refresh=True)
+
+
+def add_releases(gateway: FakeDiscogsGateway) -> None:
+    """Add a release to the artist's listing, and an edition to the master on it."""
+    first = gateway.artist_pages[ARTIST][0]
+    gateway.artist_pages[ARTIST][0] = replace(
+        first, releases=(*first.releases, ListedRelease(id=15, role="Main"))
+    )
+    last = gateway.versions[MASTER][1]
+    gateway.versions[MASTER][1] = replace(last, releases=(*last.releases, ListedRelease(id=23)))
+    gateway.releases |= {15: rel(15), 23: rel(23, master_id=MASTER)}
+
+
+async def test_refresh_reads_the_lists_again_and_fetches_only_what_is_new(
+    run: Callable[..., object],
+    gateway: FakeDiscogsGateway,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    await run()  # type: ignore[misc]
+    add_releases(gateway)
+    gateway.calls.clear()
+
+    report, _ = await run(REFRESH)  # type: ignore[misc]
+
+    assert report.status is TaskStatus.succeeded
+    # Neither the artist, nor stored releases, nor what was gone (21 and master 14).
+    assert gateway.calls == [
+        "artist_page:1:1",
+        "artist_page:1:2",
+        "versions:12:1",
+        "versions:12:2",
+        "release:15",
+        "release:23",
+    ]
+    assert report.counters["listing_refreshed"] == 1
+    assert "listing_restarted" not in report.counters
+    assert (await stored(session_factory))["gone"] == [GONE_EDITION]
+
+
+async def test_refresh_keeps_the_refetches_an_interrupted_force_still_owes(
+    run: Callable[..., object], gateway: FakeDiscogsGateway
+) -> None:
+    await run()  # type: ignore[misc]
+    force = DiscogsRequest(DiscogsTarget.artist, ARTIST, force=True)
+    await run(force, limits=RunLimits(max_units=1))  # type: ignore[misc]
+    gateway.calls.clear()
+
+    report, _ = await run(REFRESH)  # type: ignore[misc]
+
+    assert report.counters["releases_fetched"] == 3
+    assert gateway.count("release:10") == 0  # refetched before the interruption
+
+
+@pytest.mark.parametrize("force", [False, True])
+async def test_a_resumed_refresh_goes_on_where_it_stopped(
+    run: Callable[..., object],
+    gateway: FakeDiscogsGateway,
+    session_factory: async_sessionmaker[AsyncSession],
+    force: bool,
+) -> None:
+    await run()  # type: ignore[misc]
+    add_releases(gateway)
+    gateway.calls.clear()
+    first, _ = await run(  # type: ignore[misc]
+        replace(REFRESH, force=force), limits=RunLimits(max_units=1)
+    )
+    assert first.status is TaskStatus.partial
+    spec = await prepare_resume(
+        lambda _=None: SqlAlchemyUnitOfWork(session_factory),
+        first.task_id,
+        False,
+        ScrapeRequest(reference=""),
+    )
+    assert isinstance(spec, DiscogsResumeSpec)
+
+    report = await ScrapeDiscogsUseCase(
+        gateway,
+        lambda task_id=None: SqlAlchemyDiscogsUnitOfWork(session_factory, task_id=task_id),
+        stop=StopController(),
+    ).execute(spec.request, existing_task=spec.task)
+
+    assert report.status is TaskStatus.succeeded
+    assert report.counters["listing_refreshed"] == 1
+    assert report.counters.get("listing_restarted", 0) == force
+    assert len(gateway.calls) == len(set(gateway.calls))  # nothing was asked for twice
+    assert {15, 23} <= set((await stored(session_factory))["fetched"])  # type: ignore[call-overload]
+
+
+async def test_refresh_brings_the_roles_an_earlier_run_left_out(
+    run: Callable[..., object], session_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    await run()  # type: ignore[misc]
+
+    await run(replace(REFRESH, all_roles=True))  # type: ignore[misc]
+
+    assert {11, 40} <= set((await stored(session_factory))["fetched"])  # type: ignore[call-overload]
 
 
 @pytest.mark.parametrize("force", [False, True])

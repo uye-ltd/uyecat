@@ -314,15 +314,15 @@ repositories; `SqlRepositoryBase` adds identity on top. See `docs/data_model.md`
 `discogs artist|label <id>` (`app/scrape_discogs.py`) has three resumable queues, each committed
 in small pieces: the listing (`sync_state.next_page`), masters whose editions are not all listed
 (`masters.versions_next_page`), and listed releases still stubs. A finished run has empty queues,
-so re-running costs no requests; `--force` stamps `sync_state.refetch_before`, which makes every
-listed release due again and is itself resumable. An artist listing item of type `master` is a
-master, not an edition: its editions come from `/masters/{id}/versions` and only those are stored
-as releases (master and release ids are separate spaces). That progress belongs to the master, not
-to the target, so `link_known_editions` lists for this target what other walks have read. A 404 on
-a release or master sets `gone_at` and it is not asked again until `--force`. Only role `Main` is
-collected unless `--all-roles`. Each run is a task in `ops.tasks`; `discogs.sync_state` is only the
-bookmark.
-Discogs data is stored, never displayed; see `docs/discogs_api.md`.
+so re-running costs no requests; `--refresh` restarts the first two queues to find what is new, and
+`--force` also stamps `sync_state.refetch_before`, which makes every listed release due again. Both
+are resumable. An artist listing item of type `master` is a master, not an edition: its editions
+come from `/masters/{id}/versions` and only those are stored as releases (master and release ids are
+separate spaces). That progress belongs to the master, not to the target, so `link_known_editions`
+lists for this target what other walks have read. A 404 on a release or master sets `gone_at` and it
+is not asked again until `--force`. A 404 in the middle of a listing closes it and the run ends
+`partial` with `listing_pages_missing`. Only role `Main` is collected unless `--all-roles`. Each run
+is a task in `ops.tasks`; `discogs.sync_state` is only the bookmark. Discogs data is stored, never displayed; see `docs/discogs_api.md`.
 
 ### Catalog
 

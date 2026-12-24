@@ -94,6 +94,7 @@ def test_artist_defaults_to_main_role_only(runner: CliRunner, seen: Seen) -> Non
     assert (seen.request.target_type, seen.request.target_id) == (DiscogsTarget.artist, 45)
     assert not seen.request.all_roles
     assert not seen.request.force
+    assert not seen.request.refresh
     assert seen.limits == RunLimits()
 
 
@@ -106,6 +107,7 @@ def test_artist_options_reach_the_request_and_the_budget(runner: CliRunner, seen
             "45",
             "--all-roles",
             "--force",
+            "--refresh",
             "--max-requests",
             "5",
             "--max-releases",
@@ -117,17 +119,19 @@ def test_artist_options_reach_the_request_and_the_budget(runner: CliRunner, seen
     assert seen.request is not None
     assert seen.request.all_roles
     assert seen.request.force
+    assert seen.request.refresh
     assert seen.limits == RunLimits(max_units=2, max_requests=5)
 
 
 def test_label_collects_every_listed_item(runner: CliRunner, seen: Seen) -> None:
     seen.report = replace(seen.report, target_type=DiscogsTarget.label, target_id=9)
 
-    result = runner.invoke(app, ["discogs", "label", "9"])
+    result = runner.invoke(app, ["discogs", "label", "9", "--refresh"])
 
     assert result.exit_code == 0
     assert seen.request is not None
     assert seen.request.target_type is DiscogsTarget.label
+    assert seen.request.refresh
     assert "label 9" in result.output
 
 

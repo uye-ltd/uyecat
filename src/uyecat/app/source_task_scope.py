@@ -166,6 +166,9 @@ class TaskScopedDiscogsRepository:
     async def reset_sync_state(self, target_type: DiscogsTarget, target_id: int) -> None:
         await self._inner.reset_sync_state(target_type, target_id)
 
+    async def refresh_listing(self, target_type: DiscogsTarget, target_id: int) -> None:
+        await self._inner.refresh_listing(target_type, target_id)
+
     async def upsert_raw_payloads(self, payloads: Sequence[DiscogsRawPayload]) -> None:
         await self._inner.upsert_raw_payloads(payloads)
 

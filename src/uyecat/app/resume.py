@@ -205,6 +205,7 @@ def _discogs_request(task: ScrapeTask) -> DiscogsRequest:
         target_type=targets[task.kind],
         target_id=int(task.target or ""),
         force=_restart_pending(task),
+        refresh=_refresh_pending(task),
         all_roles=_boolean(task.params, "all_roles", False),
         store_raw_payloads=_boolean(task.params, "store_raw_payloads", True),
     )

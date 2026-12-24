@@ -127,6 +127,14 @@ class DiscogsRepository(Protocol):
         """
         ...
 
+    async def refresh_listing(self, target_type: DiscogsTarget, target_id: int) -> None:
+        """Read the listing and its masters' versions again (``--refresh``).
+
+        Nothing fetched becomes due, what an earlier ``--force`` still owes stays due, and what
+        is recorded as gone is not asked for.
+        """
+        ...
+
     async def upsert_raw_payloads(self, payloads: Sequence[DiscogsRawPayload]) -> None: ...
 
     async def get_artist(self, artist_id: int) -> DiscogsArtist | None: ...

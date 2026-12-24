@@ -192,7 +192,12 @@ async def test_a_discogs_run_is_a_task_with_links_and_no_content(
     assert task.status is TaskStatus.succeeded
     assert task.finished_at is not None
     assert task.error is None
-    assert task.params == {"force": False, "all_roles": False, "store_raw_payloads": True}
+    assert task.params == {
+        "force": False,
+        "refresh": False,
+        "all_roles": False,
+        "store_raw_payloads": True,
+    }
     assert task.counters == task.attempt_counters == DISCOGS_COUNTERS
     assert report.counters | {"requests": report.requests} == DISCOGS_COUNTERS
     assert await roles(session_factory, DiscogsTaskEntityRow, task.id) == DISCOGS_ROLES

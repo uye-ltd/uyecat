@@ -1,6 +1,7 @@
 """SQL adapter for the Discogs repository port."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Select, and_, or_, select, update
@@ -375,32 +376,7 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
         )
 
     async def reset_sync_state(self, target_type: DiscogsTarget, target_id: int) -> None:
-        now = self._clock()
-        statement = pg_insert(DiscogsSyncStateRow).values(
-            target_type=target_type.value,
-            target_id=target_id,
-            next_page=1,
-            started_at=now,
-            updated_at=now,
-            refetch_before=now,
-        )
-        await self._session.execute(
-            statement.on_conflict_do_update(
-                index_elements=["target_type", "target_id"],
-                set_={
-                    "next_page": 1,
-                    "total_pages": None,
-                    "started_at": now,
-                    "updated_at": now,
-                    "completed_at": None,
-                    "refetch_before": now,
-                },
-            )
-        )
-        listed_masters = select(DiscogsMasterListingRow.master_id).where(
-            DiscogsMasterListingRow.target_type == target_type.value,
-            DiscogsMasterListingRow.target_id == target_id,
-        )
+        await self._restart_listing(target_type, target_id, refetch_before=self._clock())
         listed_releases = select(DiscogsReleaseListingRow.release_id).where(
             DiscogsReleaseListingRow.target_type == target_type.value,
             DiscogsReleaseListingRow.target_id == target_id,
@@ -411,10 +387,41 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
             .where(DiscogsReleaseRow.id.in_(_locked_in_order(DiscogsReleaseRow, listed_releases)))
             .values(gone_at=None)
         )
+        await self._restart_versions(target_type, target_id, gone_at=None)
+
+    async def refresh_listing(self, target_type: DiscogsTarget, target_id: int) -> None:
+        await self._restart_listing(target_type, target_id)
+        await self._restart_versions(target_type, target_id)
+
+    async def _restart_listing(
+        self, target_type: DiscogsTarget, target_id: int, **columns: datetime
+    ) -> None:
+        now = self._clock()
+        restarted = {
+            "next_page": 1,
+            "total_pages": None,
+            "started_at": now,
+            "updated_at": now,
+            "completed_at": None,
+            **columns,
+        }
+        await self._session.execute(
+            pg_insert(DiscogsSyncStateRow)
+            .values(target_type=target_type.value, target_id=target_id, **restarted)
+            .on_conflict_do_update(index_elements=["target_type", "target_id"], set_=restarted)
+        )
+
+    async def _restart_versions(
+        self, target_type: DiscogsTarget, target_id: int, **columns: None
+    ) -> None:
+        listed_masters = select(DiscogsMasterListingRow.master_id).where(
+            DiscogsMasterListingRow.target_type == target_type.value,
+            DiscogsMasterListingRow.target_id == target_id,
+        )
         await self._session.execute(
             update(DiscogsMasterRow)
             .where(DiscogsMasterRow.id.in_(_locked_in_order(DiscogsMasterRow, listed_masters)))
-            .values(versions_next_page=1, versions_completed_at=None, gone_at=None)
+            .values(versions_next_page=1, versions_completed_at=None, **columns)
         )
 
     async def upsert_raw_payloads(self, payloads: Sequence[DiscogsRawPayload]) -> None:

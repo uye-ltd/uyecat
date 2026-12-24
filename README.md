@@ -115,7 +115,7 @@ provenance (`--from saved-albums`, `--artists primary|all`) and skips anyone fet
 first.
 
 Discogs runs follow the same rules: re-running continues, a finished run costs no requests,
-`--force` restarts and refetches, `--max-requests` / `--max-releases` cut a run to a slice and
+`--refresh` finds what is new, `--force` restarts and refetches, `--max-requests` / `--max-releases` cut a run to a slice and
 Ctrl-C stops cleanly. `discogs artist` collects only the `Main` role unless `--all-roles` is
 given. Output is counters and ids: Discogs data is stored, not displayed (see `docs/discogs_api.md`).
 

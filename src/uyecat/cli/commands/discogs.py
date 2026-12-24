@@ -24,6 +24,13 @@ ForceOption = Annotated[
     bool,
     Option("--force", help="Restart the listing and refetch every listed release."),
 ]
+RefreshOption = Annotated[
+    bool,
+    Option(
+        "--refresh",
+        help="Re-walk the listing and fetch new releases without refetching stored ones.",
+    ),
+]
 MaxRequestsOption = Annotated[
     int | None,
     Option("--max-requests", min=1, help="Stop once this run has spent that many requests."),
@@ -73,6 +80,7 @@ def collect_artist(
     ctx: Context,
     artist_id: Annotated[int, Argument(min=1, help="Discogs artist ID.")],
     force: ForceOption = False,
+    refresh: RefreshOption = False,
     all_roles: Annotated[
         bool,
         Option(
@@ -92,6 +100,7 @@ def collect_artist(
         DiscogsTarget.artist,
         artist_id,
         force=force,
+        refresh=refresh,
         all_roles=all_roles,
         max_requests=max_requests,
         max_releases=max_releases,
@@ -103,6 +112,7 @@ def collect_label(
     ctx: Context,
     label_id: Annotated[int, Argument(min=1, help="Discogs label ID.")],
     force: ForceOption = False,
+    refresh: RefreshOption = False,
     max_requests: MaxRequestsOption = None,
     max_releases: MaxReleasesOption = None,
 ) -> None:
@@ -115,6 +125,7 @@ def collect_label(
         DiscogsTarget.label,
         label_id,
         force=force,
+        refresh=refresh,
         all_roles=True,
         max_requests=max_requests,
         max_releases=max_releases,
@@ -127,6 +138,7 @@ def _collect(
     target_id: int,
     *,
     force: bool,
+    refresh: bool,
     all_roles: bool,
     max_requests: int | None,
     max_releases: int | None,
@@ -138,6 +150,7 @@ def _collect(
             target_type=target,
             target_id=target_id,
             force=force,
+            refresh=refresh,
             all_roles=all_roles,
             store_raw_payloads=context.settings.discogs.store_raw_payloads,
         )

@@ -22,8 +22,8 @@ Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
   expanding, a run links the stored editions of its masters to its own target
   (`releases_shared`), without requests.
 - Items carry a `role` (`Main`, `Appearance`, `TrackAppearance`, `UnofficialRelease`...). Only
-  `Main` is collected unless `--all-roles`. Changing the choice on an already listed artist
-  needs `--force`, because the listing is not walked again otherwise.
+  `Main` is collected unless `--all-roles`. Adding `--all-roles` for an already listed artist
+  needs `--refresh`, because the listing is not walked again otherwise.
 - A 404 on a listed release or master means deleted or merged: it is recorded as gone, counted,
   and not requested again until `--force`.
 - A 404 on a page of a listing or of a master's versions ends that listing. One page less than
@@ -32,6 +32,12 @@ Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
   not ask again; `--refresh` does.
 - A release that fails otherwise (a 5xx, an unexpected answer) is counted in `releases_failed` and
   stepped over; the run ends `partial` and the next one tries it again. Five in a row end the run.
+- **Finding what is new.** A finished listing is not read again, so later additions need
+  `--refresh`: it reads the listing and the versions of every listed master again and fetches only
+  the releases not stored yet. It costs all the listing pages plus at least one request per master,
+  then one per new release. What is recorded as gone is not asked for.
+- **`--force`** does the same and also refetches the artist or label and every listed release, gone
+  ones included. With both options the run is a `--force` one.
 - Names keep their disambiguation suffix (`Artist (2)`).
 
 ## Task history
