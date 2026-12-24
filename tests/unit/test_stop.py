@@ -101,3 +101,13 @@ def test_a_signal_stops_the_run_whether_or_not_it_got_anywhere() -> None:
     stop.request(StopReason.interrupted)
 
     assert stop.check_after(progressed=False) is StopReason.interrupted
+
+
+def test_a_budget_that_was_let_pass_does_not_hide_a_later_signal() -> None:
+    stop = StopController(RunLimits(max_units=1))
+    stop.note_unit()
+    assert stop.check_after(progressed=False) is None
+
+    stop.request(StopReason.interrupted)
+
+    assert stop.check_after(progressed=False) is StopReason.interrupted

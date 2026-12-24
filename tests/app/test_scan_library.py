@@ -669,6 +669,84 @@ async def test_an_unreadable_playlist_does_not_use_up_the_playlist_budget(
     assert library.items_requested == ["locked", "open"]
 
 
+class Meter:
+    """One request per listing of playlists and per playlist read, since this was made."""
+
+    def __init__(self, library: FakeLibraryGateway) -> None:
+        self._library = library
+        self._before = self._spent()
+
+    def _spent(self) -> int:
+        return self._library.playlist_listings + len(self._library.items_requested)
+
+    @property
+    def request_count(self) -> int:
+        return self._spent() - self._before
+
+
+def one_request(library: FakeLibraryGateway) -> StopController:
+    """Allow no more than the listing alone costs."""
+    return StopController(RunLimits(max_requests=1), meter=Meter(library))
+
+
+async def test_a_budget_the_listing_uses_up_still_reads_a_playlist(
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    playlists_named(library, "unchanged", "locked", "first", "second")
+    repository.item_snapshots["unchanged"] = "snap-1"
+    library.playlist_failures = {"locked": PlaylistUnavailableError("403")}
+    request = ScanRequest(source=LibrarySource.my_playlists)
+
+    report = await make_use_case(stop=one_request(library)).execute(request)
+
+    assert (report.status, report.stop_reason) == (TaskStatus.partial, StopReason.budget)
+    assert library.items_requested == ["locked", "first"]
+
+    await make_use_case(stop=one_request(library)).execute(request)
+
+    assert library.items_requested == ["locked", "first", "locked", "second"]
+
+
+async def test_a_sweep_with_nothing_left_to_read_has_not_been_stopped(
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    """However small the budget: otherwise repeating the command would never end."""
+    playlists_named(library, "first", "second")
+    repository.item_snapshots.update(first="snap-1", second="snap-1")
+
+    report = await make_use_case(stop=one_request(library)).execute(
+        ScanRequest(source=LibrarySource.my_playlists)
+    )
+
+    assert (report.status, report.stop_reason) == (TaskStatus.succeeded, None)
+    assert report.attempt_counters["playlists_skipped"] == 2
+
+
+async def test_an_interrupt_stops_a_sweep_that_has_not_got_anywhere(
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    playlists_named(library, "unchanged", "first")
+    repository.item_snapshots["unchanged"] = "snap-1"
+    stop = one_request(library)
+
+    class InterruptAtOnce(RecordingProgress):
+        def advance(self, step: int = 1) -> None:  # noqa: ARG002
+            stop.request(StopReason.interrupted)
+
+    report = await make_use_case(stop=stop, progress=InterruptAtOnce()).execute(
+        ScanRequest(source=LibrarySource.my_playlists)
+    )
+
+    assert (report.status, report.stop_reason) == (TaskStatus.partial, StopReason.interrupted)
+    assert library.items_requested == []
+
+
 # --- progress ----------------------------------------------------------------
 
 

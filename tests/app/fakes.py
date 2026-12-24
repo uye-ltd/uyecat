@@ -683,6 +683,7 @@ class FakeLibraryGateway:
     playlist_items: dict[str, list[PlaylistTrack]] = field(default_factory=dict)
     fetched_playlists: list[str] = field(default_factory=list)
     items_requested: list[str] = field(default_factory=list)
+    playlist_listings: int = 0
     # Raised on the first item walk, to stand in for an upstream refusal mid-sweep.
     playlist_failure: Exception | None = None
     # Raised after a playlist's prepared items, so that the walk dies part way through.
@@ -712,6 +713,7 @@ class FakeLibraryGateway:
             )
 
     async def iter_my_playlists(self) -> AsyncIterator[Fetched[Playlist]]:
+        self.playlist_listings += 1
         for playlist in self.playlists:
             yield wrap(playlist, EntityType.playlist, playlist.source_id)
 

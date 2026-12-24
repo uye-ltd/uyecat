@@ -134,7 +134,8 @@ How to go on depends on the command, and its output says so:
   cost a handful of requests.
 
 A budget never cuts a run so short that it gets nowhere: a walk stores at least one batch of
-albums, even when finding them has used the budget up.
+albums, and `library playlists` reads at least one playlist, even when finding them has used the
+budget up.
 
 ```bash
 uv run uyecat library status         # what is stored, what is owed, what is blocked

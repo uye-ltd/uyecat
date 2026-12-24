@@ -140,6 +140,15 @@ class Harvest(Derived):
     # Why this batch's playlist could not be read; its items are then left as they were.
     unread: str | None = None
 
+    @property
+    def progress(self) -> bool:
+        """Whether storing this brings the sweep nearer to its end.
+
+        A failed or unchanged playlist comes up in every run, so it must not use up a budget, or
+        a repeated run would never get past it.
+        """
+        return self.unread is None and not self.skipped_playlists
+
     def note_member(
         self,
         entity_type: EntityType,
@@ -187,6 +196,7 @@ class ScanLibraryUseCase:
                 reopen(task)
             counters: Counter[str] = Counter()
             unread: str | None = None
+            progressed = False
             async with self._uow_factory(task.id) as uow:
                 await uow.tasks.save_task(task)
                 await uow.commit()
@@ -197,6 +207,7 @@ class ScanLibraryUseCase:
                 async for harvest in self._harvest(request):
                     await self._persist(task, request, harvest, counters)
                     unread = harvest.unread or unread
+                    progressed = progressed or harvest.progress
                     if request.source in (LibrarySource.my_playlists, LibrarySource.playlist):
                         self._progress.advance(len(harvest.playlists))
                     else:
@@ -208,7 +219,7 @@ class ScanLibraryUseCase:
                         if items:
                             self._progress.advance(items)
                         self._stop.note_unit(items)
-                    if self._stop.check():
+                    if self._stop.check_after(progressed=progressed):
                         break
             except QuotaExhaustedError as exc:
                 # Not a failure: the allowance is spent and everything committed is good.
@@ -216,20 +227,31 @@ class ScanLibraryUseCase:
                 log.warning("library scan stopped on quota", source=request.source.value)
                 await remember(self._uow_factory, exc)
                 return await self._finish(
-                    task, request, counters, TaskStatus.partial, error=str(exc)
+                    task,
+                    request,
+                    counters,
+                    TaskStatus.partial,
+                    reason=self._stop.check(),
+                    error=str(exc),
                 )
             except ScraperError as exc:
                 log.exception("library scan failed", source=request.source.value)
                 return await self._finish(
-                    task, request, counters, TaskStatus.failed, error=str(exc)
+                    task,
+                    request,
+                    counters,
+                    TaskStatus.failed,
+                    reason=self._stop.check_after(progressed=progressed),
+                    error=str(exc),
                 )
 
             error = None
             if unread is not None:
                 failed = counters["playlists_failed"]
                 error = f"{failed} playlist(s) could not be read; last: {unread}"
-            status = TaskStatus.partial if error or self._stop.check() else TaskStatus.succeeded
-            return await self._finish(task, request, counters, status, error=error)
+            reason = self._stop.check_after(progressed=progressed)
+            status = TaskStatus.partial if error or reason else TaskStatus.succeeded
+            return await self._finish(task, request, counters, status, reason=reason, error=error)
 
     # --- harvesting ---------------------------------------------------------
 
@@ -305,8 +327,9 @@ class ScanLibraryUseCase:
         owner = await self._library.current_user_id() if request.owned_only else None
         stored: dict[str, str] = {} if request.force else await self._stored_snapshots()
         failures = 0
+        progressed = False
         async for item in self._library.iter_my_playlists():
-            if self._stop.check():
+            if self._stop.check_after(progressed=progressed):
                 return
             playlist = item.value
             if owner is not None and playlist.owner_id != owner:
@@ -330,9 +353,8 @@ class ScanLibraryUseCase:
             yield harvest
             if failures == MAX_CONSECUTIVE_FAILURES:
                 raise ScraperError(f"{failures} playlists in a row failed: {harvest.unread}")
-            # Failed and unchanged ones come up in every run, so they must not use up a budget,
-            # or a repeated run would never get past them.
-            if harvest.unread is None and not harvest.skipped_playlists:
+            if harvest.progress:
+                progressed = True
                 self._stop.note_unit()
 
     async def _try_playlist_tracks(
@@ -470,9 +492,9 @@ class ScanLibraryUseCase:
         counters: Counter[str],
         status: TaskStatus,
         *,
+        reason: StopReason | None,
         error: str | None = None,
     ) -> ScanReport:
-        reason = self._stop.check()
         finish(task, status, self._clock(), error)
         task.attempt_counters = dict(counters)
         async with self._uow_factory(task.id) as uow:

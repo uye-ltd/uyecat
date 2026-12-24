@@ -97,10 +97,10 @@ class StopController:
         """Report the reason to stop, letting a budget pay for one step of real work first.
 
         Finding out what to fetch costs requests too. A budget smaller than that would
-        otherwise be spent the same way by every run, and none would get anywhere.
+        otherwise be spent the same way by every run, and none would get anywhere. A budget let
+        pass is not recorded as the reason, or it would hide a signal that comes after it.
         """
-        reason = self.check()
-        return None if reason is StopReason.budget and not progressed else reason
+        return self.check() if progressed else self._reason
 
     @property
     def units(self) -> int:
