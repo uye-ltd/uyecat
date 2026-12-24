@@ -225,6 +225,16 @@ present, so the missing columns are never touched.
 `raw_payloads` deliberately has no `task_id`: it is a cache of the latest response per endpoint,
 overwritten on every fetch, not an entity a task discovered.
 
+### A track belongs to one album
+
+`tracks.album_id` holds a single album. With a market set, Spotify may answer an album with a
+substitute for a track that is not available there, and the substitute can be a track of another
+release (`linked_from_id` then names the one replaced). Two albums that list the same track id share
+one row, and the album written last owns it; the other shows fewer tracks than its `total_tracks`.
+
+In a sample of 633 fully read albums (December 2026) 8 lacked tracks for this reason, about 1% of all
+tracks. Nothing is lost: the album's response in `raw_payloads` still lists them.
+
 ## Two kinds of artist link
 
 `album_artists` records who is **credited on the release**. `artist_albums` records that a release
