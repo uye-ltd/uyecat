@@ -46,8 +46,6 @@ class TokenStore(Protocol):
 
     async def delete(self, client_id: str) -> None: ...
 
-    async def load_all(self) -> list[UserToken]: ...
-
 
 class UserAuthenticator(Protocol):
     """What the CLI needs from user authorization: a token, and a way to obtain one."""

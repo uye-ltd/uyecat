@@ -300,21 +300,15 @@ class FakeCatalogRepository:
         matches.sort(key=lambda a: a.name.lower() != name.lower())
         return matches[:limit]
 
-    async def artist_album_links(
-        self, artist_id: int, source: DataSource = DataSource.spotify
-    ) -> list[ArtistAlbumLink]:
-        return [
-            link
-            for link in self.links.values()
-            if link.artist_source_id.source == source
-            and self.internal_ids.get((EntityType.artist, link.artist_source_id.value)) == artist_id
-        ]
-
     async def artist_releases(
         self, artist_id: int, source: DataSource = DataSource.spotify
     ) -> list[ReleaseSummary]:
-        links = await self.artist_album_links(artist_id, source)
-        by_album = {link.album_source_id.value: link for link in links}
+        by_album = {
+            link.album_source_id.value: link
+            for link in self.links.values()
+            if link.artist_source_id.source == source
+            and self.internal_ids.get((EntityType.artist, link.artist_source_id.value)) == artist_id
+        }
         return [
             ReleaseSummary(
                 album_id=album.id or 0,
@@ -335,7 +329,7 @@ class FakeCatalogRepository:
             if album.source_id.value in by_album
         ]
 
-    async def artists_to_deepen(
+    def _owed(
         self,
         *,
         sources: Sequence[TaskKind],
@@ -371,9 +365,7 @@ class FakeCatalogRepository:
         profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
     ) -> int:
         return len(
-            await self.artists_to_deepen(
-                sources=sources, scope=scope, stale_before=stale_before, profile=profile
-            )
+            self._owed(sources=sources, scope=scope, stale_before=stale_before, profile=profile)
         )
 
     async def max_artist_id(self) -> int:
@@ -390,7 +382,7 @@ class FakeCatalogRepository:
         through_id: int,
         limit: int,
     ) -> list[ArtistCandidate]:
-        artists = await self.artists_to_deepen(
+        artists = self._owed(
             sources=sources, scope=scope, stale_before=stale_before, profile=profile
         )
         candidates = sorted(
@@ -780,9 +772,6 @@ class FakeTokenStore:
 
     async def delete(self, client_id: str) -> None:
         self.tokens.pop(client_id, None)
-
-    async def load_all(self) -> list[UserToken]:
-        return list(self.tokens.values())
 
 
 @dataclass

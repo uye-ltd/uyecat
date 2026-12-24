@@ -61,13 +61,12 @@ async def test_release_is_mapped_with_children(gateway: DiscogsApiGateway) -> No
 
 
 @respx.mock
-@pytest.mark.parametrize("method", ["get_release", "get_master"])
-async def test_404_on_a_release_or_master_is_none(gateway: DiscogsApiGateway, method: str) -> None:
-    respx.get(url__regex=rf"{BASE_URL}/(releases|masters)/\d+").mock(
+async def test_404_on_a_release_is_none(gateway: DiscogsApiGateway) -> None:
+    respx.get(url__regex=rf"{BASE_URL}/releases/\d+").mock(
         return_value=httpx.Response(404, json={"message": "not found"})
     )
 
-    assert await getattr(gateway, method)(1) is None
+    assert await gateway.get_release(1) is None
 
 
 @respx.mock
@@ -78,18 +77,6 @@ async def test_404_on_an_artist_raises(gateway: DiscogsApiGateway) -> None:
 
     with pytest.raises(DiscogsNotFoundError):
         await gateway.get_artist(1)
-
-
-@respx.mock
-async def test_master_is_mapped(gateway: DiscogsApiGateway) -> None:
-    respx.get(f"{BASE_URL}/masters/21491").mock(
-        return_value=httpx.Response(200, json=load("master"))
-    )
-
-    fetched = await gateway.get_master(21491)
-
-    assert fetched is not None
-    assert (fetched.value.id, fetched.value.main_release_id) == (21491, 4950798)
 
 
 @respx.mock

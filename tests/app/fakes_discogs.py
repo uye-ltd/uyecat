@@ -8,7 +8,6 @@ from uyecat.domain.discogs import (
     DiscogsEntityType,
     DiscogsFetched,
     DiscogsLabel,
-    DiscogsMaster,
     DiscogsRawPayload,
     DiscogsRelease,
     DiscogsSearchHit,
@@ -52,7 +51,6 @@ class FakeDiscogsGateway:
     label_pages: dict[int, list[ListingPage]] = field(default_factory=dict)
     versions: dict[int, list[ListingPage]] = field(default_factory=dict)
     releases: dict[int, DiscogsRelease] = field(default_factory=dict)
-    masters: dict[int, DiscogsMaster] = field(default_factory=dict)
     search_hits: list[DiscogsSearchHit] = field(default_factory=list)
     failures: dict[str, Exception] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
@@ -80,13 +78,6 @@ class FakeDiscogsGateway:
         return DiscogsFetched(
             self.labels[label_id], raw(DiscogsEntityType.label, label_id, "/labels")
         )
-
-    async def get_master(self, master_id: int) -> DiscogsFetched[DiscogsMaster] | None:
-        self._call(f"master:{master_id}")
-        master = self.masters.get(master_id)
-        if master is None:
-            return None
-        return DiscogsFetched(master, raw(DiscogsEntityType.master, master_id, "/masters"))
 
     async def get_release(self, release_id: int) -> DiscogsFetched[DiscogsRelease] | None:
         self._call(f"release:{release_id}")

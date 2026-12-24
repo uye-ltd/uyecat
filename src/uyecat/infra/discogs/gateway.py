@@ -10,7 +10,6 @@ from uyecat.domain.discogs import (
     DiscogsEntityType,
     DiscogsFetched,
     DiscogsLabel,
-    DiscogsMaster,
     DiscogsRawPayload,
     DiscogsRelease,
     DiscogsSearchHit,
@@ -28,7 +27,6 @@ from uyecat.infra.discogs.schemas import (
     ArtistSchema,
     LabelReleasesSchema,
     LabelSchema,
-    MasterSchema,
     ReleaseSchema,
     SearchSchema,
     VersionsSchema,
@@ -83,15 +81,6 @@ class DiscogsApiGateway:
         payload = await self._client.get(path)
         value = mappers.label(_parse(LabelSchema, payload, path))
         return DiscogsFetched(value, self._raw(DiscogsEntityType.label, value.id, path, payload))
-
-    async def get_master(self, master_id: int) -> DiscogsFetched[DiscogsMaster] | None:
-        path = f"/masters/{master_id}"
-        try:
-            payload = await self._client.get(path)
-        except DiscogsNotFoundError:
-            return None
-        value = mappers.master(_parse(MasterSchema, payload, path))
-        return DiscogsFetched(value, self._raw(DiscogsEntityType.master, value.id, path, payload))
 
     async def get_release(self, release_id: int) -> DiscogsFetched[DiscogsRelease] | None:
         path = f"/releases/{release_id}"

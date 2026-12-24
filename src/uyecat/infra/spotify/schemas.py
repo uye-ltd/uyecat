@@ -173,10 +173,6 @@ class AlbumSchema(AlbumBaseSchema):
     tracks: PagingSchema[SimplifiedTrackSchema] | None = None
 
 
-class SeveralArtistsSchema(SpotifySchema):
-    artists: tuple[ArtistSchema | None, ...] = ()
-
-
 class SeveralAlbumsSchema(SpotifySchema):
     albums: tuple[AlbumSchema | None, ...] = ()
 
@@ -193,15 +189,6 @@ class AlbumSearchSchema(SpotifySchema):
     albums: PagingSchema[SimplifiedAlbumSchema] | None = None
 
 
-class ApiErrorBodySchema(SpotifySchema):
-    status: int | None = None
-    message: str | None = None
-
-
-class ApiErrorSchema(SpotifySchema):
-    error: ApiErrorBodySchema | None = None
-
-
 class CursorsSchema(SpotifySchema):
     after: str | None = None
     before: str | None = None
@@ -214,10 +201,6 @@ class CursorPagingArtistsSchema(SpotifySchema):
     cursors: CursorsSchema | None = None
     total: int = 0
     items: tuple[ArtistSchema, ...] = ()
-
-
-class FollowedArtistsSchema(SpotifySchema):
-    artists: CursorPagingArtistsSchema | None = None
 
 
 class SavedTrackSchema(SpotifySchema):

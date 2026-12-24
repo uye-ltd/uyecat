@@ -1,9 +1,8 @@
-"""The OAuth token row, and the fact that a data reset keeps your login."""
+"""The OAuth token row."""
 
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from uyecat.infra.db.token_store import SqlAlchemyTokenStore
@@ -56,7 +55,6 @@ async def test_saving_again_replaces_the_row(store: SqlAlchemyTokenStore) -> Non
     assert loaded is not None
     assert loaded.access_token == "fresher"
     assert loaded.scopes == ("user-follow-read",)
-    assert len(await store.load_all()) == 1
 
 
 async def test_scopes_survive_as_a_list(store: SqlAlchemyTokenStore) -> None:
@@ -74,7 +72,6 @@ async def test_logging_out_removes_the_row(store: SqlAlchemyTokenStore) -> None:
     await store.delete("client")
 
     assert await store.load("client") is None
-    assert await store.load_all() == []
 
 
 async def test_deleting_an_unknown_client_is_harmless(
@@ -82,33 +79,4 @@ async def test_deleting_an_unknown_client_is_harmless(
 ) -> None:
     await store.delete("nobody")
 
-    assert await store.load_all() == []
-
-
-async def test_load_all_sees_every_app(store: SqlAlchemyTokenStore) -> None:
-    await store.save(token("first"))
-    await store.save(token("second"))
-
-    assert {t.client_id for t in await store.load_all()} == {"first", "second"}
-
-
-async def test_a_login_can_be_carried_across_a_reset(
-    store: SqlAlchemyTokenStore,
-    session_factory: async_sessionmaker[AsyncSession],
-) -> None:
-    """What `db reset` does: read the logins out, rebuild, put them back."""
-    await store.save(token())
-    carried = await store.load_all()
-
-    async with session_factory() as session:
-        # Stand in for the downgrade/upgrade cycle.
-        await session.execute(text("TRUNCATE spotify.oauth_tokens"))
-        await session.commit()
-    assert await store.load_all() == []
-
-    for saved in carried:
-        await store.save(saved)
-
-    restored = await store.load("client")
-    assert restored is not None
-    assert restored.refresh_token == "refresh"
+    assert await store.load("nobody") is None

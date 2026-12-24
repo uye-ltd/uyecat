@@ -77,14 +77,6 @@ class ReleaseSchema(ApiModel):
     tracklist: list[TrackSchema] = Field(default_factory=list)
 
 
-class MasterSchema(ApiModel):
-    id: int
-    title: str = ""
-    year: int | None = None
-    main_release: int | None = None
-    data_quality: str = ""
-
-
 class ArtistSchema(ApiModel):
     id: int
     name: str = ""

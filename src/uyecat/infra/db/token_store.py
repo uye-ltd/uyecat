@@ -1,6 +1,6 @@
 """Postgres-backed storage for the user's OAuth authorization."""
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -46,12 +46,6 @@ class SqlAlchemyTokenStore:
         async with self._session_factory() as session:
             await session.execute(delete(OAuthTokenRow).where(OAuthTokenRow.client_id == client_id))
             await session.commit()
-
-    async def load_all(self) -> list[UserToken]:
-        """Every stored authorization."""
-        async with self._session_factory() as session:
-            rows = (await session.execute(select(OAuthTokenRow))).scalars().all()
-            return [_to_token(row) for row in rows]
 
 
 def _to_token(row: OAuthTokenRow) -> UserToken:

@@ -231,10 +231,6 @@ class CatalogQueries(Protocol):
 
     async def find_artists_by_name(self, name: str, limit: int) -> list[Artist]: ...
 
-    async def artist_album_links(
-        self, artist_id: int, source: DataSource = DataSource.spotify
-    ) -> list[ArtistAlbumLink]: ...
-
     async def artist_releases(
         self, artist_id: int, source: DataSource = DataSource.spotify
     ) -> list[ReleaseSummary]: ...
@@ -244,15 +240,6 @@ class CatalogQueries(Protocol):
     ) -> list[CompletedAlbum]:
         """Return those of *albums* stored as fully as *profile* asks, no earlier than *since*."""
         ...
-
-    async def artists_to_deepen(
-        self,
-        *,
-        sources: Sequence[TaskKind],
-        scope: DeepScope,
-        stale_before: datetime,
-        profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
-    ) -> list[SourceId]: ...
 
     async def catalog_shape(
         self, include_groups: Sequence[AlbumGroup], *, page_size: int

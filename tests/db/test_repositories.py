@@ -281,9 +281,9 @@ async def test_artist_album_links_carry_the_group(
     artist = await repository.queries.get_artist(sid(ARTIST_ID))
     assert artist is not None
     assert artist.id is not None
-    links = await repository.queries.artist_album_links(artist.id)
+    releases = await repository.queries.artist_releases(artist.id)
 
-    assert [(link.album_source_id.value, link.album_group) for link in links] == [
+    assert [(item.album_source_id, item.album_group) for item in releases] == [
         (ALBUM_ID, AlbumGroup.album)
     ]
 
@@ -299,10 +299,10 @@ async def test_an_album_group_change_is_applied_in_place(
     artist = await repository.queries.get_artist(sid(ARTIST_ID))
     assert artist is not None
     assert artist.id is not None
-    links = await repository.queries.artist_album_links(artist.id)
+    releases = await repository.queries.artist_releases(artist.id)
 
-    assert len(links) == 1
-    assert links[0].album_group is AlbumGroup.compilation
+    assert len(releases) == 1
+    assert releases[0].album_group is AlbumGroup.compilation
 
 
 # --- tracks ----------------------------------------------------------------
@@ -658,10 +658,25 @@ async def deepened(
     kind: TaskKind,
     scope: DeepScope = DeepScope.primary,
 ) -> set[str]:
-    owed = await repository.queries.artists_to_deepen(
-        sources=[kind], scope=scope, stale_before=ALWAYS_STALE
+    return set(await owed(repository, [kind], scope, ALWAYS_STALE))
+
+
+async def owed(
+    repository: SqlAlchemyRepositories,
+    sources: list[TaskKind],
+    scope: DeepScope,
+    stale_before: datetime,
+) -> list[str]:
+    page = await repository.queries.artists_to_deepen_page(
+        sources=sources,
+        scope=scope,
+        stale_before=stale_before,
+        profile=DEFAULT_CATALOG_PROFILE,
+        after_id=0,
+        through_id=await repository.queries.max_artist_id(),
+        limit=100,
     )
-    return {source_id.value for source_id in owed}
+    return [item.source_id.value for item in page]
 
 
 async def saw(
@@ -786,36 +801,19 @@ async def test_only_a_completed_catalog_is_left_alone(
         [EntityLink(source_id=sid(ARTIST_ID), role=TaskEntityRole.member)],
     )
 
-    owed = await repository.queries.artists_to_deepen(
-        sources=[TaskKind.followed_artists],
-        scope=DeepScope.primary,
-        # An upsert stamps `fetched_at` with now, which is after this cutoff.
-        stale_before=MARKED_AT,
-    )
-
-    assert [item.value for item in owed] == [ARTIST_ID]
+    selection = ([TaskKind.followed_artists], DeepScope.primary)
+    # An upsert stamps `fetched_at` with now, which is after this cutoff.
+    assert await owed(repository, *selection, MARKED_AT) == [ARTIST_ID]
     await repository.catalog.mark_catalog_completed(
         sid(ARTIST_ID), DEFAULT_CATALOG_PROFILE, datetime.now(UTC)
     )
-    assert (
-        await repository.queries.artists_to_deepen(
-            sources=[TaskKind.followed_artists],
-            scope=DeepScope.primary,
-            stale_before=MARKED_AT,
-        )
-        == []
-    )
+    assert await owed(repository, *selection, MARKED_AT) == []
 
 
 async def test_no_sources_selects_nobody(repository: SqlAlchemyRepositories) -> None:
     await repository.catalog.upsert_artists([make_artist()])
 
-    assert (
-        await repository.queries.artists_to_deepen(
-            sources=[], scope=DeepScope.all, stale_before=MARKED_AT
-        )
-        == []
-    )
+    assert await owed(repository, [], DeepScope.all, MARKED_AT) == []
 
 
 # --- status -----------------------------------------------------------------

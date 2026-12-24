@@ -8,7 +8,6 @@ would be an identity decision this layer has no business making.
 from uyecat.domain.discogs import (
     DiscogsArtist,
     DiscogsLabel,
-    DiscogsMaster,
     DiscogsRelease,
     ListedMaster,
     ListedRelease,
@@ -26,7 +25,6 @@ from uyecat.infra.discogs.schemas import (
     FormatSchema,
     LabelReleasesSchema,
     LabelSchema,
-    MasterSchema,
     ReleaseSchema,
     TrackSchema,
     VersionsSchema,
@@ -69,16 +67,6 @@ def label(schema: LabelSchema) -> DiscogsLabel:
         data_quality=schema.data_quality,
         parent_label_id=_ref(parent.id) if parent else None,
         parent_label_name=parent.name if parent else "",
-    )
-
-
-def master(schema: MasterSchema) -> DiscogsMaster:
-    return DiscogsMaster(
-        id=schema.id,
-        title=schema.title,
-        year=_year(schema.year),
-        main_release_id=_ref(schema.main_release),
-        data_quality=schema.data_quality,
     )
 
 

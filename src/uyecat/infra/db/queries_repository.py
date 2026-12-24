@@ -11,7 +11,6 @@ from uyecat.domain.models import (
     AlbumProfile,
     AlbumType,
     Artist,
-    ArtistAlbumLink,
     ArtistCandidate,
     CatalogProfile,
     CatalogShape,
@@ -110,28 +109,6 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         rows = (await self._session.execute(stmt)).scalars().all()
         return await self._load_artists(rows, source=DataSource.spotify)
 
-    async def artist_album_links(
-        self, artist_id: int, source: DataSource = DataSource.spotify
-    ) -> list[ArtistAlbumLink]:
-        stmt = (
-            select(ArtistAlbumRow, ArtistExternalIdRow.external_id, AlbumExternalIdRow.external_id)
-            .join(ArtistExternalIdRow, ArtistExternalIdRow.artist_id == ArtistAlbumRow.artist_id)
-            .join(AlbumExternalIdRow, AlbumExternalIdRow.album_id == ArtistAlbumRow.album_id)
-            .where(
-                ArtistAlbumRow.artist_id == artist_id,
-                ArtistExternalIdRow.source == source,
-                AlbumExternalIdRow.source == source,
-            )
-        )
-        return [
-            ArtistAlbumLink(
-                artist_source_id=SourceId(value=artist_external, source=source),
-                album_source_id=SourceId(value=album_external, source=source),
-                album_group=AlbumGroup(row.album_group),
-            )
-            for row, artist_external, album_external in (await self._session.execute(stmt)).all()
-        ]
-
     async def artist_releases(
         self, artist_id: int, source: DataSource = DataSource.spotify
     ) -> list[ReleaseSummary]:
@@ -224,22 +201,6 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
                 .exists(),
             )
         )
-
-    async def artists_to_deepen(
-        self,
-        *,
-        sources: Sequence[TaskKind],
-        scope: DeepScope,
-        stale_before: datetime,
-        profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
-    ) -> list[SourceId]:
-        if not sources:
-            return []
-        stmt = self._owed_stmt(
-            sources=sources, scope=scope, stale_before=stale_before, profile=profile
-        ).order_by(ArtistExternalIdRow.artist_id)
-        rows = (await self._session.execute(stmt)).all()
-        return [SourceId(value=row.external_id) for row in rows]
 
     async def count_artists_to_deepen(
         self,

@@ -122,7 +122,6 @@ def build_gateway() -> FakeDiscogsGateway:
             40: rel(40, master_id=SECOND_MASTER),
             12: rel(12, "Release twelve"),
         },
-        masters={},
     )
 
 
