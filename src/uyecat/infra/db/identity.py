@@ -227,7 +227,8 @@ def _link_rows(tables: EntityTables, pairs: Iterable[tuple[SourceId, int]]) -> l
 
 
 def _dedupe(source_ids: Iterable[SourceId]) -> list[SourceId]:
+    """Keep the last of each id, sorted, so that two transactions take their locks in one order."""
     unique: dict[SourceKey, SourceId] = {}
     for source_id in source_ids:
         unique[source_id.key] = source_id
-    return list(unique.values())
+    return [unique[key] for key in sorted(unique)]

@@ -48,7 +48,7 @@ from uyecat.infra.db.models import (
     TrackMarketRow,
     TrackRow,
 )
-from uyecat.infra.db.repository_base import SqlRepositoryBase, _dedupe
+from uyecat.infra.db.repository_base import SqlRepositoryBase, _dedupe, _merge_by_key
 
 
 class SqlAlchemyCatalogRepository(SqlRepositoryBase):
@@ -84,7 +84,7 @@ class SqlAlchemyCatalogRepository(SqlRepositoryBase):
         keys = await self._identity.resolve(
             EntityType.artist, [c.source_id for c in artist_credits]
         )
-        rows = _dedupe(
+        rows = _merge_by_key(
             [mappers.artist_credit_row(c.name, keys[c.source_id.key]) for c in artist_credits],
             "id",
         )

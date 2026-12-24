@@ -1,8 +1,8 @@
 """Shared SQL batching and transaction-local identity."""
 
+from collections import defaultdict
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
-from itertools import groupby
 from typing import Any
 
 from sqlalchemy import Table, delete, func, or_
@@ -50,20 +50,31 @@ class SqlWriteBase:
         *,
         sticky: Sequence[str] = (),
     ) -> None:
-        """Insert or overwrite; a ``sticky`` boolean column, once true, stays true."""
-        if not rows:
-            return
-        shapes = {frozenset(row) for row in rows}
-        if len(shapes) > 1:
-            # Preserve input order when an entity is represented more than once.
+        """Insert or overwrite; a ``sticky`` boolean column, once true, stays true.
 
-            for _, group in groupby(rows, key=frozenset):
-                await self._upsert(model, list(group), sticky=sticky)
-            return
+        A row writes only the columns it names, and of several rows with one key the later
+        wins, column by column. Rows go out in the order of their key, so two transactions
+        that write the same ones wait for each other instead of deadlocking.
+        """
+        table: Table = model.__table__
+        pk_names = {column.name for column in table.primary_key.columns}
+        shapes: dict[frozenset[str], list[dict[str, Any]]] = defaultdict(list)
+        for row in _merge_by_key(rows, *sorted(pk_names)):
+            shapes[frozenset(row)].append(row)
+        # Shapes go out one after another, outside that order. Only tracks have several, and
+        # `IdentityResolver.update_links` has locked their ids in order by then.
+        for group in shapes.values():
+            await self._upsert_one_shape(model, group, pk_names, sticky)
+
+    async def _upsert_one_shape(
+        self,
+        model: type[Any],
+        rows: Sequence[dict[str, Any]],
+        pk_names: set[str],
+        sticky: Sequence[str],
+    ) -> None:
         table: Table = model.__table__
         keys = [key for key in rows[0] if key in table.c]
-        pk_names = {column.name for column in table.primary_key.columns}
-        rows = _dedupe(rows, *sorted(pk_names))
         for chunk in chunked(rows):
             stmt = pg_insert(model).values(chunk)
             updates: dict[str, Any] = {k: stmt.excluded[k] for k in keys if k not in pk_names}
@@ -91,6 +102,14 @@ class SqlRepositoryBase(SqlWriteBase):
     ) -> None:
         super().__init__(session, clock=clock)
         self._identity = identity or IdentityResolver(session)
+
+
+def _merge_by_key(rows: Sequence[dict[str, Any]], *key_fields: str) -> list[dict[str, Any]]:
+    """One row per key, sorted by it: what writing *rows* one after another would leave."""
+    merged: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for row in rows:
+        merged.setdefault(tuple(row[field] for field in key_fields), {}).update(row)
+    return [merged[key] for key in sorted(merged)]
 
 
 def _dedupe(rows: Sequence[dict[str, Any]], *key_fields: str) -> list[dict[str, Any]]:

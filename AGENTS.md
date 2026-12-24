@@ -347,7 +347,9 @@ text, JSON, errors and logs. See `docs/catalog.md`.
 
 Native PG enums. Parents are upserted with
 `ON CONFLICT DO UPDATE`; child collections (images, copyrights, credits, markets, genres) are
-deleted and re-inserted for the parents being written. Collaborator placeholders use
+deleted and re-inserted for the parents being written. Rows shared between runs go out sorted by
+their key (`_upsert`, `IdentityResolver`): two runs storing the same artists in different orders
+would deadlock otherwise. Collaborator placeholders use
 `ON CONFLICT DO UPDATE ... WHERE is_stub`, so they never overwrite a fully scraped artist. `raw_payloads` keeps the
 verbatim JSON, and `uyecat backfill` replays it through the current mappers with no API
 calls — that is what the table is for, so prefer improving a mapper plus a backfill over re-scraping.
