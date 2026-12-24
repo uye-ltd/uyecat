@@ -245,7 +245,7 @@ def _deepen_request(
             parse_album_groups(include_groups) if include_groups else scrape.album_groups
         ),
         fetch_tracks=scrape.fetch_tracks,
-        fetch_full_tracks=full_tracks and scrape.fetch_full_tracks,
+        fetch_full_tracks=full_tracks,
         store_raw_payloads=scrape.store_raw_payloads,
         dry_run=dry_run,
     )

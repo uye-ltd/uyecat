@@ -28,6 +28,7 @@ from tests.db.factories import (
 from uyecat.app.deepen import DeepenRequest
 from uyecat.app.library_status import LibraryStatusUseCase
 from uyecat.cli.app import app
+from uyecat.core.settings import Settings
 from uyecat.domain.models import Playlist, RateLimit, TaskKind, TaskStatus
 from uyecat.infra.spotify.user_auth import UserToken
 
@@ -570,6 +571,27 @@ def test_status_owes_what_deepen_would_walk(
     # Walked without full tracks, so with them it is still owed, at a higher price.
     assert status("--full-tracks")["deepen_remaining"] == 1
     assert status("--include-groups", "album")["deepen_remaining"] == 1
+
+
+@pytest.mark.parametrize(
+    ("configured", "options", "expected"),
+    [(False, ["--full-tracks"], True), (True, [], False)],
+)
+def test_the_full_tracks_option_decides_whatever_is_configured(
+    runner: CliRunner,
+    token_store: FakeTokenStore,
+    repository: FakeCatalogRepository,
+    settings: Settings,
+    configured: bool,
+    options: list[str],
+    expected: bool,
+) -> None:
+    authorize(token_store)
+    settings.scrape.fetch_full_tracks = configured
+
+    runner.invoke(app, ["library", "deepen", *options])
+
+    assert repository.tasks[-1].params["fetch_full_tracks"] is expected
 
 
 def test_status_prices_the_run_deepen_would_make(repository: FakeCatalogRepository) -> None:

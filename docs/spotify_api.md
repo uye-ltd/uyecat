@@ -291,7 +291,7 @@ are asked for together. At about 12 tracks an album it is still most of the cost
 
 `library deepen` therefore leaves it **off** by default and `scrape artist` leaves it on:
 one is a targeted request, the other is tens of thousands of artists. `--full-tracks`
-turns it back on.
+turns it back on, whatever `UYECAT_FETCH_FULL_TRACKS` says.
 
 ## Nullable everything
 
