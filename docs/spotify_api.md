@@ -80,8 +80,9 @@ as `succeeded`. If an artist or a label looks incomplete:
 
 - repeat the scrape with another market (`scrape artist <ref> --market DE`). What it finds is added
   to what is stored, and nothing is removed;
-- or leave `UYECAT_MARKET` empty to send no filter. The schema promises nothing for that case with
-  the app-only token (it calls the content "unavailable for the client"), so compare the counts.
+- or send no filter: `--market ""` for one run, an empty `UYECAT_MARKET` for all. The schema
+  promises nothing for that case with the app-only token (it calls the content "unavailable for the
+  client"), so compare the counts.
 
 With a user token (`library`) the country of the account takes priority over the setting.
 

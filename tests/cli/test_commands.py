@@ -200,6 +200,26 @@ def test_show_stats_includes_the_last_tasks(runner: CliRunner) -> None:
     assert tasks[0]["params"]["market"] == "US"
 
 
+@pytest.mark.parametrize(
+    ("given", "expected"), [([], "US"), (["--market", "DE"], "DE"), (["--market", ""], None)]
+)
+@pytest.mark.parametrize("command", [["artist", ARTIST_ID], ["label", "Warp"]])
+def test_the_task_records_the_market_of_its_requests(
+    runner: CliRunner,
+    context: AppContext,
+    repository: FakeCatalogRepository,
+    command: list[str],
+    given: list[str],
+    expected: str | None,
+) -> None:
+    context.settings.api.allow_undocumented = True
+
+    result = runner.invoke(app, ["scrape", *command, *given])
+
+    assert result.exit_code == 0, result.output
+    assert repository.tasks[0].params["market"] == expected
+
+
 # --- tasks -----------------------------------------------------------------
 
 

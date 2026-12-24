@@ -11,6 +11,7 @@ from uyecat.core.settings import (
     ScrapeSettings,
     get_settings,
     parse_album_groups,
+    settings_for_market,
 )
 from uyecat.domain.models import AlbumGroup
 
@@ -118,6 +119,11 @@ def test_include_groups_default_to_every_release_kind() -> None:
 @pytest.mark.parametrize("value", ["", "   "])
 def test_a_blank_market_means_no_market_filter(value: str) -> None:
     assert scrape_settings(market=value).market is None
+
+
+@pytest.mark.parametrize(("value", "market"), [("", None), (" ", None), (None, None), ("DE", "DE")])
+def test_the_market_of_one_run_follows_the_same_rule(value: str | None, market: str | None) -> None:
+    assert settings_for_market(value).scrape.market == market
 
 
 def test_a_market_is_kept_verbatim() -> None:

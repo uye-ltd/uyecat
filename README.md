@@ -134,7 +134,7 @@ Global options: `--output-format text|json`, `--verbose`, `--version`, `--author
 
 Useful `scrape artist` flags:
 
-- `--market DE` — override the configured market.
+- `--market DE` — override the configured market; `--market ""` sends none.
 - `--include-groups album,single` — narrow which release groups are walked.
 - `--no-tracks` — stop at releases.
 - `--no-full-tracks` — skip the extra `GET /tracks/{id}` per track (drops ISRC and popularity).

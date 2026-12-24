@@ -104,7 +104,7 @@ def context(
 
     @asynccontextmanager
     async def fake_app_context(
-        _: Settings,
+        chosen: Settings,
         *,
         auth: AuthMode = AuthMode.app,  # noqa: ARG001
         scopes: Sequence[str] = (),
@@ -112,7 +112,10 @@ def context(
     ) -> AsyncIterator[AppContext]:
         require_scopes(token_store, settings.api.client_id, scopes)
         # A fresh controller per run, so a command's budget flags actually take effect.
-        yield replace(context, stop=StopController(limits))
+        yield replace(context, settings=chosen, stop=StopController(limits))
 
     monkeypatch.setattr("uyecat.cli.runner.app_context", fake_app_context)
+    # Commands derive the settings they run with from these, and must not read a real ``.env``.
+    for module in ("core.settings", "cli.runner", "cli.commands.scrape"):
+        monkeypatch.setattr(f"uyecat.{module}.get_settings", lambda: settings)
     return context

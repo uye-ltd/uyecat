@@ -35,7 +35,11 @@ def scrape_artist(
     ],
     market: Annotated[
         str | None,
-        Option("--market", "-m", help="ISO 3166-1 alpha-2 market. Overrides the configured one."),
+        Option(
+            "--market",
+            "-m",
+            help="ISO 3166-1 alpha-2 market instead of the configured one; empty for no filter.",
+        ),
     ] = None,
     include_groups: Annotated[
         str | None,
@@ -69,7 +73,7 @@ def scrape_artist(
         scrape = context.settings.scrape
         request = ScrapeRequest(
             reference=reference,
-            market=market or scrape.market,
+            market=scrape.market,
             include_groups=(
                 parse_album_groups(include_groups) if include_groups else scrape.album_groups
             ),
@@ -114,7 +118,11 @@ def scrape_label(
     ] = None,
     market: Annotated[
         str | None,
-        Option("--market", "-m", help="ISO 3166-1 alpha-2 market. Overrides the configured one."),
+        Option(
+            "--market",
+            "-m",
+            help="ISO 3166-1 alpha-2 market instead of the configured one; empty for no filter.",
+        ),
     ] = None,
     no_tracks: Annotated[
         bool,
@@ -158,7 +166,7 @@ def scrape_label(
             label=label,
             exact=exact,
             years=_parse_years(years),
-            market=market or scrape.market,
+            market=scrape.market,
             fetch_tracks=not no_tracks and scrape.fetch_tracks,
             fetch_full_tracks=not no_full_tracks and scrape.fetch_full_tracks,
             store_raw_payloads=scrape.store_raw_payloads,

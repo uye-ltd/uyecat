@@ -259,7 +259,10 @@ def get_settings() -> Settings:
 
 
 def settings_for_market(market: str | None) -> Settings:
+    """Return the settings with another market; a blank one means "no market filter"."""
     settings = get_settings()
+    # `model_copy` does not run the validator that gives a blank `UYECAT_MARKET` that meaning.
+    market = market if market and market.strip() else None
     return settings.model_copy(
         update={"scrape": settings.scrape.model_copy(update={"market": market})}
     )
