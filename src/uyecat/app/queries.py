@@ -5,10 +5,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
 
+from uyecat.app.albums import DEFAULT_ALBUM_BATCH
 from uyecat.domain.errors import ArtistNotFoundError, ScraperError
 from uyecat.domain.models import (
     Artist,
     ArtistReference,
+    CatalogShape,
     EntityType,
     ReleaseSummary,
     ScrapeTask,
@@ -130,28 +132,54 @@ class ShowTaskUseCase:
 # a quarter of a `/tracks` read of 50 ids when full tracks are asked for, at about 12 tracks
 # an album. See `docs/spotify_api.md`.
 REQUESTS_PER_ALBUM = 0.05
-REQUESTS_PER_ALBUM_WITH_TRACKS = 0.30
+REQUESTS_PER_ALBUM_TRACKS = 0.25
+TRACKS_PER_ALBUM = 12
 
 
 def estimate_label_requests(candidates: int, *, search_requests: int, full_tracks: bool) -> int:
     """Price a label scrape: the searches it walked, then every candidate read as an album."""
-    rate = REQUESTS_PER_ALBUM_WITH_TRACKS if full_tracks else REQUESTS_PER_ALBUM
+    rate = REQUESTS_PER_ALBUM + (REQUESTS_PER_ALBUM_TRACKS if full_tracks else 0)
     # Rounded first, or float noise on an exact product would add a request.
     return search_requests + math.ceil(round(candidates * rate, 6))
 
 
 @dataclass(frozen=True, slots=True)
-class CostEstimate:
-    """What a deep pass over *artists* would spend, from what walks already cost.
+class ReadRates:
+    """How much one request brings back, as the settings have it."""
 
-    ``None`` until at least one artist has been walked. A made-up constant was worse than
-    no answer: the old one said 3 requests per artist where the real figure is near 600,
-    so a run that looked trivial was in fact weeks of quota.
+    album_page_size: int = 50
+    # Whether albums and tracks are read in batches, or one to a request.
+    batched: bool = True
+
+
+DEFAULT_READ_RATES = ReadRates()
+
+
+def requests_per_artist(
+    shape: CatalogShape, rates: ReadRates, *, full_tracks: bool
+) -> float | None:
+    """Price one average artist: itself, the listings of its releases, and each release."""
+    albums = shape.albums_per_artist
+    if albums is None:
+        return None
+    cost = 1 + shape.listing_requests / shape.walked_artists
+    cost += math.ceil(albums / DEFAULT_ALBUM_BATCH) if rates.batched else albums
+    if full_tracks:
+        cost += albums * (REQUESTS_PER_ALBUM_TRACKS if rates.batched else TRACKS_PER_ALBUM)
+    return cost
+
+
+@dataclass(frozen=True, slots=True)
+class CostEstimate:
+    """What a deep pass over *artists* would spend, going by the artists walked already.
+
+    ``None`` until at least one artist has been walked in the groups asked for. A made-up
+    constant was worse than no answer: it made a run that takes weeks of quota look trivial.
     """
 
     artists: int
     albums_per_artist: float | None
-    requests_per_album: float
+    requests_per_artist: float | None
 
     @property
     def albums(self) -> int | None:
@@ -161,5 +189,6 @@ class CostEstimate:
 
     @property
     def requests(self) -> int | None:
-        albums = self.albums
-        return None if albums is None else round(albums * self.requests_per_album)
+        if self.requests_per_artist is None:
+            return None
+        return round(self.artists * self.requests_per_artist)

@@ -346,14 +346,30 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
             track_credits = track_credits.where(TrackArtistRow.position == 0)
         return album_credits.union(track_credits, enumerated)
 
-    async def catalog_shape(self) -> CatalogShape:
-        """Average an artist's release count from the walks already done."""
+    async def catalog_shape(
+        self, include_groups: Sequence[AlbumGroup], *, page_size: int
+    ) -> CatalogShape:
+        """Size up the walks already done, in the groups that are to be walked."""
+        groups = set(include_groups)
+        artists = await self._scalar(select(func.count(func.distinct(ArtistAlbumRow.artist_id))))
+        listed = (
+            select(func.count().label("albums"))
+            .where(ArtistAlbumRow.album_group.in_(groups))
+            .group_by(ArtistAlbumRow.artist_id, ArtistAlbumRow.album_group)
+            .subquery()
+        )
+        pages = (listed.c.albums + page_size - 1) // page_size
         stmt = select(
-            func.count(func.distinct(ArtistAlbumRow.artist_id)),
+            func.coalesce(func.sum(listed.c.albums), 0),
+            func.coalesce(func.sum(pages), 0),
             func.count(),
-        ).select_from(ArtistAlbumRow)
-        artists, edges = (await self._session.execute(stmt)).one()
-        return CatalogShape(walked_artists=artists, album_edges=edges)
+        ).select_from(listed)
+        edges, full_pages, listings = (await self._session.execute(stmt)).one()
+        return CatalogShape(
+            walked_artists=artists,
+            album_edges=int(edges),
+            listing_requests=int(full_pages) + artists * len(groups) - listings,
+        )
 
     async def library_status(self) -> LibraryStatus:
         """One row of headline numbers, so a sweep can be sized before it is started."""

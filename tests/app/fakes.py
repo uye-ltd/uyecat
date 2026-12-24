@@ -1,5 +1,7 @@
 """In-memory doubles for the gateway and persistence ports."""
 
+import math
+from collections import Counter
 from collections.abc import AsyncIterator, Sequence
 from copy import copy, deepcopy
 from dataclasses import dataclass, field, fields, replace
@@ -462,9 +464,19 @@ class FakeCatalogRepository:
     async def rate_limits(self) -> list[RateLimit]:
         return sorted(self.limits.values(), key=lambda limit: limit.endpoint_group)
 
-    async def catalog_shape(self) -> CatalogShape:
+    async def catalog_shape(
+        self, include_groups: Sequence[AlbumGroup], *, page_size: int
+    ) -> CatalogShape:
         artists = {artist_id for artist_id, _ in self.links}
-        return CatalogShape(walked_artists=len(artists), album_edges=len(self.links))
+        listed = Counter(
+            (artist_id, link.album_group) for (artist_id, _), link in self.links.items()
+        )
+        chosen = [listed[(artist, group)] for artist in artists for group in set(include_groups)]
+        return CatalogShape(
+            walked_artists=len(artists),
+            album_edges=sum(chosen),
+            listing_requests=sum(max(1, math.ceil(albums / page_size)) for albums in chosen),
+        )
 
     async def library_status(self) -> LibraryStatus:
         counts = await self.table_counts()

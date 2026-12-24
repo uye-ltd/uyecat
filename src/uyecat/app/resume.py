@@ -8,7 +8,7 @@ from uuid import UUID
 
 from uyecat.app.deepen import DeepenReport, DeepenRequest, DeepenUseCase
 from uyecat.app.dto import ScrapeReport, ScrapeRequest
-from uyecat.app.queries import ShowTaskUseCase
+from uyecat.app.queries import DEFAULT_READ_RATES, ReadRates, ShowTaskUseCase
 from uyecat.app.scan_library import (
     OWNED_ONLY_SCOPE,
     LibrarySource,
@@ -139,6 +139,7 @@ class ResumeTaskUseCase:
         stop: StopController,
         progress: ProgressReporter,
         allow_undocumented: bool,
+        rates: ReadRates = DEFAULT_READ_RATES,
     ) -> None:
         self._gateway = gateway
         self._library = library
@@ -147,6 +148,7 @@ class ResumeTaskUseCase:
         self._stop = stop
         self._progress = progress
         self._allow_undocumented = allow_undocumented
+        self._rates = rates
 
     async def execute(self, spec: ResumeSpec) -> SpotifyResumeReport:
         request = spec.request
@@ -171,7 +173,11 @@ class ResumeTaskUseCase:
             ).execute(request, existing_task=spec.task)
         if isinstance(request, DeepenRequest):
             return await DeepenUseCase(
-                artist, self._factory, stop=self._stop, progress=self._progress
+                artist,
+                self._factory,
+                stop=self._stop,
+                progress=self._progress,
+                rates=self._rates,
             ).execute(request, existing_task=spec.task)
         return await ScanLibraryUseCase(
             self._library,

@@ -213,6 +213,7 @@ def _resume_spotify(spec: ResumeSpec, fmt: OutputFormat) -> ResumeReport:
                 stop=context.stop,
                 progress=progress,
                 allow_undocumented=context.settings.api.allow_undocumented,
+                rates=context.read_rates,
             ).execute(spec)
 
     return run_with_context(

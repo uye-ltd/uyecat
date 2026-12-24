@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from uyecat.app.deepen import DeepenRequest, survey
-from uyecat.app.queries import CostEstimate
+from uyecat.app.queries import DEFAULT_READ_RATES, CostEstimate, ReadRates
 from uyecat.app.quota import QuotaView
 from uyecat.domain.models import LibraryStatus
 from uyecat.domain.ports import UnitOfWorkFactory
@@ -33,8 +33,10 @@ class LibraryStatusUseCase:
         uow_factory: UnitOfWorkFactory,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        rates: ReadRates = DEFAULT_READ_RATES,
     ) -> None:
         self._uow_factory = uow_factory
+        self._rates = rates
         self._clock = clock
 
     async def execute(self, request: DeepenRequest) -> LibraryView:
@@ -43,5 +45,5 @@ class LibraryStatusUseCase:
             return LibraryView(
                 status=await uow.queries.library_status(),
                 quota=QuotaView(limits=tuple(await uow.quotas.rate_limits()), now=now),
-                cost=await survey(uow, request, now - request.stale_after),
+                cost=await survey(uow, request, now - request.stale_after, self._rates),
             )

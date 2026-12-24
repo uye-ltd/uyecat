@@ -184,8 +184,8 @@ uv run uyecat library deepen --from saved-albums           # tomorrow: the next 
   matching against MusicBrainz) at roughly five times the cost of everything else in an
   album, which at this scale is weeks of quota.
 
-`library status` and `--dry-run` size the job from walks already done rather than a guess,
-so they print a dash until at least one artist has been walked.
+`library status` and `--dry-run` size the job from the artists already walked rather than a guess, in
+the release groups you ask for, so they print a dash until one of those has been walked.
 
 An artist that fails is counted in `failed` and tried again by the next run. It does not count
 towards `--max-artists`, and neither does one that has nothing left but albums that cannot be read,

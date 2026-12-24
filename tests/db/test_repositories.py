@@ -912,18 +912,46 @@ async def test_catalog_shape_averages_the_walks_done(
         [make_link(), make_link(album_source_id=sid(GUEST_ID))]
     )
 
-    shape = await repository.queries.catalog_shape()
+    shape = await repository.queries.catalog_shape([AlbumGroup.album], page_size=50)
 
     assert shape.walked_artists == 1
     assert shape.album_edges == 2
     assert shape.albums_per_artist == 2.0
 
 
+async def test_catalog_shape_counts_the_pages_of_the_chosen_groups(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    async def walked(artist: str, group: AlbumGroup, albums: int) -> None:
+        ids = [sid(f"{artist}-{group}-{index}") for index in range(albums)]
+        await repository.catalog.upsert_albums([make_album(source_id=album) for album in ids])
+        await repository.catalog.upsert_artist_album_links(
+            [
+                make_link(artist_source_id=sid(artist), album_source_id=album, album_group=group)
+                for album in ids
+            ]
+        )
+
+    await walked("a", AlbumGroup.album, 3)
+    await walked("a", AlbumGroup.single, 2)
+    await walked("a", AlbumGroup.appears_on, 5)
+    await walked("b", AlbumGroup.appears_on, 1)
+
+    shape = await repository.queries.catalog_shape(
+        [AlbumGroup.album, AlbumGroup.single], page_size=2
+    )
+
+    # Two pages and one for the first artist; an empty listing in each group for the other.
+    assert (shape.walked_artists, shape.album_edges, shape.listing_requests) == (2, 5, 2 + 1 + 2)
+
+
 async def test_an_unwalked_catalog_has_no_average(
     repository: SqlAlchemyRepositories,
 ) -> None:
     """A dash beats a made-up number: the old constant was wrong by 200x."""
-    assert (await repository.queries.catalog_shape()).albums_per_artist is None
+    shape = await repository.queries.catalog_shape([AlbumGroup.album], page_size=50)
+
+    assert shape.albums_per_artist is None
 
 
 async def test_partial_track_preserves_full_fields(

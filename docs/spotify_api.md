@@ -246,9 +246,8 @@ and uncapped — and the schema is already built for a second source.
 
 ## What a deep walk actually costs
 
-Measured over three artists: **287 releases each**, 861 albums, ~1765 requests, 425 seconds —
-4.15 req/s, which is what the token bucket allows once latency is counted. The breakdown is
-the point:
+Measured over three artists: **287 releases each**, 861 albums, at 4.15 req/s, which is what the
+token bucket allows once latency is counted. The breakdown is the point:
 
 | album_group | per artist | |
 |---|---|---|
@@ -264,6 +263,19 @@ Each group is listed by a request of its own, because the listing need not say w
 album is in and `album_type` cannot tell an appearance from the artist's own album. That costs at
 most three requests more per artist. An album found in several groups keeps the first of `album`,
 `single`, `compilation`, `appears_on`.
+
+So one such artist costs, with batches on (`UYECAT_ALLOW_DEPRECATED`) and 50 albums to a page:
+
+| | all four groups | `album,single` |
+|---|---|---|
+| the artist | 1 | 1 |
+| listings, a page or more per group | 8 | 2 |
+| albums, 20 at a time | 15 | 3 |
+| with `--full-tracks`, about | +72 | +14 |
+
+Without batches every album is a request, and with `--full-tracks` every track too. `library status`
+and `library deepen --dry-run` do this sum with the average over the artists you have walked. An
+album that several of them share is read once, which the sum leaves out.
 
 ### Tracks come with the album
 

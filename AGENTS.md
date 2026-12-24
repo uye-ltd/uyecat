@@ -256,10 +256,12 @@ the rest — the two sources return the same `SimplifiedTrack`, so the request b
 Those tracks get no `raw_payloads` row; the album's own stored response holds them, which is
 what `backfill` re-derives them from.
 
-Cost estimates come from `catalog_shape()` — distinct artists and edges in `artist_albums` —
-never from a constant. The constant that used to be there said 3 requests per artist where
-the measured figure is ~588, so `library status` showed a weeks-long run as trivial. When
-nothing has been walked the estimate is `None` and the CLI prints a dash.
+The size of an artist comes from `catalog_shape()` — `artist_albums` of the artists walked, in the
+release groups asked for — never from a constant: the one that used to be there made a weeks-long run
+look trivial. `requests_per_artist` (`app/queries.py`) prices it: the artist, one or more pages per
+group, the albums (batches of 20, or one by one without `UYECAT_ALLOW_DEPRECATED`), and the per-track
+reads if asked for. When nothing has been walked in those groups the estimate is `None` and the CLI
+prints a dash.
 
 `DeepenRequest.fetch_full_tracks` defaults to **False** where `ScrapeRequest` defaults to
 True: the per-track read buys only ISRC and popularity and costs five times the rest of an

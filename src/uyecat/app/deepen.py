@@ -24,9 +24,10 @@ import structlog
 from uyecat.app.dto import ScrapeReport, ScrapeRequest
 from uyecat.app.progress import NullProgressReporter
 from uyecat.app.queries import (
-    REQUESTS_PER_ALBUM,
-    REQUESTS_PER_ALBUM_WITH_TRACKS,
+    DEFAULT_READ_RATES,
     CostEstimate,
+    ReadRates,
+    requests_per_artist,
 )
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
 from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
@@ -168,12 +169,14 @@ class DeepenUseCase:
         stop: StopController | None = None,
         progress: ProgressReporter | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        rates: ReadRates = DEFAULT_READ_RATES,
     ) -> None:
         self._scrape_artist = scrape_artist
         self._uow_factory = uow_factory
         self._stop = stop or StopController()
         self._progress = progress or NullProgressReporter()
         self._clock = clock
+        self._rates = rates
 
     async def execute(
         self, request: DeepenRequest, *, existing_task: ScrapeTask | None = None
@@ -183,7 +186,7 @@ class DeepenUseCase:
             # What this task has already done stays done, however long ago it started.
             stale_before = min(stale_before, existing_task.started_at)
         async with self._uow_factory() as uow:
-            estimate = await survey(uow, request, stale_before)
+            estimate = await survey(uow, request, stale_before, self._rates)
             through_id = await uow.queries.max_artist_id()
         task = existing_task or self._new_task(request, estimate.artists)
         async with guard_task(self._uow_factory, task, self._clock, enabled=not request.dry_run):
@@ -395,20 +398,22 @@ class DeepenUseCase:
         )
 
 
-async def survey(uow: UnitOfWork, request: DeepenRequest, stale_before: datetime) -> CostEstimate:
-    """Who is owed, and what walking them would cost at the rate already observed."""
+async def survey(
+    uow: UnitOfWork, request: DeepenRequest, stale_before: datetime, rates: ReadRates
+) -> CostEstimate:
+    """Who is owed, and what walking them would cost if they are like those already walked."""
     candidates = await uow.queries.count_artists_to_deepen(
         sources=request.sources,
         scope=request.scope,
         stale_before=stale_before,
         profile=request.profile,
     )
-    shape = await uow.queries.catalog_shape()
+    shape = await uow.queries.catalog_shape(request.include_groups, page_size=rates.album_page_size)
     return CostEstimate(
         artists=candidates,
         albums_per_artist=shape.albums_per_artist,
-        requests_per_album=(
-            REQUESTS_PER_ALBUM_WITH_TRACKS if request.fetch_full_tracks else REQUESTS_PER_ALBUM
+        requests_per_artist=requests_per_artist(
+            shape, rates, full_tracks=request.fetch_tracks and request.fetch_full_tracks
         ),
     )
 

@@ -31,6 +31,7 @@ from uyecat.app.deepen import (
     DeepenUseCase,
     kinds_for,
 )
+from uyecat.app.queries import DEFAULT_READ_RATES, ReadRates
 from uyecat.app.scrape_artist import ScrapeArtistUseCase
 from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, RunLimits, StopController, StopReason
 from uyecat.domain.errors import ArtistNotFoundError, CatalogUnavailableError, NotAuthorizedError
@@ -81,7 +82,9 @@ def gateway() -> FakeGateway:
 def make_use_case(
     gateway: FakeGateway, uow_factory: UnitOfWorkFactory
 ) -> Callable[..., DeepenUseCase]:
-    def build(stop: StopController | None = None) -> DeepenUseCase:
+    def build(
+        stop: StopController | None = None, *, rates: ReadRates = DEFAULT_READ_RATES
+    ) -> DeepenUseCase:
         # One controller for both, as the command wires them.
         stop = stop or StopController()
         return DeepenUseCase(
@@ -89,6 +92,7 @@ def make_use_case(
             uow_factory,
             stop=stop,
             clock=lambda: NOW,
+            rates=rates,
         )
 
     return build
@@ -536,6 +540,14 @@ def test_every_source_names_at_least_one_kind() -> None:
 # --- what a run costs -------------------------------------------------------
 
 
+def walked(repository: FakeCatalogRepository, artist: str, group: AlbumGroup, albums: int) -> None:
+    for index in range(albums):
+        album = f"{group}-{index}"
+        repository.links[(artist, album)] = make_link(
+            artist_source_id=sid(artist), album_source_id=sid(album), album_group=group
+        )
+
+
 async def test_the_estimate_comes_from_walks_already_done(
     repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
 ) -> None:
@@ -569,7 +581,7 @@ async def test_full_tracks_cost_more(
     repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
 ) -> None:
     await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
-    repository.links[(ARTIST_ID, ALBUM_ID)] = make_link()
+    walked(repository, ARTIST_ID, AlbumGroup.album, 40)
 
     cheap = await make_use_case().execute(
         DeepenRequest(sources=(TaskKind.saved_albums,), dry_run=True)
@@ -578,7 +590,75 @@ async def test_full_tracks_cost_more(
         DeepenRequest(sources=(TaskKind.saved_albums,), fetch_full_tracks=True, dry_run=True)
     )
 
-    assert dear.estimate.requests_per_album > cheap.estimate.requests_per_album
+    assert cheap.estimate.requests is not None
+    assert dear.estimate.requests is not None
+    assert dear.estimate.requests > cheap.estimate.requests
+
+
+@pytest.mark.parametrize(
+    ("full_tracks", "batched", "expected"),
+    [
+        # The artist, 3 + 1 pages of its listings and 110 albums in batches of 20.
+        (False, True, 1 + 4 + 6),
+        # The tracks of 20 albums take five requests more.
+        (True, True, 1 + 4 + 6 + 27.5),
+        (False, False, 1 + 4 + 110),
+        # Without batches a request brings back one track, and an album has about twelve.
+        (True, False, 1 + 4 + 110 * 13),
+    ],
+)
+async def test_an_artist_costs_its_listings_and_its_albums(
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., DeepenUseCase],
+    full_tracks: bool,
+    batched: bool,
+    expected: float,
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    walked(repository, ARTIST_ID, AlbumGroup.album, 101)
+    walked(repository, ARTIST_ID, AlbumGroup.single, 9)
+    walked(repository, ARTIST_ID, AlbumGroup.appears_on, 500)
+    use_case = make_use_case(rates=ReadRates(album_page_size=50, batched=batched))
+
+    report = await use_case.execute(
+        DeepenRequest(sources=(TaskKind.saved_albums,), fetch_full_tracks=full_tracks, dry_run=True)
+    )
+
+    # `appears_on` was not asked for, so it is not priced either.
+    assert report.estimate.albums_per_artist == 110
+    assert report.estimate.requests_per_artist == pytest.approx(expected)
+
+
+async def test_a_group_that_is_empty_still_costs_its_listing(
+    repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    walked(repository, ARTIST_ID, AlbumGroup.album, 1)
+
+    report = await make_use_case().execute(
+        DeepenRequest(
+            sources=(TaskKind.saved_albums,), include_groups=tuple(AlbumGroup), dry_run=True
+        )
+    )
+
+    assert report.estimate.requests == 1 + 4 + 1
+
+
+async def test_groups_nobody_was_walked_for_have_no_estimate(
+    repository: FakeCatalogRepository, make_use_case: Callable[..., DeepenUseCase]
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, GUEST_ID)
+    walked(repository, ARTIST_ID, AlbumGroup.album, 1)
+
+    report = await make_use_case().execute(
+        DeepenRequest(
+            sources=(TaskKind.saved_albums,),
+            include_groups=(AlbumGroup.appears_on,),
+            dry_run=True,
+        )
+    )
+
+    assert report.estimate.requests is None
 
 
 async def test_the_request_carries_the_chosen_groups(

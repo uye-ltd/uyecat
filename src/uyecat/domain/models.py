@@ -363,11 +363,13 @@ class CatalogShape:
 
     walked_artists: int
     album_edges: int
+    # Pages it took to list the albums. A group is listed by itself, and an empty one costs a page.
+    listing_requests: int
 
     @property
     def albums_per_artist(self) -> float | None:
         """``None`` until something has been walked: there is nothing to average yet."""
-        if self.walked_artists == 0:
+        if self.album_edges == 0:
             return None
         return self.album_edges / self.walked_artists
 

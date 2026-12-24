@@ -181,6 +181,7 @@ def deepen(
                 context.uow_factory,
                 stop=context.stop,
                 progress=progress,
+                rates=context.read_rates,
             )
             return await use_case.execute(request)
 
@@ -220,7 +221,8 @@ def status(
             include_groups=include_groups,
             full_tracks=full_tracks,
         )
-        return await LibraryStatusUseCase(context.uow_factory).execute(request)
+        use_case = LibraryStatusUseCase(context.uow_factory, rates=context.read_rates)
+        return await use_case.execute(request)
 
     view = run_with_context(handler)
     render_output(_status_dict(view), fmt, text_render=lambda: render_status(view, stale_after))

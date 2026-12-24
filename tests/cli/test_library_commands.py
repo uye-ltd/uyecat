@@ -22,6 +22,7 @@ from tests.db.factories import (
     make_artist,
     make_link,
     make_playlist_track,
+    make_task,
     make_track,
     sid,
 )
@@ -29,7 +30,15 @@ from uyecat.app.deepen import DeepenRequest
 from uyecat.app.library_status import LibraryStatusUseCase
 from uyecat.cli.app import app
 from uyecat.core.settings import Settings
-from uyecat.domain.models import Playlist, RateLimit, TaskKind, TaskStatus
+from uyecat.domain.models import (
+    EntityLink,
+    EntityType,
+    Playlist,
+    RateLimit,
+    TaskEntityRole,
+    TaskKind,
+    TaskStatus,
+)
 from uyecat.infra.spotify.user_auth import UserToken
 
 pytestmark = pytest.mark.usefixtures("context")
@@ -607,4 +616,35 @@ def test_status_prices_the_run_deepen_would_make(repository: FakeCatalogReposito
     cheap = asyncio.run(view.execute(DeepenRequest()))
     dear = asyncio.run(view.execute(DeepenRequest(fetch_full_tracks=True)))
 
-    assert cheap.cost.requests_per_album < dear.cost.requests_per_album
+    assert (cheap.cost.requests_per_artist, dear.cost.requests_per_artist) == (
+        1 + 3 + 5,
+        1 + 3 + 5 + 25,
+    )
+
+
+def test_status_prices_with_the_configured_page_size_and_mode(
+    runner: CliRunner, repository: FakeCatalogRepository, settings: Settings
+) -> None:
+    """One artist owed, another walked: 30 albums, read in strict mode ten to a page."""
+    settings.api.allow_deprecated = False
+    settings.scrape.album_page_size = 10
+
+    async def seed() -> None:
+        task = make_task(kind=TaskKind.followed_artists)
+        await repository.save_task(task)
+        await repository.upsert_artists([make_artist(source_id=sid(GUEST_ID))])
+        await repository.link_entities(
+            task.id,
+            EntityType.artist,
+            [EntityLink(source_id=sid(GUEST_ID), role=TaskEntityRole.member)],
+        )
+        await repository.upsert_artist_album_links(
+            [make_link(album_source_id=sid(f"album-{index}")) for index in range(30)]
+        )
+
+    asyncio.run(seed())
+    options = ["--include-groups", "album"]
+
+    result = runner.invoke(app, ["--output-format", "json", "library", "status", *options])
+
+    assert json.loads(result.output)["deepen_estimated_requests"] == 1 + 3 + 30

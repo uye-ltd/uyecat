@@ -254,7 +254,11 @@ class CatalogQueries(Protocol):
         profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
     ) -> list[SourceId]: ...
 
-    async def catalog_shape(self) -> CatalogShape: ...
+    async def catalog_shape(
+        self, include_groups: Sequence[AlbumGroup], *, page_size: int
+    ) -> CatalogShape:
+        """Measure the walks done, counting *include_groups* only, in pages of *page_size*."""
+        ...
 
     async def count_artists_to_deepen(
         self,

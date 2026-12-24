@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from uuid import UUID
 
+from uyecat.app.queries import ReadRates
 from uyecat.app.stop import NO_LIMITS, RunLimits, StopController
 from uyecat.core.settings import Settings
 from uyecat.domain.bandcamp_ports import (
@@ -88,6 +89,14 @@ class AppContext:
     stop: StopController
     parse_reference: Callable[[str], ArtistReference] = parse_artist_ref
     decoder: PayloadDecoder = field(default_factory=SpotifyPayloadDecoder)
+
+    @property
+    def read_rates(self) -> ReadRates:
+        """What the gateway is set up to read with one request, for cost estimates."""
+        return ReadRates(
+            album_page_size=self.settings.scrape.album_page_size,
+            batched=self.settings.api.allow_deprecated,
+        )
 
 
 @asynccontextmanager
