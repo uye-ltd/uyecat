@@ -69,26 +69,84 @@ async def test_search_maps_the_paged_result(
         return_value=httpx.Response(200, json=spotify_fixture("search_artists"))
     )
 
-    artists = await gateway.search_artists("radiohead", limit=10)
+    artists = await gateway.search_artists("radiohead", limit=1)
 
     assert [artist.source_id.value for artist in artists] == [ARTIST_ID]
 
 
+def search_answers(found: list[str], *, page_cap: int) -> Callable[[httpx.Request], httpx.Response]:
+    """Serve *found* by offset, at most *page_cap* at a time, with a null ``next`` throughout."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        params = request.url.params
+        offset, limit = int(params["offset"]), min(int(params["limit"]), page_cap)
+        items = [{"id": artist_id, "name": artist_id} for artist_id in found]
+        page = {"items": items[offset : offset + limit], "next": None, "total": limit}
+        return httpx.Response(200, json={"artists": page})
+
+    return respond
+
+
 @respx.mock
-async def test_search_retries_with_the_spec_limit_when_refused(
-    gateway: SpotifyCatalogGateway, spotify_fixture: Fixture
-) -> None:
+async def test_search_pages_on_until_it_has_the_limit(gateway: SpotifyCatalogGateway) -> None:
+    """The API may answer with ten results whatever limit was asked for."""
+    found = [f"artist-{n}" for n in range(40)]
+    route = respx.get(f"{BASE_URL}/search").mock(side_effect=search_answers(found, page_cap=10))
+
+    artists = await gateway.search_artists("radio", limit=25)
+
+    assert [artist.source_id.value for artist in artists] == found[:25]
+    assert [call.request.url.params["offset"] for call in route.calls] == ["0", "10", "20"]
+
+
+@respx.mock
+async def test_search_ends_where_the_results_do(gateway: SpotifyCatalogGateway) -> None:
+    found = [*(f"artist-{n}" for n in range(10)), "artist-0", "artist-10"]
+    route = respx.get(f"{BASE_URL}/search").mock(side_effect=search_answers(found, page_cap=10))
+
+    artists = await gateway.search_artists("radio", limit=50)
+
+    assert [artist.source_id.value for artist in artists] == [f"artist-{n}" for n in range(11)]
+    assert route.call_count == 3
+
+
+@respx.mock
+async def test_a_full_first_page_costs_one_request(gateway: SpotifyCatalogGateway) -> None:
+    route = respx.get(f"{BASE_URL}/search").mock(side_effect=search_answers(["a"], page_cap=10))
+
+    assert len(await gateway.search_artists("a", limit=1)) == 1
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_search_never_asks_past_the_offset_cap(gateway: SpotifyCatalogGateway) -> None:
+    """Endless hits without an id must not keep the search going."""
     route = respx.get(f"{BASE_URL}/search").mock(
-        side_effect=[
-            httpx.Response(400, json={"error": {"message": "limit"}}),
-            httpx.Response(200, json=spotify_fixture("search_artists")),
-        ]
+        return_value=httpx.Response(200, json={"artists": {"items": [{"name": "?"}] * 10}})
     )
+
+    assert await gateway.search_artists("nobody", limit=50) == []
+    assert route.calls.last.request.url.params["offset"] == "990"
+
+
+@respx.mock
+async def test_search_steps_down_to_the_spec_limit_when_refused(
+    gateway: SpotifyCatalogGateway,
+) -> None:
+    found = [f"artist-{n}" for n in range(15)]
+    answer = search_answers(found, page_cap=10)
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if int(request.url.params["limit"]) > 10:
+            return httpx.Response(400, json={"error": {"message": "limit"}})
+        return answer(request)
+
+    route = respx.get(f"{BASE_URL}/search").mock(side_effect=respond)
 
     artists = await gateway.search_artists("radiohead", limit=50)
 
-    assert len(artists) == 1
-    assert route.calls[1].request.url.params["limit"] == "10"
+    assert len(artists) == 15
+    assert [call.request.url.params["limit"] for call in route.calls] == ["50", "10", "10", "10"]
 
 
 @respx.mock

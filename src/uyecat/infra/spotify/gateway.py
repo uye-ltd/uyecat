@@ -81,23 +81,39 @@ class SpotifyCatalogGateway:
         self._clock = clock
 
     async def search_artists(self, query: str, limit: int) -> list[Artist]:
-        params: dict[str, str | int | None] = {
-            "q": query,
-            "type": "artist",
-            "limit": limit,
-            "market": self._market,
-        }
-        try:
-            payload = await self._client.get("/search", params)
-        except SpotifyApiError as exc:
-            if exc.status_code != httpx.codes.BAD_REQUEST or limit <= SAFE_PAGE_LIMIT:
-                raise
-            params["limit"] = SAFE_PAGE_LIMIT
-            payload = await self._client.get("/search", params)
+        """Return up to *limit* artists, paging on while the search has more.
 
-        page = parse(ArtistSearchSchema, payload, "/search").artists
-        found = (mappers.to_artist(item) for item in (page.items if page else ()))
-        return [artist for artist in found if artist is not None]
+        A page may hold fewer than it was asked for, and neither ``total`` nor ``next`` says
+        where a search ends (see ``iter_label_albums``), so only an empty page does.
+        """
+        found: dict[str, Artist] = {}
+        page_size = limit
+        offset = 0
+        while len(found) < limit and offset < SEARCH_OFFSET_CAP:
+            params: dict[str, str | int | None] = {
+                "q": query,
+                "type": "artist",
+                "limit": page_size,
+                "offset": offset,
+                "market": self._market,
+            }
+            try:
+                payload = await self._client.get("/search", params)
+            except SpotifyApiError as exc:
+                if exc.status_code != httpx.codes.BAD_REQUEST or page_size <= SAFE_PAGE_LIMIT:
+                    raise
+                page_size = SAFE_PAGE_LIMIT
+                continue
+            page = parse(ArtistSearchSchema, payload, "/search").artists
+            hits = len((payload.get("artists") or {}).get("items") or [])
+            if not hits:
+                break
+            offset += hits
+            for item in page.items if page else ():
+                artist = mappers.to_artist(item)
+                if artist is not None:
+                    found.setdefault(artist.source_id.value, artist)
+        return list(found.values())[:limit]
 
     async def iter_label_albums(
         self,

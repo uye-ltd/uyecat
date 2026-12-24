@@ -25,7 +25,7 @@ using 10 for the rest of the walk.
 A listing is walked while the response has a `next` link, from the offset that link names: a page
 can be short or empty with more pages after it. An empty page ends the walk only when `total` is
 absent or the next offset has reached it, and a link that does not move forward ends it too.
-Label search is the exception, see [below](#neither-total-nor-next-says-where-a-search-ends).
+Search is the exception, for artists and labels alike, see [below](#neither-total-nor-next-says-where-a-search-ends).
 
 ## Renamed playlist fields
 
