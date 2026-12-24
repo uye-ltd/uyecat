@@ -470,7 +470,10 @@ class FakeCatalogRepository:
         counts = await self.table_counts()
         return LibraryStatus(
             playlists=counts["playlists"],
-            playlists_fresh=len(self.item_snapshots),
+            playlists_fresh=sum(
+                self.item_snapshots.get(value) == playlist.snapshot_id is not None
+                for value, playlist in self.playlists.items()
+            ),
             playlist_tracks=sum(len(entries) for entries in self.playlist_tracks.values()),
             artists=counts["artists"],
             artists_fetched=len(self.artist_fetched_at),

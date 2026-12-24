@@ -361,7 +361,7 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         fresh = await self._scalar(
             select(func.count())
             .select_from(PlaylistRow)
-            .where(PlaylistRow.items_snapshot_id.is_not(None))
+            .where(PlaylistRow.items_snapshot_id == PlaylistRow.snapshot_id)
         )
         fetched = await self._scalar(
             select(func.count()).select_from(ArtistRow).where(ArtistRow.fetched_at.is_not(None))

@@ -848,6 +848,18 @@ async def test_status_counts_what_is_stored(
     assert status.artists_never_fetched == 1
 
 
+async def test_a_playlist_changed_since_it_was_read_is_stale(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    await repository.catalog.upsert_playlists([make_playlist()])
+    await repository.catalog.mark_playlist_items_fetched(sid(PLAYLIST_ID), "snap-1", MARKED_AT)
+    await repository.catalog.upsert_playlists([make_playlist(snapshot_id="snap-2")])
+
+    status = await repository.queries.library_status()
+
+    assert (status.playlists_fresh, status.playlists_stale) == (0, 1)
+
+
 # --- remembered refusals ----------------------------------------------------
 
 
