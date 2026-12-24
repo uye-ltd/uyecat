@@ -327,9 +327,7 @@ class FakeCatalogRepository:
                 release_date=album.release_date,
                 total_tracks=album.total_tracks,
                 tracks_stored=sum(
-                    1
-                    for t in self.tracks.values()
-                    if t.album_source_id.value == album.source_id.value
+                    listed_by == album.source_id.value for listed_by, _ in self.album_tracks
                 ),
                 source=source,
             )
@@ -450,7 +448,7 @@ class FakeCatalogRepository:
 
     async def link_stored_albums(self, task_id: UUID, albums: Sequence[SourceId]) -> None:
         wanted = {album.value for album in albums}
-        tracks = [t for t in self.tracks.values() if t.album_source_id.value in wanted]
+        tracks = [self.tracks[track] for album, track in self.album_tracks if album in wanted]
         artists = [c for value in wanted for c in self.albums[value].artists]
         artists += [credit for track in tracks for credit in track.artists]
         for entity_type, found in (

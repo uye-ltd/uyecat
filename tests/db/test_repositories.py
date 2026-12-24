@@ -428,6 +428,23 @@ async def test_release_summary_reports_stored_track_counts(
     assert releases[0].album_group is AlbumGroup.album
 
 
+async def test_a_shared_track_counts_for_every_album_that_lists_it(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    await repository.catalog.upsert_artists([make_artist()])
+    for album in ("a", "b"):
+        await repository.catalog.upsert_albums([make_album(source_id=sid(album))])
+        await repository.catalog.upsert_artist_album_links([make_link(album_source_id=sid(album))])
+        await repository.catalog.upsert_tracks([make_track(album_source_id=sid(album))])
+
+    artist = await repository.queries.get_artist(sid(ARTIST_ID))
+    assert artist is not None
+    assert artist.id is not None
+    releases = await repository.queries.artist_releases(artist.id)
+
+    assert {r.album_source_id: r.tracks_stored for r in releases} == {"a": 1, "b": 1}
+
+
 async def test_release_summary_handles_albums_without_tracks(
     repository: SqlAlchemyRepositories,
 ) -> None:

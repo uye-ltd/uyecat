@@ -33,6 +33,7 @@ from uyecat.infra.db.models import (
     AlbumCompletionRow,
     AlbumExternalIdRow,
     AlbumRow,
+    AlbumTrackRow,
     ArtistAlbumRow,
     ArtistExternalIdRow,
     ArtistGenreRow,
@@ -115,7 +116,7 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         """One row per stored release, with how many of its tracks are already persisted."""
         # Correlated, so only this artist's albums are counted and not every track there is.
         tracks_stored = (
-            select(func.count()).where(TrackRow.album_id == AlbumRow.id).scalar_subquery()
+            select(func.count()).where(AlbumTrackRow.album_id == AlbumRow.id).scalar_subquery()
         )
         stmt = (
             select(

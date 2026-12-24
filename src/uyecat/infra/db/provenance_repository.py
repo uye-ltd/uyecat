@@ -32,10 +32,10 @@ from uyecat.infra.db.discogs.models import DiscogsTaskEntityRow
 from uyecat.infra.db.models import (
     AlbumArtistRow,
     AlbumRow,
+    AlbumTrackRow,
     TaskEntityRow,
     TaskRow,
     TrackArtistRow,
-    TrackRow,
 )
 from uyecat.infra.db.repository_base import SqlRepositoryBase, _dedupe
 
@@ -121,7 +121,7 @@ class SqlAlchemyProvenanceRepository(SqlRepositoryBase):
         now = self._clock()
         keys = await self._identity.resolve(EntityType.album, albums, create=False)
         for chunk in chunked(list(keys.values())):
-            tracks = select(TrackRow.id).where(TrackRow.album_id.in_(chunk))
+            tracks = select(AlbumTrackRow.track_id).where(AlbumTrackRow.album_id.in_(chunk))
             contents = union(
                 _entities(EntityType.album, select(AlbumRow.id).where(AlbumRow.id.in_(chunk))),
                 _entities(EntityType.track, tracks),

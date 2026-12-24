@@ -245,6 +245,27 @@ async def test_a_stored_album_is_linked_with_everything_on_it(
     assert await repository.provenance.task_entity_counts(writer.id) == {}
 
 
+async def test_a_stored_album_is_linked_with_a_track_another_album_was_written_with_later(
+    repository: SqlAlchemyRepositories,
+) -> None:
+    task = make_task()
+    await repository.tasks.save_task(task)
+    guest = make_artist_credit(source_id=sid("guest"))
+    for album in (ALBUM_ID, "another-album"):
+        await repository.catalog.upsert_albums([make_album(source_id=sid(album))])
+        await repository.catalog.upsert_tracks(
+            [make_track(album_source_id=sid(album), artists=(guest,))]
+        )
+
+    await repository.provenance.link_stored_albums(task.id, [sid(ALBUM_ID)])
+
+    assert await repository.provenance.task_entity_counts(task.id) == {
+        "album": 1,
+        "track": 1,
+        "artist": 2,
+    }
+
+
 async def test_a_role_only_ever_gets_more_specific(
     repository: SqlAlchemyRepositories, session: AsyncSession
 ) -> None:
