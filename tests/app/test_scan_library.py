@@ -556,13 +556,17 @@ async def test_a_long_albums_remaining_tracks_are_paged_in(
 ) -> None:
     album = make_album(tracks=(make_track(),), tracks_total=2)
     library.saved_albums = [(album, ADDED)]
-    gateway = FakeGateway(album_tracks={ALBUM_ID: [make_track(source_id=sid(GUEST_ID))]})
+    # The listing starts from the first track, the one the album came with.
+    gateway = FakeGateway(
+        album_tracks={ALBUM_ID: [make_track(), make_track(source_id=sid(GUEST_ID))]}
+    )
 
-    await ScanLibraryUseCase(library, uow_factory, catalog=gateway).execute(
+    report = await ScanLibraryUseCase(library, uow_factory, catalog=gateway).execute(
         ScanRequest(source=LibrarySource.saved_albums)
     )
 
     assert set(repository.tracks) == {TRACK_ID, GUEST_ID}
+    assert report.counters["tracks"] == 2
 
 
 async def test_a_complete_album_is_not_paged_again(

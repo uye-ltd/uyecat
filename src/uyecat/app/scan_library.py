@@ -323,7 +323,10 @@ class ScanLibraryUseCase:
             return
         if len(album.tracks) >= total:
             return
+        inline = {track.source_id.value for track in album.tracks}
         async for fetched in self._catalog.iter_album_tracks(album.source_id.value):
+            if fetched.value.source_id.value in inline:
+                continue
             harvest.add_track(fetched.value)
             harvest.raw.append(fetched.raw)
 
