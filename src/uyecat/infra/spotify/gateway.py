@@ -171,28 +171,32 @@ class SpotifyCatalogGateway:
         artist_id: str,
         include_groups: Sequence[AlbumGroup],
     ) -> AsyncIterator[ArtistAlbumLink]:
+        """Yield the artist's releases, once each.
+
+        Every group is asked for by itself: the listing need not say which one an album
+        belongs to. They go in the order ``AlbumGroup`` declares, whatever order was asked for,
+        so an album in several groups counts as the artist's own before an appearance.
+        """
         endpoint = f"/artists/{artist_id}/albums"
-        params = {
-            "include_groups": ",".join(group.value for group in include_groups),
-            "market": self._market,
-        }
         seen: set[str] = set()
-        async for item in iter_items(
-            self._client,
-            endpoint,
-            page_size=self._album_page_size,
-            params=params,
-        ):
-            schema = parse(SimplifiedAlbumSchema, item, endpoint)
-            album = mappers.to_album(schema)
-            if album is None or album.source_id.value in seen:
+        for group in AlbumGroup:
+            if group not in include_groups:
                 continue
-            seen.add(album.source_id.value)
-            yield ArtistAlbumLink(
-                artist_source_id=SourceId(value=artist_id),
-                album_source_id=album.source_id,
-                album_group=mappers.to_album_group(schema, album),
-            )
+            async for item in iter_items(
+                self._client,
+                endpoint,
+                page_size=self._album_page_size,
+                params={"include_groups": group.value, "market": self._market},
+            ):
+                album = mappers.to_album(parse(SimplifiedAlbumSchema, item, endpoint))
+                if album is None or album.source_id.value in seen:
+                    continue
+                seen.add(album.source_id.value)
+                yield ArtistAlbumLink(
+                    artist_source_id=SourceId(value=artist_id),
+                    album_source_id=album.source_id,
+                    album_group=group,
+                )
 
     async def get_albums(self, album_ids: Sequence[str]) -> list[Fetched[Album]]:
         if self._batch_enabled and len(album_ids) > 1:

@@ -237,6 +237,11 @@ the point:
 So `--include-groups album,single` removes three quarters of the work without touching the
 artist's own catalogue, which is why `library deepen` takes that flag.
 
+Each group is listed by a request of its own, because the listing need not say which group an
+album is in and `album_type` cannot tell an appearance from the artist's own album. That costs at
+most three requests more per artist. An album found in several groups keeps the first of `album`,
+`single`, `compilation`, `appears_on`.
+
 ### Tracks come with the album
 
 A full album payload carries its first page of tracks, and **98.8% of albums have 50 or

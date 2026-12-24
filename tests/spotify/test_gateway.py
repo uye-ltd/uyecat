@@ -97,12 +97,24 @@ async def test_empty_search_result_is_handled(gateway: SpotifyCatalogGateway) ->
     assert await gateway.search_artists("nobody", limit=10) == []
 
 
+def album_listing(groups: dict[str, list[str]]) -> Callable[[httpx.Request], httpx.Response]:
+    """Serve each group's albums the way the current API does, without ``album_group``."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        ids = groups[request.url.params["include_groups"]]
+        items = [{"id": album_id, "album_type": "album"} for album_id in ids]
+        return httpx.Response(200, json={"items": items, "next": None})
+
+    return respond
+
+
 @respx.mock
-async def test_artist_albums_yield_links_with_their_group(
-    gateway: SpotifyCatalogGateway, spotify_fixture: Fixture
+async def test_each_group_is_walked_by_itself_and_names_its_albums(
+    gateway: SpotifyCatalogGateway,
 ) -> None:
+    """The listing need not say which group an album is in, and its type cannot tell."""
     route = respx.get(f"{BASE_URL}/artists/{ARTIST_ID}/albums").mock(
-        return_value=httpx.Response(200, json=spotify_fixture("artist_albums_page"))
+        side_effect=album_listing({"album": ["own"], "appears_on": ["guest"]})
     )
 
     links = [
@@ -113,10 +125,28 @@ async def test_artist_albums_yield_links_with_their_group(
     ]
 
     assert [(link.album_source_id.value, link.album_group) for link in links] == [
-        (ALBUM_ID, AlbumGroup.album),
-        ("0000000000000000000009", AlbumGroup.appears_on),
+        ("own", AlbumGroup.album),
+        ("guest", AlbumGroup.appears_on),
     ]
-    assert route.calls.last.request.url.params["include_groups"] == "album,appears_on"
+    assert route.call_count == 2
+
+
+@respx.mock
+async def test_an_album_in_two_groups_is_the_artists_own_whatever_the_order_asked(
+    gateway: SpotifyCatalogGateway,
+) -> None:
+    route = respx.get(f"{BASE_URL}/artists/{ARTIST_ID}/albums").mock(
+        side_effect=album_listing({"single": ["both"], "appears_on": ["both", "guest"]})
+    )
+    groups = [AlbumGroup.appears_on, AlbumGroup.single, AlbumGroup.appears_on]
+
+    links = [link async for link in gateway.iter_artist_albums(ARTIST_ID, groups)]
+
+    assert [(link.album_source_id.value, link.album_group) for link in links] == [
+        ("both", AlbumGroup.single),
+        ("guest", AlbumGroup.appears_on),
+    ]
+    assert route.call_count == 2
 
 
 @respx.mock

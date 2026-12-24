@@ -5,7 +5,6 @@ from datetime import date
 
 from uyecat.domain.models import (
     Album,
-    AlbumGroup,
     AlbumType,
     Artist,
     ArtistCredit,
@@ -28,7 +27,6 @@ from uyecat.infra.spotify.schemas import (
     ImageSchema,
     PlaylistSchema,
     RestrictionSchema,
-    SimplifiedAlbumSchema,
     SimplifiedArtistSchema,
     SimplifiedTrackSchema,
     TrackSchema,
@@ -78,7 +76,7 @@ def _restriction(restrictions: RestrictionSchema | None) -> RestrictionReason | 
     return _coerce(RestrictionReason, restrictions.reason, RestrictionReason.unknown)
 
 
-def _coerce[E: RestrictionReason | AlbumType | AlbumGroup | ReleaseDatePrecision](
+def _coerce[E: RestrictionReason | AlbumType | ReleaseDatePrecision](
     enum: type[E],
     value: str,
     fallback: E,
@@ -208,13 +206,6 @@ def to_album(schema: AlbumBaseSchema) -> Album | None:
         ),
         tracks_total=paging.total if paging else None,
     )
-
-
-def to_album_group(schema: SimplifiedAlbumSchema, album: Album) -> AlbumGroup:
-    """Use the explicit ``album_group`` when present, else fall back to the album type."""
-    if schema.album_group:
-        return _coerce(AlbumGroup, schema.album_group, AlbumGroup.album)
-    return _coerce(AlbumGroup, album.album_type.value, AlbumGroup.album)
 
 
 def to_track(schema: SimplifiedTrackSchema, album_source_id: SourceId) -> Track | None:

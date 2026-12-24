@@ -113,7 +113,7 @@ class AlbumBaseSchema(SpotifySchema):
 
 
 class SimplifiedAlbumSchema(AlbumBaseSchema):
-    album_group: str | None = None
+    """An album as listings and searches return it."""
 
 
 class LinkedTrackSchema(SpotifySchema):

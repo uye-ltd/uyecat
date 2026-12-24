@@ -6,7 +6,6 @@ import pytest
 
 from uyecat.domain.models import (
     Album,
-    AlbumGroup,
     AlbumType,
     Artist,
     ReleaseDatePrecision,
@@ -122,23 +121,6 @@ def test_simplified_album_leaves_full_only_fields_empty(spotify_fixture: Fixture
     assert album.popularity is None
     assert album.copyrights == ()
     assert album.external_ids.upc is None
-
-
-def test_album_group_prefers_the_explicit_value(spotify_fixture: Fixture) -> None:
-    page = spotify_fixture("artist_albums_page")
-    schema = SimplifiedAlbumSchema.model_validate(page["items"][1])
-    album = album_of(schema)
-
-    assert mappers.to_album_group(schema, album) is AlbumGroup.appears_on
-
-
-def test_album_group_falls_back_to_the_album_type(spotify_fixture: Fixture) -> None:
-    page = spotify_fixture("artist_albums_page")
-    payload = dict(page["items"][1])
-    del payload["album_group"]
-    schema = SimplifiedAlbumSchema.model_validate(payload)
-
-    assert mappers.to_album_group(schema, album_of(schema)) is AlbumGroup.compilation
 
 
 def test_full_track_maps_isrc_and_popularity(spotify_fixture: Fixture) -> None:
