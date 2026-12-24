@@ -4,7 +4,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class ApiModel(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    # Discogs data must not be shown, and a validation error ends up in the log.
+    model_config = ConfigDict(frozen=True, extra="ignore", hide_input_in_errors=True)
 
     @model_validator(mode="before")
     @classmethod

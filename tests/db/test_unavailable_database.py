@@ -5,6 +5,7 @@ import socket
 import pytest
 from pydantic import SecretStr
 from sqlalchemy import make_url, text
+from sqlalchemy.exc import DBAPIError
 from typer.testing import CliRunner
 
 from uyecat.cli.app import app
@@ -71,5 +72,22 @@ async def test_a_dropped_connection_is_reported_without_the_statement(postgres_d
             with pytest.raises(DatabaseUnavailableError, match="lost the connection") as caught:
                 await victim.execute(text("SELECT :secret"), {"secret": "stored content"})
             assert "stored content" not in str(caught.value)
+    finally:
+        await engine.dispose()
+
+
+async def test_a_failed_statement_is_reported_without_its_parameters(postgres_dsn: str) -> None:
+    """They hold what is stored, and an unexpected error ends up in the log or a traceback."""
+    engine = create_engine(
+        DbSettings(_env_file=None, url=postgres_dsn)  # type: ignore[call-arg]
+    )
+    try:
+        async with engine.connect() as connection:
+            with pytest.raises(DBAPIError, match="division by zero") as caught:
+                await connection.execute(
+                    text("SELECT 1/0, CAST(:secret AS text)"), {"secret": "stored content"}
+                )
+        assert "stored content" not in str(caught.value)
+        assert "SELECT 1/0" in str(caught.value)
     finally:
         await engine.dispose()

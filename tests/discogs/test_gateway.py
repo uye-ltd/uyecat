@@ -1,3 +1,5 @@
+import traceback
+
 import httpx
 import pytest
 import respx
@@ -199,3 +201,25 @@ async def test_an_unexpected_shape_is_an_api_error(gateway: DiscogsApiGateway) -
 
     with pytest.raises(DiscogsApiError, match="unexpected response shape: artists"):
         await gateway.get_release(5)
+
+
+@respx.mock
+async def test_the_traceback_of_an_unexpected_shape_does_not_quote_the_answer(
+    gateway: DiscogsApiGateway,
+) -> None:
+    """The scrape logs it with ``log.exception``, and Discogs data must not be shown."""
+    respx.get(url__regex=r".*/releases/\d+$").respond(
+        json={
+            "id": "stored content",
+            "artists": "stored content",
+            "tracklist": [{"title": ["stored content"]}],
+            "formats": [{"qty": ["stored content"], "descriptions": {"stored content": 1}}],
+        }
+    )
+
+    with pytest.raises(DiscogsApiError) as caught:
+        await gateway.get_release(5)
+
+    logged = "".join(traceback.format_exception(caught.value))
+    assert "ReleaseSchema" in logged  # the validation error is in the chain
+    assert "stored content" not in logged

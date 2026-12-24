@@ -20,6 +20,8 @@ def create_engine(settings: DbSettings) -> AsyncEngine:
         pool_size=settings.pool_size,
         max_overflow=settings.max_overflow,
         pool_pre_ping=True,
+        # They hold what is stored, Discogs data included, and errors end up in the log.
+        hide_parameters=True,
     )
     report_unavailable(engine.sync_engine)
     return engine

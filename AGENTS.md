@@ -370,7 +370,9 @@ The lifecycle (`app/tasks.py`) works on the narrow `TaskUnitOfWork` port, so eve
 `run.commit(uow)` writes them with the data. Never report the working counters, only the task's.
 `catalog build` writes its task in transactions of its own, or a failed build would leave no trace.
 Outside Spotify an unexpected exception is stored by type only (`describe_safely`): its text may
-quote stored Discogs content. `task resume` picks the context by `source`; `--force` restarts a
+quote stored Discogs content. The engine's `hide_parameters` and the Discogs schemas'
+`hide_input_in_errors` keep values out of logged SQL and validation errors, though the detail
+Postgres itself adds to an error can still name a row. `task resume` picks the context by `source`; `--force` restarts a
 listing once per task (the `listing_restarted` counter), not once per attempt. Queries for
 `deepen` and `library status` filter on `source = 'spotify'`, since kinds are shared.
 
