@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from logging.config import fileConfig
 
 from alembic import context
@@ -19,7 +20,9 @@ from uyecat.infra.db.engine import report_unavailable
 from uyecat.infra.db.models import Base
 
 config = context.config
-if config.config_file_name is not None:
+# alembic.ini sets up logging for the `alembic` command. Inside the CLI it is already set up, and
+# `fileConfig` would replace its handlers and disable its loggers.
+if config.config_file_name is not None and not logging.getLogger().handlers:
     fileConfig(config.config_file_name)
 
 # Tests pre-set the URL on the Config object; otherwise it comes from the app settings.
