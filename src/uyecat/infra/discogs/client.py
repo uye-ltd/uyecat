@@ -46,15 +46,11 @@ class DiscogsHttpClient(RetryingHttpClient):
             source="discogs",
             policy=RetryPolicy(settings.max_retries, settings.backoff_base, settings.backoff_max),
             max_retry_after=settings.max_retry_after,
-            bucket=bucket or AsyncTokenBucket(settings.rate_per_minute / RATE_WINDOW, 1.0),
+            bucket=bucket or AsyncTokenBucket(settings.requests_per_minute / RATE_WINDOW, 1.0),
             sleep=sleep,
             now=now,
         )
         self._settings = settings
-
-    @property
-    def has_token(self) -> bool:
-        return self._settings.has_token
 
     async def get(self, path: str, params: QueryParams | None = None) -> dict[str, Any]:
         """GET a resource, retrying throttled and transient failures."""

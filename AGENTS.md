@@ -322,7 +322,9 @@ separate spaces). That progress belongs to the master, not to the target, so `li
 lists for this target what other walks have read. A 404 on a release or master sets `gone_at` and it
 is not asked again until `--force`. A 404 in the middle of a listing closes it and the run ends
 `partial` with `listing_pages_missing`. Only role `Main` is collected unless `--all-roles`. Each run
-is a task in `ops.tasks`; `discogs.sync_state` is only the bookmark. Discogs data is stored, never displayed; see `docs/discogs_api.md`.
+is a task in `ops.tasks`; `discogs.sync_state` is only the bookmark. Discogs refuses anonymous
+requests, so `discogs_context` fails without a token, before a task exists; pass `needs_token=False`
+for offline work. Discogs data is stored, never displayed; see `docs/discogs_api.md`.
 
 ### Catalog
 
@@ -350,7 +352,7 @@ text, JSON, errors and logs. See `docs/catalog.md`.
 Native PG enums. Parents are upserted with
 `ON CONFLICT DO UPDATE`; child collections (images, copyrights, credits, markets, genres) are
 deleted and re-inserted for the parents being written. Rows shared between runs go out sorted by
-their key (`_upsert`, `IdentityResolver`): two runs storing the same artists in different orders
+their key (`_upsert`, `_insert_stubs`, `IdentityResolver`): two runs storing the same artists in different orders
 would deadlock otherwise. Collaborator placeholders use
 `ON CONFLICT DO UPDATE ... WHERE is_stub`, so they never overwrite a fully scraped artist. `raw_payloads` keeps the
 verbatim JSON, and `uyecat backfill` replays it through the current mappers with no API

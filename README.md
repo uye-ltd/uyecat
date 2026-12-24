@@ -29,6 +29,9 @@ cp .env.example .env
 # fill in UYECAT_CLIENT_ID and UYECAT_CLIENT_SECRET
 ```
 
+The `discogs` commands also need `UYECAT_DISCOGS_TOKEN`, a personal access token from
+[discogs.com/settings/developers](https://www.discogs.com/settings/developers).
+
 `.env` is git-ignored. Every setting is documented in [`.env.example`](.env.example).
 
 ### 3. Authorize (only for `library` commands)
@@ -71,7 +74,7 @@ uv run uyecat scrape artist "Radiohead"
 | `scrape label <name>` | A label's albums, confirmed against each album's own `label` |
 | `discogs artist <id>` | An artist's releases from Discogs (Main role; masters expand to all editions) into the `discogs` schema |
 | `discogs label <id>` | A label's releases from Discogs |
-| `discogs search artist\|label <query>` | Live Discogs search, IDs only; needs `UYECAT_DISCOGS_TOKEN`, writes nothing |
+| `discogs search artist\|label <query>` | Live Discogs search, IDs only; writes nothing |
 | `bandcamp account <url>` / `bandcamp release <url>` | A band or label's listing and releases, or one album or track URL |
 | `bandcamp artist <name>` / `bandcamp label <name>` | Search Bandcamp by name and collect the account plus an artist's releases across other accounts |
 | `bandcamp search artist\|label <query>` | Search Bandcamp accounts live; prints ids and URLs, writes nothing |

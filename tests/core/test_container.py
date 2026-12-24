@@ -1,15 +1,17 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from pydantic import SecretStr
 
 from tests.app.fakes import FakeTokenStore
-from tests.conftest import make_settings
+from tests.conftest import make_discogs_settings, make_settings
 from uyecat.core.container import AuthMode, app_context, discogs_context
 from uyecat.core.settings import Settings
 from uyecat.domain.discogs_ports import DiscogsGateway
 from uyecat.domain.ports import CatalogGateway, CatalogRepository
 from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
+from uyecat.infra.discogs.errors import DiscogsAuthError
 from uyecat.infra.discogs.gateway import DiscogsApiGateway
 from uyecat.infra.spotify.errors import SpotifyAuthError
 from uyecat.infra.spotify.gateway import SpotifyCatalogGateway
@@ -64,7 +66,7 @@ async def test_a_user_context_needs_a_login_even_without_scopes(
 
 
 async def test_the_discogs_context_needs_no_spotify_credentials() -> None:
-    settings = make_settings()
+    settings = make_settings(discogs=make_discogs_settings(token=SecretStr("x")))
     assert not settings.api.has_credentials
 
     async with discogs_context(settings) as context:
@@ -72,4 +74,16 @@ async def test_the_discogs_context_needs_no_spotify_credentials() -> None:
         gateway: DiscogsGateway = context.gateway
         assert gateway is not None
         assert isinstance(context.uow_factory(), SqlAlchemyDiscogsUnitOfWork)
+        assert context.settings is settings
+
+
+@pytest.mark.parametrize("token", ["", "  "])
+async def test_the_discogs_context_needs_a_token_unless_told_otherwise(token: str) -> None:
+    settings = make_settings(discogs=make_discogs_settings(token=SecretStr(token)))
+
+    with pytest.raises(DiscogsAuthError, match="UYECAT_DISCOGS_TOKEN"):
+        async with discogs_context(settings):
+            pytest.fail("opened without a token")
+
+    async with discogs_context(settings, needs_token=False) as context:
         assert context.settings is settings

@@ -4,13 +4,10 @@ import httpx
 import pytest
 import respx
 
-from tests.conftest import make_discogs_settings
 from tests.discogs.conftest import BASE_URL, FROZEN_NOW, load
 from uyecat.domain.discogs import DiscogsEntityType, DiscogsTarget
-from uyecat.infra.discogs.client import DiscogsHttpClient
 from uyecat.infra.discogs.errors import (
     DiscogsApiError,
-    DiscogsAuthError,
     DiscogsNotFoundError,
 )
 from uyecat.infra.discogs.gateway import DiscogsApiGateway
@@ -164,19 +161,6 @@ async def test_search_sends_the_query_and_type(gateway: DiscogsApiGateway) -> No
     assert (params["q"], params["type"]) == ("Aphex Twin", "artist")
     assert [h.id for h in hits] == [45]
     assert hits[0].kind is DiscogsTarget.artist
-
-
-@respx.mock
-async def test_search_without_a_token_fails_before_any_request(
-    http: httpx.AsyncClient,
-) -> None:
-    route = respx.get(f"{BASE_URL}/database/search")
-    anonymous = DiscogsApiGateway(DiscogsHttpClient(http, make_discogs_settings()))
-
-    with pytest.raises(DiscogsAuthError, match="UYECAT_DISCOGS_TOKEN"):
-        await anonymous.search(DiscogsTarget.label, "Warp")
-
-    assert route.call_count == 0
 
 
 @respx.mock

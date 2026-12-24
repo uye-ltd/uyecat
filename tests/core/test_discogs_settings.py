@@ -5,13 +5,13 @@ from tests.conftest import make_discogs_settings, make_settings
 from uyecat.core.settings import DiscogsSettings
 
 
-def test_defaults_without_a_token() -> None:
+def test_defaults() -> None:
     settings = make_discogs_settings()
 
     assert not settings.has_token
     assert settings.base_url == "https://api.discogs.com"
     assert settings.user_agent == ""
-    assert settings.rate_per_minute == 25
+    assert settings.requests_per_minute == 60
     assert settings.store_raw_payloads
 
 
@@ -24,7 +24,7 @@ def test_variables_use_the_discogs_prefix(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert settings.token.get_secret_value() == "abc"
     assert settings.has_token
-    assert settings.rate_per_minute == 60  # blank means "the default for this token"
+    assert settings.requests_per_minute == 60  # blank means the default, as in older .env files
     assert not settings.store_raw_payloads
     assert "abc" not in repr(settings)
 

@@ -4,11 +4,12 @@ Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
 
 ## Limits
 
-- **25 requests a minute without a token, 60 with one.** The default rate follows
-  `UYECAT_DISCOGS_TOKEN`; `..._REQUESTS_PER_MINUTE` overrides it. A 429 is retried after
+- **A token is required.** Discogs answers 401 to anonymous requests, listings included (checked on
+  2026-12-24). Without `UYECAT_DISCOGS_TOKEN` every `discogs` command, and `task resume` of a
+  Discogs task, fails before any request and leaves no task.
+- **60 requests a minute**, set by `UYECAT_DISCOGS_REQUESTS_PER_MINUTE`. A 429 is retried after
   its `Retry-After` (a full minute when there is none); a longer wait than
   `..._MAX_RETRY_AFTER` stops the run as `partial` instead of sleeping.
-- `/database/search` needs a token. `discogs search` fails before any request without one.
 - Pages hold at most 100 items (`per_page`).
 - Discogs has refused User-Agents that name a tool, so httpx's own is kept unless
   `..._USER_AGENT` is set. The token travels only in the `Authorization` header and is never

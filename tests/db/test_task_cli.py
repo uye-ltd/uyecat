@@ -23,6 +23,7 @@ from tests.db.test_bandcamp_cli import _reset
 from uyecat.app.stop import NO_LIMITS, RunLimits, StopController
 from uyecat.cli.app import app
 from uyecat.core.container import BandcampContext, DiscogsContext
+from uyecat.core.container import discogs_context as real_discogs_context
 from uyecat.core.settings import DbSettings, Settings
 from uyecat.domain.errors import ScraperError
 from uyecat.domain.models import TaskKind, TaskSource, TaskStatus
@@ -149,6 +150,38 @@ def test_a_stopped_discogs_run_is_listed_shown_and_resumed_as_one_task(
     shown = cli("task", "show", started["task_id"])
     assert shown["entity_counts"] == {"artist": 1, "master": 2, "release": 5}
     assert "already succeeded" in cli("task", "resume", started["task_id"], code=1)
+
+
+def test_without_a_token_no_discogs_task_is_created_or_reopened(
+    cli: Cli, database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    task_id = asyncio.run(
+        _save(
+            database,
+            source=TaskSource.discogs,
+            kind=TaskKind.label,
+            target="7",
+            status=TaskStatus.partial,
+            params={},
+        )
+    )
+    before = cli("task", "show", str(task_id))
+    base = make_settings()
+    settings = Settings(
+        api=base.api,
+        db=DbSettings(_env_file=None, url=database),  # type: ignore[call-arg]
+        scrape=base.scrape,
+        discogs=base.discogs,
+        bandcamp=base.bandcamp,
+    )
+    monkeypatch.setattr("uyecat.cli.runner.get_settings", lambda: settings)
+    monkeypatch.setattr("uyecat.cli.runner.discogs_context", real_discogs_context)
+
+    for command in (["discogs", "artist", "1"], ["task", "resume", str(task_id)]):
+        assert "UYECAT_DISCOGS_TOKEN" in cli(*command, code=1)
+
+    assert cli("task", "list")["total"] == 1
+    assert cli("task", "show", str(task_id)) == before
 
 
 def test_task_output_for_discogs_holds_no_content_and_no_token(

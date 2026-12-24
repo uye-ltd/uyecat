@@ -21,7 +21,6 @@ from uyecat.infra.discogs import mappers
 from uyecat.infra.discogs.client import DiscogsHttpClient
 from uyecat.infra.discogs.errors import (
     DiscogsApiError,
-    DiscogsAuthError,
     DiscogsNotFoundError,
 )
 from uyecat.infra.discogs.schemas import (
@@ -39,11 +38,6 @@ log = structlog.get_logger(__name__)
 
 # The most the API serves per page.
 MAX_PER_PAGE = 100
-
-SEARCH_NEEDS_CONFIG = (
-    "`discogs search` needs a token: set UYECAT_DISCOGS_TOKEN "
-    "(a personal access token from discogs.com/settings/developers)"
-)
 
 
 def _parse[S: BaseModel](schema: type[S], payload: dict[str, Any], path: str) -> S:
@@ -143,8 +137,6 @@ class DiscogsApiGateway:
     async def search(
         self, kind: DiscogsTarget, query: str, *, limit: int = 10
     ) -> list[DiscogsSearchHit]:
-        if not self._client.has_token:
-            raise DiscogsAuthError(SEARCH_NEEDS_CONFIG)
         payload = await self._client.get(
             "/database/search",
             {"q": query, "type": kind.value, "per_page": min(max(limit, 1), MAX_PER_PAGE)},

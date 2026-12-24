@@ -93,8 +93,7 @@ class DbSettings(BaseSettings):
         return url.render_as_string(hide_password=False)
 
 
-ANONYMOUS_DISCOGS_RATE = 25
-TOKEN_DISCOGS_RATE = 60
+DISCOGS_RATE = 60
 
 
 class DiscogsSettings(BaseSettings):
@@ -102,8 +101,8 @@ class DiscogsSettings(BaseSettings):
 
     token: SecretStr = SecretStr("")
     base_url: str = "https://api.discogs.com"
-    # Discogs allows 25 requests a minute without a token and 60 with one; unset picks that.
-    requests_per_minute: int | None = Field(default=None, ge=1)
+    # What Discogs allows with a token. Without one it refuses every request.
+    requests_per_minute: int = Field(default=DISCOGS_RATE, ge=1)
     timeout: float = 30.0
     max_retries: int = Field(default=5, ge=0)
     backoff_base: float = Field(default=1.0, gt=0)
@@ -125,18 +124,12 @@ class DiscogsSettings(BaseSettings):
     @classmethod
     def _blank_rate_is_default(cls, value: object) -> object:
         if isinstance(value, str) and not value.strip():
-            return None
+            return DISCOGS_RATE
         return value
 
     @property
     def has_token(self) -> bool:
         return bool(self.token.get_secret_value().strip())
-
-    @property
-    def rate_per_minute(self) -> int:
-        if self.requests_per_minute is not None:
-            return self.requests_per_minute
-        return TOKEN_DISCOGS_RATE if self.has_token else ANONYMOUS_DISCOGS_RATE
 
 
 class BandcampSettings(BaseSettings):

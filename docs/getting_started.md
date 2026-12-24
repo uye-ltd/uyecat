@@ -39,6 +39,16 @@ one-time browser login — see [Authorization](auth.md):
 uv run uyecat auth login --scope user-follow-read --scope user-library-read
 ```
 
+## Discogs token
+
+The `discogs` commands need a personal access token from
+[discogs.com/settings/developers](https://www.discogs.com/settings/developers), since Discogs refuses
+anonymous requests. Spotify credentials are not needed for them.
+
+```dotenv
+UYECAT_DISCOGS_TOKEN=...
+```
+
 ## Running everything in containers
 
 ```bash

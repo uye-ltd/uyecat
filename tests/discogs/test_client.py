@@ -55,12 +55,6 @@ async def test_no_token_sends_no_authorization_header(
     assert "Authorization" not in route.calls.last.request.headers
 
 
-def test_rate_defaults_follow_the_token() -> None:
-    assert make_discogs_settings().rate_per_minute == 25
-    assert make_discogs_settings(token=SecretStr("x")).rate_per_minute == 60
-    assert make_discogs_settings(token=SecretStr("x"), requests_per_minute=10).rate_per_minute == 10
-
-
 def test_default_user_agent_is_httpx_own_and_override_is_honoured() -> None:
     assert "discogs" not in build_http_client(make_discogs_settings()).headers["User-Agent"].lower()
     custom = build_http_client(make_discogs_settings(user_agent="agent/1"))

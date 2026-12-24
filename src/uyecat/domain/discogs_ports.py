@@ -208,5 +208,5 @@ class DiscogsGateway(Protocol):
     async def search(
         self, kind: DiscogsTarget, query: str, *, limit: int = 10
     ) -> list[DiscogsSearchHit]:
-        """Search artists or labels. Needs a token; fails before any request without one."""
+        """Search artists or labels live."""
         ...

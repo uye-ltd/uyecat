@@ -35,6 +35,7 @@ from uyecat.infra.db.token_store import SqlAlchemyTokenStore
 from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
 from uyecat.infra.discogs.client import DiscogsHttpClient
 from uyecat.infra.discogs.client import build_http_client as build_discogs_http_client
+from uyecat.infra.discogs.errors import DiscogsAuthError
 from uyecat.infra.discogs.gateway import DiscogsApiGateway
 from uyecat.infra.spotify.auth import ClientCredentialsTokenProvider
 from uyecat.infra.spotify.client import (
@@ -63,6 +64,12 @@ __all__ = [
     "catalog_context",
     "discogs_context",
 ]
+
+
+DISCOGS_NEEDS_CONFIG = (
+    "Discogs commands need a token: set UYECAT_DISCOGS_TOKEN "
+    "(a personal access token from discogs.com/settings/developers)"
+)
 
 
 class AuthMode(StrEnum):
@@ -165,8 +172,15 @@ async def discogs_context(
     settings: Settings,
     *,
     limits: RunLimits = NO_LIMITS,
+    needs_token: bool = True,
 ) -> AsyncIterator[DiscogsContext]:
-    """Build the Discogs client and database session factory, closing both on exit."""
+    """Build the Discogs client and database session factory, closing both on exit.
+
+    Pass ``needs_token=False`` for work that sends no requests.
+    """
+    if needs_token and not settings.discogs.has_token:
+        # Fail before a task row is written or reopened: Discogs answers no request without one.
+        raise DiscogsAuthError(DISCOGS_NEEDS_CONFIG)
     http = build_discogs_http_client(settings.discogs)
     engine = create_engine(settings.db)
     try:
