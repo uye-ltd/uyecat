@@ -145,6 +145,10 @@ def deepen(
 ) -> None:
     """Walk the full catalogue of artists your library already pointed at.
 
+    Those are the artists seen by a library sweep or by your own `scrape artist`. Artists met
+    while deepening somebody else are stored but not deepened, so repeated runs come to an end.
+    To walk one of them, run `scrape artist`.
+
     This is the slow half of a sweep, so its defaults are the cheap ones. Unlike
     `scrape artist` it does **not** fetch each track individually: that buys only ISRC and
     popularity, and at this scale it is the difference between thousands of requests and

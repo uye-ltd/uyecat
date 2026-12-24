@@ -294,9 +294,15 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
     ) -> CompoundSelect[tuple[int]]:
         """Artist ids a Spotify task of these kinds saw, narrowed to the credits of *scope*.
 
-        Other sources share the journal, and some of the kinds, but not these entities.
+        Other sources share the journal, and some of the kinds, but not these entities. What a
+        child task saw does not count: it was reached by deepening somebody else, and owing it
+        would let every run add artists for the next one.
         """
-        from_sources = and_(TaskRow.source == TaskSource.spotify, TaskRow.kind.in_(sources))
+        from_sources = and_(
+            TaskRow.source == TaskSource.spotify,
+            TaskRow.kind.in_(sources),
+            TaskRow.parent_id.is_(None),
+        )
         album_credits = (
             select(AlbumArtistRow.artist_id)
             .join(

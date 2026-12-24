@@ -169,6 +169,7 @@ uv run uyecat library deepen --from saved-albums           # tomorrow: the next 
 
 - `--from followed|saved-tracks|saved-albums|playlists|artists|all` — where the artists were seen.
   Repeatable. The selection is a query over provenance, so it works days after the sweep.
+  `artists` are the ones you ran `scrape artist` for, with those on their releases.
 - `--artists primary|all` — `primary` is the act a release is credited to; `all` adds features and
   album collaborators. An artist a task enumerated in its own right, such as one you follow,
   counts either way.
@@ -183,7 +184,9 @@ uv run uyecat library deepen --from saved-albums           # tomorrow: the next 
 `library status` and `--dry-run` size the job from walks already done rather than a guess,
 so they print a dash until at least one artist has been walked.
 
-Each artist becomes an `artist_catalog` child task of the deepen task.
+Each artist becomes an `artist_catalog` child task of the deepen task. What only such child tasks
+saw is stored but never owed, so the depth stays the same and repeated runs come to an end. To go
+deeper from one of those artists, run `scrape artist` for it.
 
 ## Inspecting the result
 

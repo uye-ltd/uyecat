@@ -99,7 +99,9 @@ A CHECK allows exactly these pairs. A new kind needs a migration of that CHECK a
   still in the history.
 
 `parent_id` links each full artist scrape to the deepening task that selected it. An interrupted
-`library deepen` therefore keeps the artists it finished, each with its own status and counters.
+`library deepen` therefore keeps the artists it finished, each with its own status and counters. It is
+also what tells an artist asked for from one met on the way: `library deepen` takes no artists from
+tasks with a parent.
 
 The journal is history. Where a collection goes on from is the business of `discogs.sync_state` and
 `bandcamp.sync_state`.

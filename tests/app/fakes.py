@@ -335,12 +335,11 @@ class FakeCatalogRepository:
         stale_before: datetime,
         profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
     ) -> list[SourceId]:
-        kinds = {task.kind for task in self.tasks if task.kind in set(sources)}
-        by_task = {task.id: task.kind for task in self.tasks}
+        chosen = {t.id for t in self.tasks if t.kind in set(sources) and t.parent_id is None}
         links = [
             link
             for link in self.entity_links.values()
-            if link.entity_type is EntityType.artist and by_task.get(link.task_id) in kinds
+            if link.entity_type is EntityType.artist and link.task_id in chosen
         ]
         enumerated = {
             link.entity_id

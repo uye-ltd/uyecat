@@ -229,7 +229,8 @@ satisfies structurally.
 
 `DeepenUseCase` counts and pages artists with SQL queries over `task_entities` joined to credit
 position. A fixed stale cutoff and upper artist id bound keep each attempt bounded while allowing
-deepening to run days later, from any source, in slices.
+deepening to run days later, from any source, in slices. Tasks with a `parent_id` are not sources:
+an artist seen only while deepening another is never owed, or every run would add to the queue.
 
 ### Labels
 

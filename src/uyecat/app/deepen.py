@@ -6,7 +6,9 @@ requests and days of quota. Tying them to one flag meant every attempt at the sl
 paid for the fast half again.
 
 Which artists are owed is answered by a query over provenance rather than by a list
-carried out of the sweep, so this can run days later, from any source, in slices.
+carried out of the sweep, so this can run days later, from any source, in slices. The query
+passes over the child tasks of earlier deepenings, so the depth stays the same however often it
+runs: the artists found while deepening somebody are stored, not deepened in their turn.
 """
 
 from collections import Counter
@@ -50,7 +52,7 @@ log = structlog.get_logger(__name__)
 
 DEFAULT_STALE_AFTER = timedelta(days=30)
 
-# Every task kind that can put an artist in front of us.
+# The task kinds `--from` can name. A label scrape is not among them.
 ALL_SOURCES: tuple[TaskKind, ...] = (
     TaskKind.followed_artists,
     TaskKind.saved_tracks,
