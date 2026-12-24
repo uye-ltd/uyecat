@@ -6,7 +6,7 @@ from rich.table import Table
 from typer import Context, Option, Typer
 
 from uyecat.cli.runner import resolve_format, run_with_context
-from uyecat.core.container import AppContext, AuthMode
+from uyecat.core.container import AppContext
 from uyecat.infra.spotify import pkce
 from uyecat.infra.spotify.callback import wait_for_code
 from uyecat.infra.spotify.errors import SpotifyAuthError
@@ -62,7 +62,7 @@ def login(
         )
         return await context.user_tokens.exchange_code(code, challenge, settings.redirect_uri)
 
-    token = run_with_context(handler, auth=AuthMode.user)
+    token = run_with_context(handler)
     render_output(_payload(token), fmt, text_render=lambda: _render(token, "Logged in"))
 
 

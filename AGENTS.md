@@ -159,15 +159,16 @@ Configuration page, so keep the `NAME=value  # description` format.
 ### Authorization
 
 Two modes, chosen per command by `app_context(settings, auth=..., scopes=...)`:
-`scrape`/`search`/`show`/`db` run app-only (Client Credentials); `library`/`auth` run as the user
+`scrape`/`search`/`show`/`db`/`auth` run app-only (Client Credentials); `library` runs as the user
 (Authorization Code with PKCE, no client secret). A user token also works for catalog endpoints,
 so a deep library sweep needs one client, not two.
 
 Scopes are declared per command and checked **eagerly in `app_context`**, before a task row
-exists — a missing consent is not a failed scrape. The token lives in `oauth_tokens` in the same
-database, which is why containers need no extra plumbing, and `db reset` carries it across,
-together with `catalog.match_decisions`: both are copied to the schema `db_reset_stash` first and
-restored from it, so a failed reset loses neither (`infra/db/reset_stash.py`).
+exists — a missing consent is not a failed scrape. So is the login itself, for `deepen` and its
+resume, which need no scope. The token lives in `oauth_tokens` in the same database, which is why
+containers need no extra plumbing, and `db reset` carries it across, together with
+`catalog.match_decisions`: both are copied to the schema `db_reset_stash` first and restored from it,
+so a failed reset loses neither (`infra/db/reset_stash.py`).
 See `docs/auth.md` before touching `user_auth.py`, `pkce.py` or `callback.py`.
 
 ### Spotify API constraints

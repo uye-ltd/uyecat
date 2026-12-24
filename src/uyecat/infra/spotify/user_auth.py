@@ -220,5 +220,6 @@ def scope_flags(scopes: Sequence[str]) -> str:
 
 def _login_hint(problem: str, scopes: Sequence[str]) -> str:
     """Pair the problem with the exact command that fixes it."""
-    command = " ".join(filter(None, ["uyecat auth login", scope_flags(scopes)]))
-    return f"{problem}; run `{command}`"
+    # A login takes at least one scope, also where the command itself needs none.
+    flags = scope_flags(scopes or ("user-library-read",))
+    return f"{problem}; run `uyecat auth login {flags}`"

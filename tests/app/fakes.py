@@ -836,10 +836,8 @@ class FakeUserTokens:
         return token
 
 
-def require_scopes(store: FakeTokenStore, client_id: str, scopes: Sequence[str]) -> None:
-    """Make the check the real provider makes lazily, so CLI tests see the same error."""
-    if not scopes:
-        return
+def require_login(store: FakeTokenStore, client_id: str, scopes: Sequence[str]) -> None:
+    """Make the check the real context makes on opening, so CLI tests see the same error."""
     token = store.tokens.get(client_id)
     if token is None:
         raise SpotifyAuthError(f"not logged in; run `uyecat auth login {scope_flags(scopes)}`")

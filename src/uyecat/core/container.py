@@ -69,7 +69,7 @@ class AuthMode(StrEnum):
     """Which authorization a command runs under.
 
     ``user`` also covers the catalog endpoints, so a deep library sweep needs only one
-    client rather than two.
+    client rather than two. It takes a stored login, so ``auth login`` itself runs as ``app``.
     """
 
     app = "app"
@@ -119,8 +119,8 @@ async def app_context(
             if auth is AuthMode.user
             else ClientCredentialsTokenProvider(http, settings.api)
         )
-        if auth is AuthMode.user and scopes:
-            # Fail before a task row is written: missing consent is not a scrape failure.
+        if auth is AuthMode.user:
+            # Fail before a task row is written: a missing login or consent is not a scrape failure.
             await user_tokens.token()
         client = SpotifyHttpClient(http, tokens, settings.api)
         stop = StopController(limits, meter=client)

@@ -14,7 +14,7 @@ from tests.app.fakes import (
     FakeTokenStore,
     FakeUnitOfWork,
     FakeUserTokens,
-    require_scopes,
+    require_login,
 )
 from tests.conftest import make_settings
 from tests.db.factories import (
@@ -106,11 +106,12 @@ def context(
     async def fake_app_context(
         chosen: Settings,
         *,
-        auth: AuthMode = AuthMode.app,  # noqa: ARG001
+        auth: AuthMode = AuthMode.app,
         scopes: Sequence[str] = (),
         limits: RunLimits = NO_LIMITS,
     ) -> AsyncIterator[AppContext]:
-        require_scopes(token_store, settings.api.client_id, scopes)
+        if auth is AuthMode.user:
+            require_login(token_store, settings.api.client_id, scopes)
         # A fresh controller per run, so a command's budget flags actually take effect.
         yield replace(context, settings=chosen, stop=StopController(limits))
 

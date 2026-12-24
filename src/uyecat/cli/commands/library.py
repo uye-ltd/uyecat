@@ -187,8 +187,8 @@ def deepen(
 
     report = run_with_context(
         handler,
-        auth=AuthMode.user,
-        scopes=[],
+        # A dry run asks only the database.
+        auth=AuthMode.app if dry_run else AuthMode.user,
         limits=RunLimits(max_units=max_artists, max_requests=max_requests),
     )
     render_output(report.as_dict(), fmt, text_render=lambda: render_deepen(report))

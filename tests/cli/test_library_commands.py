@@ -280,6 +280,54 @@ def test_a_missing_login_writes_no_task(
     assert repository.tasks == []
 
 
+def test_deepen_without_a_login_writes_no_task(
+    runner: CliRunner, repository: FakeCatalogRepository
+) -> None:
+    """It needs no scope in particular, but it does need a login."""
+    result = runner.invoke(app, ["library", "deepen"])
+
+    assert result.exit_code == 1
+    assert "auth login" in result.output
+    assert repository.tasks == []
+
+
+def test_a_deepen_dry_run_needs_no_login(runner: CliRunner) -> None:
+    result = runner.invoke(app, ["library", "deepen", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+
+
+def test_resuming_a_deepen_without_a_login_leaves_the_task_as_it_was(
+    runner: CliRunner, repository: FakeCatalogRepository
+) -> None:
+    task = make_task(
+        kind=TaskKind.deepen,
+        status=TaskStatus.partial,
+        params={"sources": ["saved_tracks"], "scope": "primary"},
+    )
+    asyncio.run(repository.save_task(task))
+
+    result = runner.invoke(app, ["task", "resume", str(task.id)])
+
+    assert result.exit_code == 1
+    assert "auth login" in result.output
+    assert repository.tasks == [task]
+
+
+def test_auth_login_needs_no_login(
+    runner: CliRunner, token_store: FakeTokenStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def code(*_: object, **__: object) -> str:
+        return "code"
+
+    monkeypatch.setattr("uyecat.cli.commands.auth.wait_for_code", code)
+
+    result = runner.invoke(app, ["auth", "login", "--no-browser", "--scope", "user-library-read"])
+
+    assert result.exit_code == 0, result.output
+    assert "client" in token_store.tokens
+
+
 def test_a_failed_scan_exits_non_zero(
     runner: CliRunner, token_store: FakeTokenStore, repository: FakeCatalogRepository
 ) -> None:

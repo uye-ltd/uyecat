@@ -1,14 +1,19 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 
+from tests.app.fakes import FakeTokenStore
 from tests.conftest import make_settings
-from uyecat.core.container import app_context, discogs_context
+from uyecat.core.container import AuthMode, app_context, discogs_context
 from uyecat.core.settings import Settings
 from uyecat.domain.discogs_ports import DiscogsGateway
 from uyecat.domain.ports import CatalogGateway, CatalogRepository
 from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
 from uyecat.infra.discogs.gateway import DiscogsApiGateway
+from uyecat.infra.spotify.errors import SpotifyAuthError
 from uyecat.infra.spotify.gateway import SpotifyCatalogGateway
+from uyecat.infra.spotify.user_auth import UserToken
 
 
 @pytest.fixture
@@ -31,6 +36,31 @@ async def test_the_unit_of_work_exposes_the_catalog_repository(settings: Setting
 async def test_the_settings_travel_with_the_context(settings: Settings) -> None:
     async with app_context(settings) as context:
         assert context.settings is settings
+
+
+async def test_a_user_context_needs_a_login_even_without_scopes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Otherwise the run finds out on its first request, when its task exists already."""
+    settings = make_settings(client_id="client")
+    store = FakeTokenStore()
+    monkeypatch.setattr("uyecat.core.container.SqlAlchemyTokenStore", lambda _: store)
+
+    with pytest.raises(SpotifyAuthError, match=r"not logged in; run `uyecat auth login --scope \S"):
+        async with app_context(settings, auth=AuthMode.user):
+            pytest.fail("opened without a login")
+
+    now = datetime.now(UTC)
+    store.tokens["client"] = UserToken(
+        client_id="client",
+        access_token="access",
+        refresh_token="refresh",
+        expires_at=now + timedelta(hours=1),
+        scopes=("user-follow-read",),
+        obtained_at=now,
+    )
+    async with app_context(settings, auth=AuthMode.user) as context:
+        assert await context.user_tokens.token() == "access"
 
 
 async def test_the_discogs_context_needs_no_spotify_credentials() -> None:
