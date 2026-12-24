@@ -1,11 +1,15 @@
 # Authorization
 
-Two different authorizations are in play, and the command you run decides which one.
+Spotify has two authorizations, and the command you run decides which one.
 
 | Commands | Flow | Needs a login? |
 |---|---|---|
-| `scrape *`, `search *`, `show *`, `db *` | Client Credentials (app-only) | No |
+| `scrape *`, `search *` | Client Credentials (app-only) | No |
 | `library *` | Authorization Code with **PKCE** | Yes, but for `library status` and `library deepen --dry-run` |
+| `task resume` | That of the resumed task | For a `library` task |
+| `show *`, `db *`, `backfill`, `catalog *`, `task list`, `task show` | None: they only use the database | No |
+| `discogs *` | A Discogs token (`UYECAT_DISCOGS_TOKEN`), but for `backfill --source discogs` | No |
+| `bandcamp *` | None | No |
 
 The catalog is public, so scraping an artist needs nothing but the app's own credentials. Your
 library is not, so those commands act on your behalf.
