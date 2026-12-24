@@ -47,6 +47,29 @@ def _parse[S: BaseModel](schema: type[S], payload: dict[str, Any], path: str) ->
         raise DiscogsApiError(200, f"unexpected response shape: {fields}", path) from exc
 
 
+class DiscogsPayloadReader:
+    """Reads a stored response back, as ``DiscogsApiGateway`` reads a fresh one."""
+
+    def decode(
+        self, payload: DiscogsRawPayload
+    ) -> DiscogsArtist | DiscogsLabel | DiscogsRelease | None:
+        data, path = payload.payload, payload.endpoint
+        value: DiscogsArtist | DiscogsLabel | DiscogsRelease
+        try:
+            match payload.entity_type:
+                case DiscogsEntityType.artist:
+                    value = mappers.artist(_parse(ArtistSchema, data, path))
+                case DiscogsEntityType.label:
+                    value = mappers.label(_parse(LabelSchema, data, path))
+                case DiscogsEntityType.release:
+                    value = mappers.release(_parse(ReleaseSchema, data, path))
+                case DiscogsEntityType.master:
+                    return None
+        except DiscogsApiError:
+            return None
+        return value if value.id == payload.entity_id else None
+
+
 class DiscogsApiGateway:
     """Reads the Discogs API and maps it onto domain entities."""
 

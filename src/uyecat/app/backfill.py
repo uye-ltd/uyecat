@@ -19,6 +19,12 @@ from uyecat.domain.bandcamp_ports import (
     BandcampUnitOfWork,
     BandcampUnitOfWorkFactory,
 )
+from uyecat.domain.discogs import DiscogsArtist, DiscogsLabel, DiscogsRelease
+from uyecat.domain.discogs_ports import (
+    DiscogsPayloadDecoder,
+    DiscogsRepository,
+    DiscogsUnitOfWorkFactory,
+)
 from uyecat.domain.errors import BandcampParseError
 from uyecat.domain.harvest import Derived, merge
 from uyecat.domain.models import RawCursor
@@ -268,3 +274,87 @@ class BandcampBackfillUseCase:
         if release.id != payload.entity_id:
             return None
         return release
+
+
+class DiscogsBackfillUseCase:
+    """Replay stored Discogs responses through the current mappers.
+
+    The original fetch time is kept, ``gone_at`` is not touched, and no task or provenance
+    links are written. A row fetched after its response is left alone and counted as skipped;
+    only a full fetch sets that time, so a skipped row holds nothing older than the response.
+    """
+
+    def __init__(
+        self,
+        uow_factory: DiscogsUnitOfWorkFactory,
+        decoder: DiscogsPayloadDecoder,
+        *,
+        stop: StopController | None = None,
+        batch_size: int = 100,
+    ) -> None:
+        self._uow_factory = uow_factory
+        self._decoder = decoder
+        self._stop = stop or StopController()
+        self._batch_size = max(1, batch_size)
+
+    async def execute(self, *, dry_run: bool = False) -> BackfillReport:
+        async with self._uow_factory() as uow:
+            through_id = await uow.discogs.max_raw_payload_id()
+        counters: Counter[str] = Counter()
+        read = skipped = after_id = 0
+        reason: StopReason | None = None
+        while True:
+            # A failed page rolls back; earlier pages are already committed.
+            async with self._uow_factory() as uow:
+                page = await uow.discogs.raw_payload_page(
+                    after_id=after_id, through_id=through_id, limit=self._batch_size
+                )
+                if not page or (reason := self._stop.check()):
+                    break
+                for payload in page:
+                    entity = self._decoder.decode(payload)
+                    if entity is None:
+                        # Ids only: stored Discogs content must not be shown.
+                        log.warning(
+                            "unreadable discogs response skipped",
+                            row_id=payload.row_id,
+                            entity_type=payload.entity_type.value,
+                            entity_id=payload.entity_id,
+                        )
+                        skipped += 1
+                        continue
+                    stored = await uow.discogs.fetched_at(payload.entity_type, payload.entity_id)
+                    assert payload.fetched_at is not None
+                    if stored is not None and stored > payload.fetched_at:
+                        skipped += 1
+                        continue
+                    if not dry_run:
+                        await _write_discogs(
+                            uow.discogs, replace(entity, fetched_at=payload.fetched_at)
+                        )
+                    counters[f"{payload.entity_type.value}s"] += 1
+                if not dry_run:
+                    await uow.commit()
+            read += len(page)
+            last_id = page[-1].row_id
+            assert last_id is not None
+            after_id = last_id
+        return BackfillReport(
+            payloads_read=read,
+            payloads_skipped=skipped,
+            counters=dict(counters),
+            dry_run=dry_run,
+            stop_reason=reason,
+        )
+
+
+async def _write_discogs(
+    repository: DiscogsRepository, entity: DiscogsArtist | DiscogsLabel | DiscogsRelease
+) -> None:
+    match entity:
+        case DiscogsArtist():
+            await repository.upsert_artists([entity])
+        case DiscogsLabel():
+            await repository.upsert_labels([entity])
+        case DiscogsRelease():
+            await repository.upsert_release(entity)

@@ -1,6 +1,7 @@
 """Narrow Discogs repository and unit-of-work protocols. Implementations live in ``infra``."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from types import TracebackType
 from typing import Protocol, Self, runtime_checkable
 from uuid import UUID
@@ -137,6 +138,20 @@ class DiscogsRepository(Protocol):
 
     async def upsert_raw_payloads(self, payloads: Sequence[DiscogsRawPayload]) -> None: ...
 
+    async def max_raw_payload_id(self) -> int:
+        """Return the highest stored payload id, or 0."""
+        ...
+
+    async def raw_payload_page(
+        self, *, after_id: int, through_id: int, limit: int
+    ) -> list[DiscogsRawPayload]:
+        """Return payloads with ``after_id < row_id <= through_id``, in id order."""
+        ...
+
+    async def fetched_at(self, entity_type: DiscogsEntityType, entity_id: int) -> datetime | None:
+        """When the entity was last fetched; ``None`` for a stub or an unknown id."""
+        ...
+
     async def get_artist(self, artist_id: int) -> DiscogsArtist | None: ...
 
     async def get_label(self, label_id: int) -> DiscogsLabel | None: ...
@@ -172,6 +187,16 @@ class DiscogsUnitOfWorkFactory(Protocol):
     """Opens a unit of work; given a task, every entity written in it is linked to that task."""
 
     def __call__(self, task_id: UUID | None = None) -> DiscogsUnitOfWork: ...
+
+
+class DiscogsPayloadDecoder(Protocol):
+    """Maps a stored response onto the entity it describes."""
+
+    def decode(
+        self, payload: DiscogsRawPayload
+    ) -> DiscogsArtist | DiscogsLabel | DiscogsRelease | None:
+        """Return ``None`` for a response that cannot be read."""
+        ...
 
 
 class DiscogsGateway(Protocol):

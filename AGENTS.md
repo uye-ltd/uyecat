@@ -358,7 +358,9 @@ would deadlock otherwise. Collaborator placeholders use
 verbatim JSON, and `uyecat backfill` replays it through the current mappers with no API
 calls — that is what the table is for, so prefer improving a mapper plus a backfill over re-scraping.
 Raw rows carry their source and a stable `row_id`; backfill pages by `(fetched_at, row_id)` and
-commits each page independently while preserving the original fetch timestamp. `merge`
+commits each page independently while preserving the original fetch timestamp. The Discogs and
+Bandcamp replays page by `row_id` and skip rows fetched after their payload; the Discogs one reads
+responses through the `DiscogsPayloadDecoder` port (`infra/discogs/gateway.py`). `merge`
 (`domain/harvest.py`) folds a page into one `Derived`, which must store exactly what replaying its
 payloads one by one would: `tests/db/test_spotify_backfill.py` compares the two. A backfill overwrites
 rows newer than their payloads (left by a run with raw payloads off) and must not compare `fetched_at`:

@@ -207,6 +207,13 @@ comparison would skip the full album that has them. Scrape the entities again, o
 backfill over them. The Bandcamp backfill does compare, since only a whole document sets
 `fetched_at` there, and skips a document older than its row.
 
+`uyecat backfill --source discogs` replays `discogs.raw_payloads` (artists, labels and releases)
+the same way, a page per transaction, and sends no request, so it needs no token. Only a full fetch
+sets `fetched_at` in Discogs too: a row fetched after its response is skipped and counted, as is a
+response that cannot be read. A replayed row keeps its fetch time, a release recorded as gone stays
+gone, and the artists, labels and masters a release names are only stubbed where unknown. The
+report and the log carry counters and ids, never stored content.
+
 ### Simplified albums never overwrite full ones
 
 A track embeds a *simplified* album: name, type, release date, images and artists, but no `label`,

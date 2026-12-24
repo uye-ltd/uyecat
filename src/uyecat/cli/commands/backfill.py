@@ -5,10 +5,20 @@ import typer
 from rich.table import Table
 from typer import Context, Option, Typer
 
-from uyecat.app.backfill import BackfillReport, BackfillUseCase, BandcampBackfillUseCase
+from uyecat.app.backfill import (
+    BackfillReport,
+    BackfillUseCase,
+    BandcampBackfillUseCase,
+    DiscogsBackfillUseCase,
+)
 from uyecat.cli.presentation.stops import FROM_THE_START, STARTS_OVER, add_stop_row
-from uyecat.cli.runner import resolve_format, run_with_bandcamp, run_with_context
-from uyecat.core.container import AppContext, BandcampContext
+from uyecat.cli.runner import (
+    resolve_format,
+    run_with_bandcamp,
+    run_with_context,
+    run_with_discogs,
+)
+from uyecat.core.container import AppContext, BandcampContext, DiscogsContext
 from uyecat.utils.console import get_console
 from uyecat.utils.output import render_output
 
@@ -22,7 +32,7 @@ def backfill(
     ctx: Context,
     source: Annotated[
         str,
-        Option("--source", help="Which stored source to replay: spotify (default) or bandcamp."),
+        Option("--source", help="Stored source to replay: spotify (default), discogs or bandcamp."),
     ] = "spotify",
     endpoint: Annotated[
         str | None,
@@ -40,9 +50,9 @@ def backfill(
     """
     if ctx.invoked_subcommand is not None:
         return
-    if source not in ("spotify", "bandcamp"):
-        raise typer.BadParameter("source must be 'spotify' or 'bandcamp'")
-    if source == "bandcamp" and endpoint is not None:
+    if source not in ("spotify", "discogs", "bandcamp"):
+        raise typer.BadParameter("source must be 'spotify', 'discogs' or 'bandcamp'")
+    if source != "spotify" and endpoint is not None:
         raise typer.BadParameter("--endpoint applies to the Spotify backfill only")
     fmt = resolve_format(ctx)
 
@@ -55,6 +65,15 @@ def backfill(
             return await use_case.execute(dry_run=dry_run)
 
         report = run_with_bandcamp(bandcamp_handler)
+    elif source == "discogs":
+
+        async def discogs_handler(context: DiscogsContext) -> BackfillReport:
+            use_case = DiscogsBackfillUseCase(
+                context.uow_factory, context.decoder, stop=context.stop
+            )
+            return await use_case.execute(dry_run=dry_run)
+
+        report = run_with_discogs(discogs_handler, needs_token=False)
     else:
 
         async def handler(context: AppContext) -> BackfillReport:

@@ -12,6 +12,7 @@ from typer.testing import CliRunner
 
 from tests.app.fakes_discogs import FakeDiscogsGateway
 from tests.conftest import make_settings
+from uyecat.app.backfill import BackfillReport
 from uyecat.app.scrape_discogs import DiscogsReport, DiscogsRequest
 from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
 from uyecat.cli.app import app
@@ -22,6 +23,7 @@ from uyecat.domain.discogs import DiscogsSearchHit, DiscogsTarget
 from uyecat.domain.discogs_ports import DiscogsUnitOfWork
 from uyecat.domain.errors import ScraperError
 from uyecat.domain.models import TaskStatus
+from uyecat.infra.discogs.gateway import DiscogsPayloadReader
 
 SECRET_TITLE = "Some Stored Discogs Title"
 
@@ -29,6 +31,8 @@ SECRET_TITLE = "Some Stored Discogs Title"
 class Seen:
     request: DiscogsRequest | None = None
     limits: RunLimits = NO_LIMITS
+    needs_token: bool = True
+    dry_run: bool = False
     report: DiscogsReport
 
 
@@ -65,13 +69,15 @@ def patched(monkeypatch: pytest.MonkeyPatch, gateway: FakeDiscogsGateway, seen: 
 
     @asynccontextmanager
     async def fake_context(
-        _: Settings, *, limits: RunLimits = NO_LIMITS
+        _: Settings, *, limits: RunLimits = NO_LIMITS, needs_token: bool = True
     ) -> AsyncIterator[DiscogsContext]:
         seen.limits = limits
+        seen.needs_token = needs_token
         yield DiscogsContext(
             settings=settings,
             gateway=gateway,
             uow_factory=no_database,
+            decoder=DiscogsPayloadReader(),
             stop=StopController(limits),
         )
 
@@ -83,7 +89,16 @@ def patched(monkeypatch: pytest.MonkeyPatch, gateway: FakeDiscogsGateway, seen: 
             seen.request = request
             return seen.report
 
+    class FakeBackfill:
+        def __init__(self, *_: object, **__: object) -> None:
+            pass
+
+        async def execute(self, *, dry_run: bool = False) -> BackfillReport:
+            seen.dry_run = dry_run
+            return BackfillReport(2, 1, {"releases": 1}, dry_run)
+
     monkeypatch.setattr("uyecat.cli.runner.discogs_context", fake_context)
+    monkeypatch.setattr("uyecat.cli.commands.backfill.DiscogsBackfillUseCase", FakeBackfill)
     monkeypatch.setattr("uyecat.cli.commands.discogs.ScrapeDiscogsUseCase", FakeUseCase)
     return settings
 
@@ -226,3 +241,18 @@ def test_a_gateway_error_exits_one(runner: CliRunner, gateway: FakeDiscogsGatewa
 
     assert result.exit_code == 1
     assert "needs a token" in result.output
+
+
+def test_backfill_replays_discogs_responses_without_a_token(runner: CliRunner, seen: Seen) -> None:
+    result = runner.invoke(app, ["backfill", "--source", "discogs", "--dry-run"])
+
+    assert result.exit_code == 0, result.output
+    assert not seen.needs_token
+    assert seen.dry_run
+    assert "releases" in result.output
+
+
+def test_backfill_of_discogs_takes_no_endpoint(runner: CliRunner) -> None:
+    result = runner.invoke(app, ["backfill", "--source", "discogs", "--endpoint", "/releases/1"])
+
+    assert result.exit_code == 2

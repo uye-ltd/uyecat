@@ -31,6 +31,7 @@ from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
 from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
 from uyecat.infra.db.engine import create_session_factory
 from uyecat.infra.db.repository_set import SqlAlchemyRepositories
+from uyecat.infra.discogs.gateway import DiscogsPayloadReader
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -69,13 +70,17 @@ def database(
 
     @asynccontextmanager
     async def discogs_context(
-        settings: Settings, *, limits: RunLimits = NO_LIMITS
+        settings: Settings,
+        *,
+        limits: RunLimits = NO_LIMITS,
+        needs_token: bool = True,  # noqa: ARG001
     ) -> AsyncIterator[DiscogsContext]:
         engine = create_async_engine(migrated_database)
         factory = create_session_factory(engine)
         yield DiscogsContext(
             settings=settings,
             gateway=gateway,
+            decoder=DiscogsPayloadReader(),
             uow_factory=lambda task_id=None: SqlAlchemyDiscogsUnitOfWork(factory, task_id=task_id),
             stop=StopController(limits, meter=discogs_case.RunMeter(gateway)),
         )

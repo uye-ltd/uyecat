@@ -263,6 +263,7 @@ apply it to what you already have instead of scraping again:
 ```bash
 uv run uyecat backfill --dry-run
 uv run uyecat backfill
+uv run uyecat backfill --source discogs    # no token needed
 uv run uyecat backfill --source bandcamp   # the default is spotify
 ```
 

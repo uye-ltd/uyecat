@@ -178,6 +178,8 @@ class DiscogsRawPayload:
     endpoint: str
     payload: dict[str, Any]
     fetched_at: datetime | None = None
+    # Set on reads only.
+    row_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

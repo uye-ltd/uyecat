@@ -15,7 +15,11 @@ from uyecat.domain.bandcamp_ports import (
     BandcampUnitOfWorkFactory,
 )
 from uyecat.domain.catalog_ports import CatalogUnitOfWorkFactory
-from uyecat.domain.discogs_ports import DiscogsGateway, DiscogsUnitOfWorkFactory
+from uyecat.domain.discogs_ports import (
+    DiscogsGateway,
+    DiscogsPayloadDecoder,
+    DiscogsUnitOfWorkFactory,
+)
 from uyecat.domain.models import ArtistReference
 from uyecat.domain.ports import (
     CatalogGateway,
@@ -36,7 +40,7 @@ from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
 from uyecat.infra.discogs.client import DiscogsHttpClient
 from uyecat.infra.discogs.client import build_http_client as build_discogs_http_client
 from uyecat.infra.discogs.errors import DiscogsAuthError
-from uyecat.infra.discogs.gateway import DiscogsApiGateway
+from uyecat.infra.discogs.gateway import DiscogsApiGateway, DiscogsPayloadReader
 from uyecat.infra.spotify.auth import ClientCredentialsTokenProvider
 from uyecat.infra.spotify.client import (
     SpotifyHttpClient,
@@ -163,6 +167,7 @@ class DiscogsContext:
 
     settings: Settings
     gateway: DiscogsGateway
+    decoder: DiscogsPayloadDecoder
     uow_factory: DiscogsUnitOfWorkFactory
     stop: StopController
 
@@ -193,6 +198,7 @@ async def discogs_context(
         yield DiscogsContext(
             settings=settings,
             gateway=DiscogsApiGateway(client),
+            decoder=DiscogsPayloadReader(),
             uow_factory=uow_factory,
             stop=StopController(limits, meter=client),
         )

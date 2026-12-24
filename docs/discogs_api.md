@@ -41,6 +41,13 @@ Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
   ones included. With both options the run is a `--force` one.
 - Names keep their disambiguation suffix (`Artist (2)`).
 
+## Stored responses
+
+Responses of artists, labels and releases are kept in `discogs.raw_payloads`
+(unless `UYECAT_DISCOGS_STORE_RAW_PAYLOADS=false`). `backfill --source discogs` applies the current
+mappers to them without a token or a request; see
+[Data model](data_model.md#backfilling-from-stored-payloads).
+
 ## Task history
 
 Every `discogs artist|label` run is a task in `ops.tasks`, with links in `discogs.task_entities`

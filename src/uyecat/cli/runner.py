@@ -80,9 +80,13 @@ def run_with_discogs[T](
     *,
     settings: Settings | None = None,
     limits: RunLimits = NO_LIMITS,
+    needs_token: bool = True,
 ) -> T:
     """Like ``run_with_context`` for Discogs commands, which need no Spotify credentials."""
-    return _run(lambda: discogs_context(settings or get_settings(), limits=limits), handler)
+    return _run(
+        lambda: discogs_context(settings or get_settings(), limits=limits, needs_token=needs_token),
+        handler,
+    )
 
 
 def run_with_bandcamp[T](

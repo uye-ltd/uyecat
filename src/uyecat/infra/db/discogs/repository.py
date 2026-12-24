@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Select, and_, or_, select, update
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import InstrumentedAttribute
 
@@ -45,6 +45,13 @@ from uyecat.infra.db.discogs.models import (
     DiscogsSyncStateRow,
 )
 from uyecat.infra.db.repository_base import SqlWriteBase, _dedupe, _runs_by_key
+
+_ENTITY_ROWS: dict[DiscogsEntityType, type[Any]] = {
+    DiscogsEntityType.artist: DiscogsArtistRow,
+    DiscogsEntityType.label: DiscogsLabelRow,
+    DiscogsEntityType.master: DiscogsMasterRow,
+    DiscogsEntityType.release: DiscogsReleaseRow,
+}
 
 
 class SqlAlchemyDiscogsRepository(SqlWriteBase):
@@ -452,6 +459,34 @@ class SqlAlchemyDiscogsRepository(SqlWriteBase):
                     },
                 )
             )
+
+    async def max_raw_payload_id(self) -> int:
+        return await self._session.scalar(select(func.max(DiscogsRawPayloadRow.id))) or 0
+
+    async def raw_payload_page(
+        self, *, after_id: int, through_id: int, limit: int
+    ) -> list[DiscogsRawPayload]:
+        statement = (
+            select(DiscogsRawPayloadRow)
+            .where(DiscogsRawPayloadRow.id > after_id, DiscogsRawPayloadRow.id <= through_id)
+            .order_by(DiscogsRawPayloadRow.id)
+            .limit(limit)
+        )
+        return [
+            DiscogsRawPayload(
+                entity_type=DiscogsEntityType(row.entity_type),
+                entity_id=row.entity_id,
+                endpoint=row.endpoint,
+                payload=row.payload,
+                fetched_at=row.fetched_at,
+                row_id=row.id,
+            )
+            for row in await self._session.scalars(statement)
+        ]
+
+    async def fetched_at(self, entity_type: DiscogsEntityType, entity_id: int) -> datetime | None:
+        model = _ENTITY_ROWS[entity_type]
+        return await self._session.scalar(select(model.fetched_at).where(model.id == entity_id))
 
     async def get_artist(self, artist_id: int) -> DiscogsArtist | None:
         row = await self._session.get(DiscogsArtistRow, artist_id)

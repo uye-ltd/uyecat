@@ -9,6 +9,7 @@ Delegation is written out rather than proxied, so that mypy catches a port metho
 """
 
 from collections.abc import Iterable, Sequence
+from datetime import datetime
 from uuid import UUID
 
 from uyecat.domain.bandcamp import (
@@ -171,6 +172,19 @@ class TaskScopedDiscogsRepository:
 
     async def upsert_raw_payloads(self, payloads: Sequence[DiscogsRawPayload]) -> None:
         await self._inner.upsert_raw_payloads(payloads)
+
+    async def max_raw_payload_id(self) -> int:
+        return await self._inner.max_raw_payload_id()
+
+    async def raw_payload_page(
+        self, *, after_id: int, through_id: int, limit: int
+    ) -> list[DiscogsRawPayload]:
+        return await self._inner.raw_payload_page(
+            after_id=after_id, through_id=through_id, limit=limit
+        )
+
+    async def fetched_at(self, entity_type: DiscogsEntityType, entity_id: int) -> datetime | None:
+        return await self._inner.fetched_at(entity_type, entity_id)
 
     async def get_artist(self, artist_id: int) -> DiscogsArtist | None:
         return await self._inner.get_artist(artist_id)
