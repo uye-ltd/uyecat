@@ -50,7 +50,7 @@ def test_out_of_range_values_are_rejected(field: str, value: int) -> None:
 
 
 def test_batch_endpoints_are_enabled_by_default() -> None:
-    """Deprecated batch endpoints cut request volume over 10x and still answer; opt out explicitly."""
+    """Deprecated batch endpoints cut requests over 10x and still answer; opt out explicitly."""
     assert make_api_settings().allow_deprecated is True
 
 
