@@ -3,12 +3,12 @@ name: uyecat
 x-app: &app
   build:
     context: server
-  # Shared tag so `migrate` and `app` are one image, built and rebuilt together.
+  # Shared tag so all services here are one image, built and rebuilt together.
   image: uyecat:local
   env_file:
     - path: server/.env
       required: false
-  environment:
+  environment: &environment
     UYECAT_DB_HOST: postgres
     UYECAT_DB_PORT: 5432
     # A full URL in .env points at the host's database and would override the two above.
@@ -49,6 +49,27 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  # Runs the job queue. It spends the Spotify quota of the app, so it starts only when asked to:
+  # docker compose --profile worker up -d worker
+  worker:
+    <<: *app
+    profiles: ["worker"]
+    environment:
+      <<: *environment
+      # Less than the grace period below, so that the last items are stored before the end.
+      UYECAT_WORKER_STOP_TIMEOUT: 50
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["worker"]
+    stop_grace_period: 60s
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "uyecat", "worker", "--check"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
 
 volumes:
   pgdata:
