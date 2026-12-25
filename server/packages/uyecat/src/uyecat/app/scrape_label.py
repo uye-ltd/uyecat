@@ -108,6 +108,8 @@ class LabelReport:
     truncated: bool = False
     stop_reason: StopReason | None = None
     error: str | None = None
+    # Of a failed run: trying again later may help, as `ScraperError.transient` says.
+    transient: bool = False
     dry_run: bool = False
     # Only a dry run prices the job; a real one has spent it.
     estimated_requests: int | None = None
@@ -199,7 +201,8 @@ class ScrapeLabelUseCase:
                 return await self._finish(task, TaskStatus.partial, counters, seen, error=str(exc))
             except ScraperError as exc:
                 log.exception("label scrape failed", label=request.label)
-                return await self._finish(task, TaskStatus.failed, counters, seen, error=str(exc))
+                report = await self._finish(task, TaskStatus.failed, counters, seen, error=str(exc))
+                return replace(report, transient=exc.transient)
 
             complete = finished and not incomplete(counters)
             status = TaskStatus.succeeded if complete else TaskStatus.partial

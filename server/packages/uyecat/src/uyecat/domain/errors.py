@@ -4,6 +4,15 @@ from datetime import UTC, datetime
 class ScraperError(Exception):
     """Base class for all application-level failures."""
 
+    # Whether trying again later may help although nobody has changed anything: the network, the
+    # other side or the database was away. A spent quota is not marked, it has its own time.
+    transient = False
+
+
+def unanswered(status: int) -> bool:
+    """Whether an HTTP status says nothing about the request: a 5xx, or 0 for no answer at all."""
+    return status == 0 or status >= 500  # noqa: PLR2004
+
 
 class InvalidArtistRefError(ScraperError):
     """The supplied artist reference is not a Spotify ID, URL, URI or usable name."""
@@ -27,6 +36,8 @@ class NotAuthorizedError(ScraperError):
 
 class DatabaseUnavailableError(ScraperError):
     """The database refused the connection, or dropped it."""
+
+    transient = True
 
 
 class QuotaExhaustedError(ScraperError):

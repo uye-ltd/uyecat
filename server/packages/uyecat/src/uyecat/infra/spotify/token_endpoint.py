@@ -47,7 +47,8 @@ async def request_token(
             if attempt == policy.max_retries:
                 # Timeouts often carry no message, so the type has to say what happened.
                 cause = ": ".join(filter(None, [type(exc).__name__, str(exc)]))
-                raise SpotifyAuthError(f"token request failed: {cause}") from exc
+                message = f"token request failed: {cause}"
+                raise SpotifyAuthError(message, transient=True) from exc
             reason = type(exc).__name__
         else:
             if response.status_code not in RETRIABLE_STATUS or attempt == policy.max_retries:
@@ -62,7 +63,8 @@ def _payload(response: httpx.Response) -> dict[str, Any]:
     if response.status_code != httpx.codes.OK:
         # An error page is markup, not a reason.
         detail = "" if _is_html(response) else f": {error_message(response)}"
-        raise SpotifyAuthError(f"token request rejected with {response.status_code}{detail}")
+        message = f"token request rejected with {response.status_code}{detail}"
+        raise SpotifyAuthError(message, transient=response.status_code in RETRIABLE_STATUS)
     try:
         payload = response.json()
     except ValueError as exc:

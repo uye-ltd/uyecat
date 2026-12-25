@@ -112,8 +112,9 @@ async def test_a_refusal_of_a_token_already_replaced_renews_nothing(
 async def test_rejected_credentials_raise(provider: ClientCredentialsTokenProvider) -> None:
     respx.post(TOKEN_URL).mock(return_value=httpx.Response(400, json={"error": "invalid_client"}))
 
-    with pytest.raises(SpotifyAuthError, match="400"):
+    with pytest.raises(SpotifyAuthError, match="400") as raised:
         await provider.token()
+    assert not raised.value.transient
 
 
 @respx.mock
@@ -130,8 +131,9 @@ async def test_response_without_a_token_raises(
 async def test_transport_failure_raises(provider: ClientCredentialsTokenProvider) -> None:
     respx.post(TOKEN_URL).mock(side_effect=httpx.ConnectError("unreachable"))
 
-    with pytest.raises(SpotifyAuthError, match="token request failed"):
+    with pytest.raises(SpotifyAuthError, match="token request failed") as raised:
         await provider.token()
+    assert raised.value.transient
 
 
 async def test_missing_credentials_are_reported_before_any_request(
@@ -160,8 +162,9 @@ async def test_a_passing_failure_is_retried(
 async def test_a_lasting_failure_is_reported(provider: ClientCredentialsTokenProvider) -> None:
     route = respx.post(TOKEN_URL).mock(return_value=httpx.Response(503))
 
-    with pytest.raises(SpotifyAuthError, match="503"):
+    with pytest.raises(SpotifyAuthError, match="503") as raised:
         await provider.token()
+    assert raised.value.transient
     assert route.call_count == 4  # max_retries=3 plus the initial attempt
 
 

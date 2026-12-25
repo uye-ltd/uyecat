@@ -54,6 +54,9 @@ from uyecat.domain.models import (
 from uyecat.infra.discogs.client import (
     DiscogsHttpClient,
 )
+from uyecat.infra.discogs.errors import (
+    DiscogsApiError,
+)
 from uyecat.infra.discogs.gateway import (
     DiscogsApiGateway,
 )
@@ -595,12 +598,12 @@ async def test_releases_failing_in_a_row_end_the_run(
 ) -> None:
     ids = range(100, 100 + MAX_CONSECUTIVE_FAILURES + 2)
     gateway.label_pages[LABEL] = [listing(1, 1, releases=tuple(ListedRelease(id=i) for i in ids))]
-    gateway.failures = {f"release:{i}": ScraperError("network is down") for i in ids}
+    gateway.failures = {f"release:{i}": DiscogsApiError(503, "down", "/releases") for i in ids}
 
     report, _ = await run(DiscogsRequest(DiscogsTarget.label, LABEL))  # type: ignore[misc]
 
-    assert report.status is TaskStatus.failed
-    assert report.error == "network is down"
+    assert (report.status, report.transient) == (TaskStatus.failed, True)
+    assert report.error == "503 /releases: down"
     assert gateway.count("release:") == MAX_CONSECUTIVE_FAILURES
 
 

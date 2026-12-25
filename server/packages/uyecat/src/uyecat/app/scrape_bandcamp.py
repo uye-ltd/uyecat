@@ -187,6 +187,8 @@ class BandcampReport:
     requests: int = 0
     stop_reason: StopReason | None = None
     error: str | None = None
+    # Of a failed run: trying again later may help, as `ScraperError.transient` says.
+    transient: bool = False
     # True when any search for this task hit Bandcamp's per-filter result cap.
     search_capped: bool = False
 
@@ -405,7 +407,7 @@ class ScrapeBandcampUseCase:
         except ScraperError as exc:
             log.exception("bandcamp run failed", error=str(exc))
             failed = True
-            report.error = str(exc)
+            report.error, report.transient = str(exc), exc.transient
         report.stop_reason = self._cut
         missed = run.counters[RELEASES_FAILED]
         if missed and report.error is None:

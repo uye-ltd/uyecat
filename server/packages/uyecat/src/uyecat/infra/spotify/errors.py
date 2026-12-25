@@ -4,6 +4,7 @@ from uyecat.domain.errors import (
     NotAuthorizedError,
     QuotaExhaustedError,
     ScraperError,
+    unanswered,
 )
 
 
@@ -13,6 +14,10 @@ class SpotifyError(ScraperError):
 
 class SpotifyAuthError(SpotifyError, NotAuthorizedError):
     """Token acquisition failed or credentials are missing."""
+
+    def __init__(self, message: str, *, transient: bool = False) -> None:
+        super().__init__(message)
+        self.transient = transient
 
 
 class SpotifyUndocumentedError(SpotifyError):
@@ -27,6 +32,7 @@ class SpotifyApiError(SpotifyError):
         self.status_code = status_code
         self.message = message
         self.endpoint = endpoint
+        self.transient = unanswered(status_code)
 
 
 class SpotifyNotFoundError(SpotifyApiError):

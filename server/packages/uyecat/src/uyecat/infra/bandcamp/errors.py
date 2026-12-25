@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from uyecat.domain.errors import (
     BandcampError,
     QuotaExhaustedError,
+    unanswered,
 )
 
 BLOCKED_STATUS = frozenset({401, 403, 451})
@@ -18,6 +19,7 @@ class BandcampHttpError(BandcampError):
         self.status_code = status_code
         self.message = message
         self.endpoint = endpoint
+        self.transient = unanswered(status_code)
 
 
 class BandcampRateLimitError(BandcampError, QuotaExhaustedError):

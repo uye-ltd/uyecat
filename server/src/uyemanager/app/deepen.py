@@ -16,7 +16,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Any
+from typing import Any, NamedTuple
 from uuid import UUID, uuid4
 
 import structlog
@@ -161,6 +161,8 @@ class DeepenReport:
     child_task_ids: tuple[UUID, ...] = ()
     stop_reason: StopReason | None = None
     error: str | None = None
+    # Of a failed run: trying again later may help, as `ScraperError.transient` says.
+    transient: bool = False
     dry_run: bool = False
     # `--stale-after 0`: the same command would walk everyone again, only the task remembers whom
     # it has walked.
@@ -182,6 +184,14 @@ class DeepenReport:
             "error": self.error,
             "dry_run": self.dry_run,
         }
+
+
+class _End(NamedTuple):
+    """How an artist, or the whole walk, ended."""
+
+    status: TaskStatus
+    error: str | None = None
+    transient: bool = False
 
 
 class DeepenUseCase:
@@ -225,7 +235,7 @@ class DeepenUseCase:
             if existing_task is not None:
                 reopen(task)
             if request.dry_run:
-                return self._report(task, TaskStatus.succeeded, Counter(), estimate, ())
+                return self._report(task, _End(TaskStatus.succeeded), Counter(), estimate, ())
 
             async with self._uow_factory(task.id) as uow:
                 await uow.tasks.save_task(task)
@@ -236,7 +246,7 @@ class DeepenUseCase:
                 self._progress.advance(max(0, walked))
             counters: Counter[str] = Counter()
             children: list[UUID] = []
-            status, error = await self._walk(
+            end = await self._walk(
                 task,
                 request,
                 stale_before,
@@ -244,9 +254,7 @@ class DeepenUseCase:
                 counters=counters,
                 children=children,
             )
-            return await self._finish(
-                task, status, counters, estimate, tuple(children), error=error
-            )
+            return await self._finish(task, end, counters, estimate, tuple(children))
 
     async def _walk(
         self,
@@ -257,9 +265,10 @@ class DeepenUseCase:
         *,
         counters: Counter[str],
         children: list[UUID],
-    ) -> tuple[TaskStatus, str | None]:
+    ) -> _End:
         after_id = 0
         failures = 0
+        end = _End(TaskStatus.succeeded)
         while True:
             async with self._uow_factory() as uow:
                 page = await uow.queries.artists_to_deepen_page(
@@ -278,9 +287,9 @@ class DeepenUseCase:
                 source_id = candidate.source_id
                 after_id = candidate.internal_id
                 if self._stop.check():
-                    return TaskStatus.partial, None
+                    return _End(TaskStatus.partial)
                 try:
-                    outcome, error = await self._attempt(
+                    end = await self._attempt(
                         task,
                         request,
                         source_id,
@@ -291,14 +300,17 @@ class DeepenUseCase:
                 except QuotaExhaustedError as exc:
                     self._stop.request(StopReason.quota, resets_at=exc.resets_at)
                     log.warning("deepen stopped on quota", artist=source_id.value)
-                    return TaskStatus.partial, str(exc)
+                    return _End(TaskStatus.partial, str(exc))
                 except NotAuthorizedError as exc:
-                    return TaskStatus.failed, str(exc)
-                failures = failures + 1 if outcome is TaskStatus.failed else 0
+                    return _End(TaskStatus.failed, str(exc), exc.transient)
+                failures = failures + 1 if end.status is TaskStatus.failed else 0
                 if failures == MAX_CONSECUTIVE_FAILURES:
-                    return TaskStatus.failed, f"{failures} artists in a row failed: {error}"
+                    error = f"{failures} artists in a row failed: {end.error}"
+                    return end._replace(error=error)
                 self._progress.advance()
-        return _overall(counters), None
+        status = _overall(counters)
+        # When every artist has failed, the last one tells why.
+        return end if status is TaskStatus.failed else _End(status)
 
     async def _attempt(
         self,
@@ -309,9 +321,8 @@ class DeepenUseCase:
         fresh_since: datetime,
         counters: Counter[str],
         children: list[UUID],
-    ) -> tuple[TaskStatus, str | None]:
+    ) -> _End:
         """Deepen one artist and count it. Raised is only what would stop the next artist too."""
-        error: str | None
         try:
             report = await self._scrape_one(task, request, source_id, fresh_since)
         except QuotaExhaustedError, NotAuthorizedError:
@@ -319,20 +330,20 @@ class DeepenUseCase:
         except ArtistNotFoundError:
             await self._record_missing(task, request, source_id, counters)
             self._stop.note_unit()
-            return TaskStatus.succeeded, None
+            return _End(TaskStatus.succeeded)
         except ScraperError as exc:
             log.warning("could not deepen artist", artist=source_id.value, error=str(exc))
-            outcome, error = TaskStatus.failed, str(exc)
+            end = _End(TaskStatus.failed, str(exc), exc.transient)
         else:
             children.append(report.task_id)
-            outcome, error = report.status, report.error
+            end = _End(report.status, report.error, report.transient)
             if _got_somewhere(report):
                 self._stop.note_unit()
         counters["artists"] += 1
-        counters[outcome.value] += 1
+        counters[end.status.value] += 1
         async with self._uow_factory(task.id) as uow:
             await commit_progress(uow, task, counters)
-        return outcome, error
+        return end
 
     async def _record_missing(
         self,
@@ -398,33 +409,29 @@ class DeepenUseCase:
     async def _finish(
         self,
         task: ScrapeTask,
-        status: TaskStatus,
+        end: _End,
         counters: Counter[str],
         estimate: CostEstimate,
         children: tuple[UUID, ...],
-        *,
-        error: str | None = None,
     ) -> DeepenReport:
-        finish(task, status, self._clock(), error)
+        finish(task, end.status, self._clock(), end.error)
         task.attempt_counters = dict(counters)
         async with self._uow_factory(task.id) as uow:
             await uow.tasks.save_task(task)
             await uow.commit()
-        return self._report(task, status, counters, estimate, children, error=error)
+        return self._report(task, end, counters, estimate, children)
 
     def _report(
         self,
         task: ScrapeTask,
-        status: TaskStatus,
+        end: _End,
         counters: Counter[str],
         estimate: CostEstimate,
         children: tuple[UUID, ...],
-        *,
-        error: str | None = None,
     ) -> DeepenReport:
         return DeepenReport(
             task_id=task.id,
-            status=status,
+            status=end.status,
             started_at=task.started_at,
             finished_at=task.finished_at,
             candidates=estimate.artists,
@@ -433,7 +440,8 @@ class DeepenUseCase:
             attempt_counters=dict(counters),
             child_task_ids=children,
             stop_reason=self._stop.check(),
-            error=error,
+            error=end.error,
+            transient=end.transient,
             dry_run=bool(task.params.get("dry_run")),
             refreshes_all=task.params.get("stale_after_days") == 0,
         )

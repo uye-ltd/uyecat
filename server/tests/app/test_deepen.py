@@ -27,6 +27,7 @@ from uyecat.app.stop import (
 from uyecat.domain.errors import (
     ArtistNotFoundError,
     CatalogUnavailableError,
+    DatabaseUnavailableError,
     NotAuthorizedError,
 )
 from uyecat.domain.models import (
@@ -410,11 +411,12 @@ async def test_failures_in_a_row_end_the_run(
 ) -> None:
     for index in range(MAX_CONSECUTIVE_FAILURES + 2):
         await seen_by(repository, TaskKind.saved_albums, f"{index:022d}")
-    gateway.artist_failure = CatalogUnavailableError("network is down")
+    gateway.artist_failure = DatabaseUnavailableError("network is down")
 
     report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
 
     assert report.status is TaskStatus.failed
+    assert report.transient
     assert report.error is not None
     assert "network is down" in report.error
     assert gateway.artist_calls == MAX_CONSECUTIVE_FAILURES
@@ -443,6 +445,19 @@ async def test_unreadable_albums_in_a_row_count_across_artists(
     }
 
 
+async def test_a_run_without_one_good_artist_says_why(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.saved_albums, ARTIST_ID)
+    gateway.artist_failure = DatabaseUnavailableError("away")
+
+    report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
+
+    assert (report.status, report.error, report.transient) == (TaskStatus.failed, "away", True)
+
+
 async def test_refused_credentials_end_the_run_at_once(
     repository: FakeCatalogRepository,
     gateway: FakeGateway,
@@ -456,6 +471,7 @@ async def test_refused_credentials_end_the_run_at_once(
     report = await make_use_case().execute(DeepenRequest(sources=(TaskKind.saved_albums,)))
 
     assert (report.status, report.error) == (TaskStatus.failed, "not logged in")
+    assert not report.transient
     assert report.attempt_counters == {}
     assert gateway.artist_calls == 1
 

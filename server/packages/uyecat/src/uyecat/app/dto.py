@@ -47,6 +47,8 @@ class ScrapeReport:
     attempt_counters: dict[str, int] = field(default_factory=dict)
     stop_reason: StopReason | None = None
     error: str | None = None
+    # Of a failed run: trying again later may help, as `ScraperError.transient` says.
+    transient: bool = False
     dry_run: bool = False
 
     def as_dict(self) -> dict[str, Any]:

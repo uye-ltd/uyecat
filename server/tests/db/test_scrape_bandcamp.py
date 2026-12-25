@@ -620,7 +620,7 @@ async def test_five_failures_in_a_row_end_the_run(
 
     report: BandcampReport = await run()  # type: ignore[misc]
 
-    assert report.status is TaskStatus.failed
+    assert (report.status, report.transient) == (TaskStatus.failed, False)
     assert report.error == "garbled"
     assert report.attempt_counters["releases_failed"] == 5
     assert world.count("release:") == 5

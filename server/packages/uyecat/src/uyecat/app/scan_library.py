@@ -8,7 +8,7 @@ are cheap.
 
 from collections import Counter
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from uuid import UUID, uuid4
@@ -127,6 +127,8 @@ class ScanReport:
     attempt_counters: dict[str, int] = field(default_factory=dict)
     stop_reason: StopReason | None = None
     error: str | None = None
+    # Of a failed run: trying again later may help, as `ScraperError.transient` says.
+    transient: bool = False
     # `--force`: the same command would read everything again, only the task remembers its place.
     forced: bool = False
 
@@ -254,7 +256,7 @@ class ScanLibraryUseCase:
                 )
             except ScraperError as exc:
                 log.exception("library scan failed", source=request.source.value)
-                return await self._finish(
+                report = await self._finish(
                     task,
                     request,
                     counters,
@@ -262,6 +264,7 @@ class ScanLibraryUseCase:
                     reason=self._stop.check_after(progressed=progressed),
                     error=str(exc),
                 )
+                return replace(report, transient=exc.transient)
 
             error = None
             if unread is not None:
@@ -363,6 +366,7 @@ class ScanLibraryUseCase:
             harvest.playlists.append(playlist)
             harvest.raw.append(item.raw)
             harvest.note_member(EntityType.playlist, playlist.source_id)
+            failure: ScraperError | None = None
             if _is_current(playlist, stored):
                 # Spotify's own advice: an unchanged snapshot means the stored items are
                 # still right, so the whole item walk is skipped.
@@ -376,8 +380,10 @@ class ScanLibraryUseCase:
                     # other errors in a row mean that nothing works.
                     failures += 1
             yield harvest
-            if failures == MAX_CONSECUTIVE_FAILURES:
-                raise ScraperError(f"{failures} playlists in a row failed: {harvest.unread}")
+            if failure is not None and failures == MAX_CONSECUTIVE_FAILURES:
+                error = ScraperError(f"{failures} playlists in a row failed: {harvest.unread}")
+                error.transient = failure.transient
+                raise error
             if harvest.progress:
                 progressed = True
                 self._stop.note_unit()

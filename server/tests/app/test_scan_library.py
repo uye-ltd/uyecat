@@ -24,6 +24,7 @@ from uyecat.app.stop import (
     StopReason,
 )
 from uyecat.domain.errors import (
+    DatabaseUnavailableError,
     NotAuthorizedError,
     PlaylistUnavailableError,
     ScraperError,
@@ -630,17 +631,19 @@ async def test_an_unreadable_playlist_is_stepped_over(
     assert TRACK_ID not in repository.tracks
 
 
+@pytest.mark.parametrize("error", [ScraperError("offline"), DatabaseUnavailableError("offline")])
 async def test_failures_in_a_row_end_the_run(
     library: FakeLibraryGateway,
     make_use_case: Callable[..., ScanLibraryUseCase],
+    error: ScraperError,
 ) -> None:
     names = [f"p{i}" for i in range(MAX_CONSECUTIVE_FAILURES + 1)]
     playlists_named(library, *names)
-    library.playlist_failure = ScraperError("offline")
+    library.playlist_failure = error
 
     report = await make_use_case().execute(ScanRequest(source=LibrarySource.my_playlists))
 
-    assert report.status is TaskStatus.failed
+    assert (report.status, report.transient) == (TaskStatus.failed, error.transient)
     assert library.items_requested == names[:MAX_CONSECUTIVE_FAILURES]
     assert report.attempt_counters["playlists_failed"] == MAX_CONSECUTIVE_FAILURES
 

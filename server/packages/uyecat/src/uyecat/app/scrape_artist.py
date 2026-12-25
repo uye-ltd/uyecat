@@ -112,7 +112,7 @@ class ScrapeArtistUseCase:
                     raise
                 self._stop.request(StopReason.quota, resets_at=exc.resets_at)
                 await remember(self._uow_factory, exc)
-                report = self._report(task, artist, TaskStatus.partial, counters, error=str(exc))
+                report = self._report(task, artist, TaskStatus.partial, counters, error=exc)
                 await self._persist_finish(task)
                 if parent_id is not None:
                     raise
@@ -179,7 +179,7 @@ class ScrapeArtistUseCase:
         fresh_since: datetime | None,
         *,
         nested: bool,
-    ) -> tuple[TaskStatus, str | None]:
+    ) -> tuple[TaskStatus, ScraperError | None]:
         """Fetch and store the releases.
 
         *nested* says that a `deepen` is running this walk, not that the task once came from one:
@@ -207,10 +207,10 @@ class ScrapeArtistUseCase:
             await self._persist_finish(_stopped(task, counters, self._clock()))
             if nested:
                 raise
-            return TaskStatus.partial, str(exc)
+            return TaskStatus.partial, exc
         except ScraperError as exc:
             log.exception("scrape failed", error=str(exc))
-            return TaskStatus.failed, str(exc)
+            return TaskStatus.failed, exc
         return TaskStatus.succeeded, None
 
     async def _skip_completed(
@@ -344,13 +344,14 @@ class ScrapeArtistUseCase:
         status: TaskStatus,
         counters: Counter[str],
         *,
-        error: str | None = None,
+        error: ScraperError | None = None,
         dry_run: bool = False,
         ended: bool = False,
     ) -> ScrapeReport:
         """Close the task. A walk that has *ended* was not cut short, whatever was asked since."""
         cut = status is TaskStatus.partial and not ended
-        finish(task, status, self._clock(), error)
+        reason = str(error) if error else None
+        finish(task, status, self._clock(), reason)
         task.attempt_counters = dict(counters)
         return ScrapeReport(
             task_id=task.id,
@@ -361,7 +362,8 @@ class ScrapeArtistUseCase:
             counters=dict(task.counters),
             attempt_counters=dict(counters),
             stop_reason=self._stop.check() if cut else None,
-            error=error,
+            error=reason,
+            transient=status is TaskStatus.failed and error is not None and error.transient,
             dry_run=dry_run,
         )
 

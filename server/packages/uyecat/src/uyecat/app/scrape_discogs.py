@@ -126,6 +126,8 @@ class DiscogsReport:
     requests: int = 0
     stop_reason: StopReason | None = None
     error: str | None = None
+    # Of a failed run: trying again later may help, as `ScraperError.transient` says.
+    transient: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -171,7 +173,7 @@ class ScrapeDiscogsUseCase:
             self._cut = None
             await run.start()
             error: str | None = None
-            failed = False
+            failed = transient = False
             try:
                 await self._run(request, run)
             except QuotaExhaustedError as exc:
@@ -181,7 +183,7 @@ class ScrapeDiscogsUseCase:
                 error = str(exc)
             except ScraperError as exc:
                 log.exception("discogs scrape failed", error=str(exc))
-                failed = True
+                failed, transient = True, exc.transient
                 error = str(exc)
             missed = run.counters[RELEASES_FAILED]
             if missed and error is None:
@@ -208,6 +210,7 @@ class ScrapeDiscogsUseCase:
                 requests=run.requests,
                 stop_reason=self._cut,
                 error=error,
+                transient=transient,
             )
 
     def _new_task(self, request: DiscogsRequest) -> ScrapeTask:

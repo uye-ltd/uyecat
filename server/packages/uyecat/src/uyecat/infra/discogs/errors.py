@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from uyecat.domain.errors import (
     QuotaExhaustedError,
     ScraperError,
+    unanswered,
 )
 
 
@@ -22,6 +23,7 @@ class DiscogsApiError(DiscogsError):
         self.status_code = status_code
         self.message = message
         self.endpoint = endpoint
+        self.transient = unanswered(status_code)
 
 
 class DiscogsNotFoundError(DiscogsApiError):
