@@ -31,6 +31,8 @@ class DbSettings(BaseSettings):
     echo: bool = False
     pool_size: int = Field(default=5, ge=1)
     max_overflow: int = Field(default=10, ge=0)
+    # The address is a PgBouncer that shares server connections between transactions.
+    pgbouncer: bool = False
 
     model_config = SettingsConfigDict(
         env_file=".env",

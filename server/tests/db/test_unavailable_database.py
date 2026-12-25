@@ -100,3 +100,41 @@ async def test_a_failed_statement_is_reported_without_its_parameters(postgres_ds
         assert "SELECT 1/0" in str(caught.value)
     finally:
         await engine.dispose()
+
+
+@pytest.mark.parametrize("pgbouncer", [False, True])
+async def test_through_pgbouncer_no_named_statement_is_left_behind(
+    postgres_dsn: str, pgbouncer: bool
+) -> None:
+    """The next transaction may run on another server connection, which does not know the name."""
+    engine = create_engine(
+        DbSettings(_env_file=None, url=postgres_dsn, pgbouncer=pgbouncer)  # type: ignore[call-arg]
+    )
+    try:
+        async with engine.connect() as connection:
+            for _ in range(2):
+                await connection.execute(text("SELECT CAST(:one AS int)"), {"one": 1})
+            named = await connection.scalar(
+                text("SELECT count(*) FROM pg_prepared_statements WHERE name <> ''")
+            )
+        assert bool(named) is not pgbouncer
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("pgbouncer", [False, True])
+async def test_rows_are_streamed_also_with_a_type_the_connection_has_not_seen(
+    migrated_database: str, pgbouncer: bool
+) -> None:
+    engine = create_engine(
+        DbSettings(_env_file=None, url=migrated_database, pgbouncer=pgbouncer)  # type: ignore[call-arg]
+    )
+    statement = text("SELECT CAST(:source AS data_source), n FROM generate_series(1, 9) n")
+    try:
+        async with engine.connect() as connection:
+            rows = await connection.stream(
+                statement.execution_options(yield_per=2), {"source": "spotify"}
+            )
+            assert [tuple(row) async for row in rows] == [("spotify", n) for n in range(1, 10)]
+    finally:
+        await engine.dispose()

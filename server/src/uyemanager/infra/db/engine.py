@@ -1,7 +1,8 @@
-from typing import Any
+from collections.abc import Mapping
+from typing import Any, Final
 
 import asyncpg  # type: ignore[import-untyped]
-from sqlalchemy import Dialect, Engine, ExceptionContext, event
+from sqlalchemy import Connection, Dialect, Engine, ExceptionContext, ExecutionContext, event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -16,6 +17,16 @@ from uyemanager.core.settings import (
     DbSettings,
 )
 
+# A named prepared statement stays on the server connection it was made on, and through PgBouncer in
+# transaction mode the next transaction may get another one. Without a name and a cache, asyncpg
+# sends the statement along every time. Unique names, the other way SQLAlchemy describes, would
+# pile up on the server, since nothing there resets a connection between transactions.
+_UNNAMED_STATEMENTS: Final[Mapping[str, Any]] = {
+    "statement_cache_size": 0,
+    "prepared_statement_cache_size": 0,
+    "prepared_statement_name_func": lambda: "",
+}
+
 
 def create_engine(settings: DbSettings) -> AsyncEngine:
     engine = create_async_engine(
@@ -26,9 +37,30 @@ def create_engine(settings: DbSettings) -> AsyncEngine:
         pool_pre_ping=True,
         # They hold what is stored, Discogs data included, and errors end up in the log.
         hide_parameters=True,
+        connect_args=_UNNAMED_STATEMENTS if settings.pgbouncer else {},
     )
     report_unavailable(engine.sync_engine)
+    if settings.pgbouncer:
+        event.listen(engine.sync_engine, "before_cursor_execute", _learn_types_of_streams)
     return engine
+
+
+def _learn_types_of_streams(
+    connection: Connection,
+    _cursor: object,
+    statement: str,
+    _parameters: object,
+    context: ExecutionContext,
+    _many: bool,
+) -> None:
+    """Prepare a statement that is to be streamed once more, for its types only.
+
+    asyncpg asks the server about a type it has not seen, which takes the place of the unnamed
+    statement. It sends an ordinary one again after that, but not one it opens a cursor for.
+    """
+    if context.execution_options.get("stream_results"):
+        driver: Any = connection.connection.dbapi_connection
+        driver.run_async(lambda asyncpg_: asyncpg_.prepare(statement, name=""))
 
 
 def report_unavailable(engine: Engine) -> None:
