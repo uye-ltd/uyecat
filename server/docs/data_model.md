@@ -347,8 +347,10 @@ Built from the three source schemas by `catalog build`; the rules are in [Catalo
 | `track_releases` | A Spotify album or Bandcamp release as that source describes it. `is_main` marks one per group |
 | `track_release_items` | A track on such a release, by position |
 | `track_facets` | A tag or label with its usual spelling and number of recordings |
+| `changes` | A transaction that changed what the build reads, since the last build |
+| `build_state` | The last build: when, and with which version of the rules. At most one row |
 
-**Links and decisions.** Links are the result of a build and are rewritten by the next one. A
+**Links and decisions.** Links are the result of a build, and the next one may change them. A
 source record has exactly one link that is `auto` or `confirmed`: the entry it belongs to.
 `pending` links come on top and are only suggestions, so always filter them out
 (`status <> 'pending'`). Decisions are yours: a build reads them and never writes them, and
@@ -358,12 +360,20 @@ source record has exactly one link that is `auto` or `confirmed`: the entry it b
 id with more members survives, on a split the larger part keeps it, and a retired id is never
 reused. For a lasting reference store a source key.
 
-There are no foreign keys to the source schemas, so the catalog can be rebuilt on its own.
+**`added_at`** of an artist, label, group, release or track is when a run first saw one of its source
+records ([Catalog](catalog.md#when-an-entry-was-added)). An index on `(added_at, id)` serves "newest first"
+page by page.
 
-**The track tables** differ from the others. They hold Spotify and Bandcamp data only, enforced by a
-CHECK on `source`, because they are for [display](published.md). A build does not empty them: it
-compares and writes the rows that differ. `release_id` and `group_id` in `track_releases` point into
-the emptied tables, so they have no foreign key. Track links have no `pending` rows.
+There are no foreign keys to the source schemas, so the catalog can be rebuilt on its own. A build
+writes only the rows that differ.
+
+**Changes.** A trigger on every table the build reads, and on `match_decisions`, adds a row to `changes`,
+one per transaction and origin (a source, or `decisions`). A build removes the rows it could see, so a
+change committed while it ran stays for the next one.
+
+**The track tables** hold Spotify and Bandcamp data only, enforced by a CHECK on `source`, because they
+are for [display](published.md). `release_id` and `group_id` in `track_releases` have no foreign key.
+Track links have no `pending` rows.
 
 ### Views
 

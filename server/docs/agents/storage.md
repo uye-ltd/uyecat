@@ -67,6 +67,29 @@ Those go through `upsert_album_stubs`, whose row dict omits the unknown columns 
 them alone; writing one through `upsert_albums` would null them out on a fully fetched album.
 See [the data model](../data_model.md).
 
+## The catalog build
+
+The build writes differences. Each table has a temporary `next_<table>` with the rows as they should be,
+and `DifferenceWriter` (`infra/db/catalog/differences.py`) makes the real one equal to it: `upsert` and
+`delete_missing` where other rows refer to it, `replace_rows` where none do. Rows that are the same must not
+be written, or a build without changes would bloat every table. Parents go before children, deletions
+the other way round.
+
+It runs as a role with `SELECT`, `INSERT`, `UPDATE` and `DELETE` only: no `TRUNCATE`, no DDL but temporary
+tables, and maintenance only where `owns` says so. Settings are `SET LOCAL`, since PgBouncer pools by
+transaction. `lock` takes `SHARE ROW EXCLUSIVE` on `catalog.build_state` before the snapshot is taken: a second build
+waits, and reads what the first one committed.
+
+`catalog.changes` says whether a build is due. Statement triggers (`catalog.note_change`) write it, one row
+per transaction and origin. **A build that reads another source table needs the trigger on it**, in a migration;
+`tests/db/test_catalog_incremental.py` runs a build that may read the watched tables only, so it fails when one
+is forgotten. **Raise `RULES_VERSION`** (`app/build_catalog.py`) with every change that gives another catalog
+for the same data: rules, normalization, stored columns, search text. It makes a build due and stops the
+search vectors from being reused. A migration that adds a catalog column needs it too.
+
+`tests/db/test_catalog_incremental.py` also compares the catalog after random changes with one built from
+nothing. The dates in `added_at` come from `task_entities`; a build keeps a stored one if that is gone.
+
 ## Tasks and provenance
 
 `ops.tasks` is the job record of every source: `source`, `kind`, `target`, and a `params` JSONB

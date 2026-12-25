@@ -10,7 +10,7 @@ Distribution name: `uyemanager` | Python package: `uyemanager` | Entry point: `u
 | Task | Read |
 | --- | --- |
 | Anything in `packages/uyecat/`, a source client, a scrape, stopping and quotas | [library guide](packages/uyecat/AGENTS.md) |
-| `infra/db/`, `migrations/`, identity, persistence, tasks and provenance | [storage guide](docs/agents/storage.md) |
+| `infra/db/`, `migrations/`, identity, persistence, tasks and provenance, the catalog build | [storage guide](docs/agents/storage.md) |
 | `deepen`, `library status`, their cost estimate | [sweeps guide](docs/agents/sweeps.md) |
 | Compose, env files, hooks, CI | [local development](../docs/agents/local-dev.md) |
 
@@ -64,7 +64,7 @@ src/uyemanager/
     commands/                    scrape, search, show, db, auth, library, task, backfill,
                                  discogs, bandcamp, catalog, completion
   app/
-    build_catalog.py             BuildCatalogUseCase — read all sources, match, replace the catalog
+    build_catalog.py             BuildCatalogUseCase — is a build due; read all sources, match, write
     catalog_content.py           Clusters -> catalog rows; stable ids (assign_ids)
     catalog_tracks.py            Track clusters -> catalog recordings
     decide.py                    ReviewMatchesUseCase / DecideMatchUseCase — match decisions
@@ -90,13 +90,14 @@ src/uyemanager/
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
     db/bandcamp/                 models (schema `bandcamp`), mappers, repository, uow
     db/catalog/                  models (schema `catalog`), sources (reader), repository and
-                                 tracks (build), decisions (review, match_decisions), uow
+                                 tracks (build), differences (writes only what differs),
+                                 decisions (review, match_decisions), uow
     db/source_provenance.py      task_entities of the sources keyed by their own ids
     db/reset_stash.py            What `db reset` carries across: logins and match decisions
   core/
     settings.py                  DbSettings | ScrapeSettings, and Settings with the library's
     container.py                 Composition root: app_context(), discogs_/bandcamp_/catalog_context()
-  utils/                         console, log, output, meta, format, emoji, progress, misc
+  utils/                         console, log, output, meta, format, emoji, progress, timing, misc
 migrations/                      Alembic (async env.py)
 docs/                            Data model, catalog, published views, the sources
 Dockerfile                       Image of the `migrate` and `app` services
@@ -148,10 +149,15 @@ in the library.
 ### Catalog
 
 `catalog build` reads the three source schemas, decides in memory (`domain/resolution.py`, pure)
-and, in one transaction, updates the `track*` tables and replaces every other `catalog` table but
-`match_decisions`. It is offline and idempotent. A wrong merge is worse than a missed one, so doubtful
-matches become `pending` links, which join nothing: every query on a `*_links` table must filter
-`status <> 'pending'` (`track_links` alone has no such rows).
+and writes the rows that differ, in one transaction: readers never wait, and the result is that of a
+build from nothing. It is offline and idempotent, and needs no rights but to read and write rows. It
+does nothing when no source, decision or rule has changed; `--force` builds anyway. Two duties follow:
+**raise `RULES_VERSION`** (`app/build_catalog.py`) when the same data gives another catalog, and put the
+change trigger on every source table a build starts to read. See
+[the catalog build](docs/agents/storage.md#the-catalog-build).
+
+A wrong merge is worse than a missed one, so doubtful matches become `pending` links, which join nothing:
+every query on a `*_links` table must filter `status <> 'pending'` (`track_links` alone has no such rows).
 
 `match_decisions` is the user's data and cannot be rebuilt. The build only reads it, it names
 source keys rather than catalog ids, and the pair is stored sorted (`MatchDecision.of`).
@@ -169,8 +175,8 @@ text, JSON, errors and logs. See [Catalog](docs/catalog.md).
 
 The `track*` tables are the exception, and are for display: `infra/db/catalog/tracks.py` fills them
 from `spotify` and `bandcamp` alone and must never read `discogs` or the other `catalog` tables, whose
-names may come from Discogs. It matches one artist at a time (`app/catalog_tracks.py`) and writes only
-rows that differ. **Views in `published` may read only the `track*` tables**;
+names may come from Discogs. It matches one artist at a time (`app/catalog_tracks.py`).
+**Views in `published` may read only the `track*` tables**;
 `tests/db/test_published.py` checks both. `published` is a contract with other projects: only add to
 it, in a new migration (see [Published tracks](docs/published.md)).
 

@@ -114,7 +114,8 @@ the views added later. The role must exist by then, so the order is:
 
 1. Create the database and its owner, then the role `uyecast_app`.
 2. Run `uyecat db upgrade` as the owner. Default privileges cover only what that same role creates later.
-3. Run `uyecat catalog build` as the owner; until then the views are empty.
+3. Run `uyecat catalog build` as the owner, or as a role with the
+   [rights it needs](catalog.md#rights); until then the views are empty.
 
 A server without the role is no error: the migration grants nothing and goes on. So check:
 

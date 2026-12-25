@@ -29,6 +29,31 @@ Building is safe to repeat. Unchanged data and decisions give the same catalog w
 It is one transaction: if it fails or is interrupted, the previous catalog stays. Every build is in the
 task history, the failed ones too: `task list --source catalog`. A build is not resumed; run it again.
 
+### What a build writes
+
+A build decides everything anew and then writes only the rows that differ, so its result is that of a
+build from nothing, apart from the ids, which stay. Whoever reads the catalog sees the previous one
+until the commit and never waits.
+
+When no source, decision or rule has changed since the last build, there is nothing to do: the command
+says so at once and leaves no task. `catalog build --force` builds anyway. The database itself notes the
+changes, in `catalog.changes`, so every way of writing counts: scrapes, `backfill`, deleted tasks, SQL by
+hand. A write that stores what was there already counts too, so a build can find nothing to write.
+
+### When an entry was added
+
+`artists`, `labels`, `release_groups`, `releases` and `tracks` have `added_at`: when a run first saw one of
+the source records behind the entry, so it moves only when the oldest of them joins or leaves the entry.
+Records that no run is known to have seen count from their last fetch before the first build, and that date
+then stays.
+
+### Rights
+
+A build needs `SELECT`, `INSERT`, `UPDATE` and `DELETE` on the tables of `catalog`, `USAGE` on its
+sequences, `SELECT` on the sources and `TEMPORARY` on the database. It does not need to own anything.
+The owner's builds also refresh the planner's statistics after large changes; under another role
+autovacuum does that later. Whatever writes to a source needs `INSERT` on `catalog.changes`.
+
 ## How matches are made
 
 A wrong match is worse than a missed one. Whatever is ambiguous, contradicted or supported by a
@@ -121,13 +146,12 @@ views are for queries inside the database, and nothing in `public` reads them.
 - **Only fetched releases count.** A release known from a listing alone has no credits or barcode
   and enters the catalog once it is fetched.
 - **Very common names** give at most 10 name suggestions per artist or label.
-- **Readers wait during the final write.** The tables are emptied with `TRUNCATE`, so from then
-  until the commit any query on them waits. The build in turn waits up to 60 seconds for open
-  reads, then gives up and leaves the old catalog. Only one build runs at a time.
-  Track tables are not concerned: only their changed rows are written, and their readers never wait.
+- **One build at a time.** A second one waits a few seconds, then gives up and says so.
 - **Memory** grows with the number of releases: titles, names, years and barcodes are held in
   memory while matching. Tracks are read and matched one artist at a time.
-- **The first build with tracks is slow**, because every track is written and indexed. Later ones write
-  only what changed.
+- **The first build is slow**, and so is the first after an upgrade that changes the rules or adds a
+  column, because every track is written and indexed. For a million tracks expect minutes. Later builds
+  still read and match everything, but write only what changed. One after which only Discogs data or
+  decisions changed leaves the tracks out, unless it moves an entry they belong to.
 - **Ids can retire.** When two entries merge, one id survives and the other is never reused. After
   `db reset` ids start again from 1. Keep a source key where a lasting reference is needed.
