@@ -4,7 +4,7 @@ from pathlib import Path
 
 import mkdocs_gen_files
 
-env_example = Path(__file__).parent.parent / ".env.example"
+env_example = Path(__file__).parent.parent / "server" / ".env.example"
 lines = env_example.read_text().splitlines()
 
 sections: list[tuple[str, list[tuple[str, str, str]]]] = []  # [(heading, [(var, default, desc)])]

@@ -8,54 +8,54 @@ A Typer CLI that collects music catalogs into a local PostgreSQL database: Spoti
 releases, tracks, credits, your library), Discogs (artists and labels) and Bandcamp (accounts
 and releases). `catalog build` links the same artists, labels and releases across the sources.
 
-Distribution name: `uyecat` | Python package: `uyecat` | Entry point: `uyecat`
+Two distributions in one uv workspace under `server/`: `uyemanager` (the application: database, CLI)
+and `server/packages/uyecat` (the library: reading and parsing the sources) | Entry point: `uyecat`
 
 ## Commands
 
-This project uses [uv](https://docs.astral.sh/uv/) for package management.
+This project uses [uv](https://docs.astral.sh/uv/) for package management. Run everything from
+`server/`; `compose.yaml` stays in the repository root.
 
 ```bash
 # Install dependencies
-uv sync --all-extras
+uv sync --all-groups
 
 # Run the CLI
 uv run uyecat --help
 
-# Tasks via taskipy (uv run task <name>)
-uv run task lint           # ruff check .
-uv run task fmt            # ruff format .
-uv run task typecheck      # mypy src/ tests/
-uv run task test           # pytest (parallel, 80% coverage enforced)
-uv run task test-fast      # pytest --no-cov -n auto
-uv run task audit          # pip-audit
-uv run task up             # docker compose up -d postgres
-uv run task down           # docker compose down
-uv run task migrate        # alembic upgrade head
-uv run task makemigration  # alembic revision --autogenerate -m
+# Tasks via poethepoet (uv run poe <name>)
+uv run poe fmt            # ruff format .
+uv run poe lint           # ruff check .
+uv run poe lint-imports   # import-linter contracts
+uv run poe typecheck      # mypy
+uv run poe test           # pytest (parallel, 80% coverage enforced)
+uv run poe test-fast      # pytest --no-cov
+uv run poe test-lib       # the library's tests in an environment without SQLAlchemy
+uv run poe test-migrations-17  # migration tests on Postgres 17 (the rest run on 18)
+uv run poe audit          # pip-audit
+uv run poe check          # everything above but audit and the 17 run
+uv run poe up             # docker compose up -d postgres
+uv run poe down           # docker compose down
+uv run poe migrate        # alembic upgrade head
+uv run poe makemigration  # alembic revision --autogenerate -m
 
 # Containers
 docker compose run --rm app scrape artist <id>   # starts postgres + migrate first
 docker compose run --rm migrate                  # alembic upgrade head only
 
-# Install pre-commit hooks
-uv run pre-commit install
-
 # Versioning
 uv run cz bump
-
-# Docs
-uv run --group docs mkdocs serve
 ```
 
 ## CI/CD
 
-`.github/workflows/ci.yml` triggers on push/PR to `main` and `dev`. One job:
+`.github/workflows/server-ci.yml` triggers on push/PR to `main` and `dev`, and on `workflow_call`.
+Three parallel jobs: **`static`** (format, lint, import contracts, mypy, pip-audit), **`test`**
+(pytest, the library alone, migrations on Postgres 17) and **`image`** (`docker compose config` and
+`build`, trivy on the repository and the image).
 
-- **`ci`** — ruff format check → ruff lint → mypy (`src/` and `tests/`) → `docker compose config`
-  → `docker compose build` → pytest → pip-audit → `mkdocs build` → trivy (CRITICAL/HIGH CVE scan).
-
-Database tests start a throwaway Postgres container via testcontainers, so the job needs Docker
-(present on `ubuntu-latest`). `UYECAT_TEST_DB_URL` reuses an existing database instead.
+Database tests start a throwaway Postgres container via testcontainers, so the job needs Docker.
+`UYECAT_TEST_DB_URL` reuses an existing database instead; `UYECAT_TEST_DB_IMAGE` picks the image.
 
 `.github/workflows/release.yml` triggers on version tags (`v*`) and manual `workflow_dispatch`:
 builds the site with `mkdocs build` and deploys to GitHub Pages. There is **no PyPI publish**.
@@ -68,83 +68,54 @@ Clean architecture. Dependencies point inwards: `domain` ← `app` ← `infra` /
 `domain` imports nothing from the rest of the project.
 
 ```
-src/uyecat/
-  main.py                        Entry point: setup_logging(), get_console(), app()
-  cli/
-    app.py                       Root Typer app; global options; registers command groups
-    runner.py                    run_with_context()/_discogs()/_bandcamp()/_catalog(): asyncio bridge + exit 1
-    progress.py                  Rich adapter for the ProgressReporter port
-    presentation/                Report renderers; `stops.py` says how to continue a stopped run
-    callbacks/                   Option callbacks: --version/--authors, --include-groups
-    commands/                    scrape, search, show, db, auth, library, task, backfill,
-                                 discogs, bandcamp, catalog, completion
+server/packages/uyecat/src/uyecat/     the library: no database, no CLI
+  domain/                              entities of the sources, storage and gateway ports, errors
+    models.py, ports.py                Frozen dataclasses; repository, gateway, progress protocols
+    harvest.py, labels.py, normalization.py, errors.py
+    discogs*.py, bandcamp*.py          Entities and protocols of the other sources
   app/
-    albums.py                    AlbumFetcher — album ids to stored albums and tracks
-    scrape_artist.py             ScrapeArtistUseCase — orchestration only
-    scrape_label.py              ScrapeLabelUseCase — search candidates, confirm, store
-    scrape_discogs.py            ScrapeDiscogsUseCase — listing, masters' editions, releases
-    scrape_bandcamp.py           ScrapeBandcampUseCase — account, listing, releases via the ports
-    bandcamp_search.py           Pure choices over search hits: which account, which releases
-    build_catalog.py             BuildCatalogUseCase — read all sources, match, replace the catalog
-    catalog_content.py           Clusters -> catalog rows; stable ids (assign_ids)
-    catalog_tracks.py            update_tracks — match tracks artist by artist, settle their ids
-    decide.py                    ReviewMatchesUseCase / DecideMatchUseCase — match decisions
-    scan_library.py              ScanLibraryUseCase — one source per task, snapshot-gated
-    deepen.py                    DeepenUseCase — full catalogue per owed artist, in slices
-    library_status.py            What is stored, and what a deepen with the same options owes
-    backfill.py                  Backfill use cases, one per source — bounded replay of raw_payloads
-    quota.py                     Files an exhausted quota under its endpoint group
-    resume.py, tasks.py          Stored-task validation and shared task lifecycle
-    stop.py                      StopController/RunLimits — cooperative stopping and budgets
-    queries.py                   SearchArtists / ShowArtist / ShowTask / Stats use cases
-    task_scope.py                TaskScopedCatalogRepository — provenance decorator
-    source_task_scope.py         The same for the Discogs and Bandcamp repositories
-    dto.py, progress.py          ScrapeRequest/ScrapeReport; NullProgressReporter
-  domain/
-    models.py                    Frozen slotted dataclasses and StrEnums
-    ports.py                     Narrow repository, gateway, decoder, and progress protocols
-    harvest.py, labels.py        Derived payload data and pure label normalization
-    discogs.py, discogs_ports.py Discogs entities and repository/unit-of-work protocols
-    bandcamp.py, bandcamp_ports.py Bandcamp entities; BandcampFetcher/BandcampParser contracts
-    barcodes.py                  normalize_barcode (UPC-12 == EAN-13), shared with the catalog
-    catalog.py, catalog_ports.py Catalog entities, links, decisions; store and decision ports
-    matching.py, clustering.py, resolution.py  Pairwise rules, constrained union-find, their order
-    track_matching.py            Which source tracks are one recording; one artist at a time
-    normalization.py, versions.py Comparison keys for names; title versions (live, remix, reissue)
-    source_keys.py               `source:key` as the user types it; page URLs built from a key
-    errors.py                    ScraperError hierarchy
+    albums.py                          AlbumFetcher: album ids to stored albums and tracks
+    scrape_artist.py, scrape_label.py, scrape_discogs.py, scrape_bandcamp.py, bandcamp_search.py
+    scan_library.py                    One library source per task, snapshot-gated
+    task_requests.py                   Stored task parameters back into requests
+    stop.py, tasks.py, quota.py, dto.py, progress.py, estimates.py, source_links.py
   infra/
-    spotify/                     auth (app-only), user_auth + pkce + callback (PKCE),
-                                 token_endpoint, client, pagination, parsing, schemas, mappers,
-                                 gateway (catalog), library_gateway (/me/*), refs,
-                                 decoder (backfill), labels (label search query)
-    http/                        RetryingHttpClient (Spotify, Discogs); RetryPolicy and
-                                 AsyncTokenBucket (every source)
-    discogs/                     client (token, 429/5xx), schemas, mappers, gateway, errors
-    bandcamp/                    client, fetcher, parser, cookies, trawl (optional fallback),
-                                 factory.open_bandcamp
-    db/                          engine, models, identity, mappers, per-capability repositories,
-                                 repository_set, uow_base, uow, token_store, chunks and bulk (bulk writes)
-    db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
-    db/bandcamp/                 models (schema `bandcamp`), mappers, repository, uow
-    db/catalog/                  models (schema `catalog`), sources (reader), repository (build),
-                                 tracks (difference writes), decisions (review, match_decisions), uow
-    db/source_provenance.py      task_entities of the sources keyed by their own ids
-    db/reset_stash.py            What `db reset` carries across: logins and match decisions
+    spotify/                           auth (app-only), user_auth + pkce + callback (PKCE), client,
+                                       pagination, parsing, schemas, mappers, gateways, decoder
+    http/                              RetryingHttpClient; RetryPolicy and AsyncTokenBucket
+    discogs/                           client, schemas, mappers, gateway, errors
+    bandcamp/                          client, fetcher, parser, cookies, trawl, factory
+  settings.py                          ApiSettings | DiscogsSettings | BandcampSettings
+server/src/uyemanager/                 the application
+  main.py                              Entry point: setup_logging(), get_console(), app()
+  cli/                                 app, runner, progress, presentation/, callbacks/, commands/
+  app/
+    build_catalog.py, catalog_content.py, catalog_tracks.py, decide.py
+    deepen.py, library_status.py, queries.py, backfill.py
+    resume.py                          prepare_resume, ResumeTaskUseCase
+    task_scope.py, source_task_scope.py  Provenance decorators over the repositories
+  domain/                              catalog entities and ports, matching, clustering, resolution,
+                                       track_matching, versions, barcodes, source_keys, ResetStash
+  infra/db/                            engine, models, identity, mappers, repositories, uow,
+                                       token_store, reset_stash, discogs/, bandcamp/, catalog/
   core/
-    settings.py                  ApiSettings | DbSettings | ScrapeSettings | DiscogsSettings | BandcampSettings
-    container.py                 Composition root: app_context(), discogs_/bandcamp_/catalog_context()
-  utils/                         console, log, output, meta, format, emoji, progress, misc
-migrations/                      Alembic (async env.py)
-docker/Dockerfile, compose.yaml
+    settings.py                        DbSettings | ScrapeSettings | Settings
+    container.py                       Composition root: app_context(), discogs_/bandcamp_/...
+  utils/                               console, log, output, meta, format, emoji, progress, misc
+server/migrations/                     Alembic (async env.py)
+server/Dockerfile, compose.yaml
 ```
 
-All internal imports are **absolute**, using the `uyecat.` prefix.
+The library never imports `uyemanager`, SQLAlchemy, Alembic or Typer: import-linter and
+`poe test-lib` enforce it. A module both need lives in the library. Its tests and the test doubles
+both suites use are in `server/packages/uyecat/tests/uyecat_tests/`.
+
+All internal imports are **absolute**, using the `uyecat.` and `uyemanager.` prefixes.
 
 ### Adding a command group
 
-Create a file in `src/uyecat/cli/commands/`, define a `Typer` app, export it from
-`__init__.py`, then `app.add_typer(...)` in `src/uyecat/cli/app.py`. Commands stay
+Create a file in `src/uyemanager/cli/commands/`, define a `Typer` app, export it from
+`__init__.py`, then `app.add_typer(...)` in `src/uyemanager/cli/app.py`. Commands stay
 synchronous and call `run_with_context(handler)` from `cli/runner.py`, which builds the
 `AppContext` and maps `ScraperError` to exit code 1.
 
@@ -446,19 +417,17 @@ File output is always JSON. Use `structlog.contextvars.bind_contextvars(...)` fo
 ## Tests
 
 ```
-tests/unit/         Pure logic: refs, rate limiting, mappers, matching, layer dependencies
-tests/spotify/      respx-mocked HTTP: auth, client, pagination, gateway
-tests/app/  Use cases and the provenance decorator against in-memory fakes (fakes.py)
+packages/uyecat/tests/uyecat_tests/   spotify/, discogs/, bandcamp/ (respx-mocked HTTP and parsers),
+                    unit/ and app/ of the library, its boundary; fixtures, factories, fakes
+tests/unit/         Pure logic of the application: matching, resolution, layer dependencies
+tests/app/          Use cases and the provenance decorator against in-memory fakes (fakes.py)
 tests/db/           Real Postgres via testcontainers: repositories, identity, multisource,
                     task links, token store, migrations, end-to-end scrape, the use cases,
                     Discogs and Bandcamp walks, backfill, lock order, catalog build,
                     views and decisions, db reset
-tests/discogs/      respx-mocked Discogs client, gateway and mappers
-tests/bandcamp/     Bandcamp client, fetcher and page parser
 tests/utils/        Console, logging and output helpers
 tests/cli/          CliRunner with the composition root patched to the fakes
 tests/core/         Settings, .env.example, container wiring, logging under migrations
-tests/fixtures/spotify/  Recorded API payloads, shaped from the OpenAPI schema
 ```
 
 Database tests carry `pytest.mark.xdist_group("db")` and `addopts` sets `--dist loadgroup`, so they
@@ -466,5 +435,5 @@ all land on one xdist worker and share a single container.
 
 ## Type Checking
 
-MyPy runs in strict mode over `src/` and `tests/`. All new code must have complete type
-annotations. Python 3.13+ union syntax (`X | Y`) is preferred over `Optional[X]`.
+MyPy runs in strict mode over both packages and their tests. All new code must have complete type
+annotations. Python 3.14+ union syntax (`X | Y`) is preferred over `Optional[X]`.

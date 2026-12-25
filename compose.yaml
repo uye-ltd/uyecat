@@ -2,12 +2,11 @@ name: uyecat
 
 x-app: &app
   build:
-    context: .
-    dockerfile: docker/Dockerfile
+    context: server
   # Shared tag so `migrate` and `app` are one image, built and rebuilt together.
   image: uyecat:local
   env_file:
-    - path: .env
+    - path: server/.env
       required: false
   environment:
     UYECAT_DB_HOST: postgres

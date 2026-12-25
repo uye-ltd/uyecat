@@ -1,0 +1,36 @@
+[project]
+name = "uyecat"
+version = "0.5.0"
+description = "Read and parse the Spotify, Discogs and Bandcamp music catalogs"
+authors = [{ name = "Igor Lashkov", email = "rwrotson@yandex.ru" }]
+requires-python = ">=3.14"
+dependencies = [
+    "httpx>=0.28.1",
+    "pydantic>=2.14.0",
+    "pydantic-settings>=2.16.1",
+    "structlog>=26.1.0",
+]
+
+[dependency-groups]
+# What these tests need on their own, without the manager's environment.
+test = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.3.0",
+    "respx>=0.22.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.6,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "uyecat"
+module-root = "src"
+source-exclude = ["**/.DS_Store"]
+wheel-exclude = ["**/.DS_Store"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--tb=short --strict-markers"
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
