@@ -133,7 +133,7 @@ _MUSIC_PAGE = (
 _CHALLENGE_PAGE = "<html><head><title>Client Challenge</title></head><body></body></html>"
 
 
-def _artist_site(request: httpx.Request, *, challenged: bool = False) -> httpx.Response:
+def artist_site(request: httpx.Request, *, challenged: bool = False) -> httpx.Response:
     """Band's account, what search says about it, and releases sold by others."""
     host, path = request.url.host, request.url.path
     if host == "bandcamp.com":
@@ -299,7 +299,7 @@ def test_artist_collects_the_account_and_releases_sold_by_others(
     runner: CliRunner, database: str
 ) -> None:
     with respx.mock() as mock:
-        mock.route().mock(side_effect=_artist_site)
+        mock.route().mock(side_effect=artist_site)
         result = runner.invoke(app, ["--output-format", "json", "bandcamp", "artist", "Band"])
         requests = [call.request for call in mock.calls]
 
@@ -324,7 +324,7 @@ def test_a_challenge_instead_of_search_results_fails_and_saves_no_search(
     runner: CliRunner, database: str
 ) -> None:
     with respx.mock() as mock:
-        mock.route().mock(side_effect=lambda request: _artist_site(request, challenged=True))
+        mock.route().mock(side_effect=lambda request: artist_site(request, challenged=True))
         result = runner.invoke(app, ["bandcamp", "artist", "Band"])
 
     assert result.exit_code == 1, result.output

@@ -11,7 +11,7 @@ from uyecat_tests.helpers import (
     make_bandcamp_settings,
     make_discogs_settings,
 )
-from uyemanager.core.settings import DbSettings, ScrapeSettings, Settings
+from uyemanager.core.settings import DbSettings, ScrapeSettings, Settings, WorkerSettings
 
 
 @pytest.fixture
@@ -42,4 +42,5 @@ def make_settings(
         api=make_api_settings(**api_overrides),
         db=DbSettings(_env_file=None),  # type: ignore[call-arg]
         scrape=ScrapeSettings(_env_file=None),  # type: ignore[call-arg]
+        worker=WorkerSettings(_env_file=None),  # type: ignore[call-arg]
     )

@@ -288,6 +288,7 @@ containers = ["uyemanager"]
 layers = [
     "main",
     "cli",
+    "worker",
     "core.container",
     "infra",
     "jobs",

@@ -15,6 +15,7 @@ from uyecat.settings import (
 from uyemanager.core.settings import (
     DbSettings,
     ScrapeSettings,
+    WorkerSettings,
 )
 from uyemanager.utils.console import (
     ConsoleConfig,
@@ -39,7 +40,7 @@ def load(settings: type[BaseSettings], env_file: Path | None) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     "settings",
-    [ApiSettings, BandcampSettings, DiscogsSettings, LogConfig, ScrapeSettings],
+    [ApiSettings, BandcampSettings, DiscogsSettings, LogConfig, ScrapeSettings, WorkerSettings],
 )
 def test_the_example_states_the_defaults(settings: type[BaseSettings]) -> None:
     assert load(settings, ENV_EXAMPLE) == load(settings, None)
@@ -48,7 +49,15 @@ def test_the_example_states_the_defaults(settings: type[BaseSettings]) -> None:
 # ConsoleConfig mirrors all of Rich's `Console`; the example lists only the few worth setting.
 @pytest.mark.parametrize(
     "settings",
-    [ApiSettings, BandcampSettings, DbSettings, DiscogsSettings, LogConfig, ScrapeSettings],
+    [
+        ApiSettings,
+        BandcampSettings,
+        DbSettings,
+        DiscogsSettings,
+        LogConfig,
+        ScrapeSettings,
+        WorkerSettings,
+    ],
 )
 def test_the_example_lists_every_variable(settings: type[BaseSettings]) -> None:
     prefix = settings.model_config["env_prefix"]

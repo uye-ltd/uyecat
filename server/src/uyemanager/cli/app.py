@@ -19,6 +19,7 @@ from uyemanager.cli.commands import (
     search_app,
     show_app,
     task_app,
+    worker,
 )
 from uyemanager.utils.console import (
     get_console,
@@ -37,6 +38,7 @@ app.add_typer(auth_app, name="auth")
 app.add_typer(search_app, name="search")
 app.add_typer(show_app, name="show")
 app.add_typer(task_app, name="task")
+app.command("worker")(worker)
 app.add_typer(db_app, name="db")
 app.add_typer(discogs_app, name="discogs")
 app.add_typer(bandcamp_app, name="bandcamp")

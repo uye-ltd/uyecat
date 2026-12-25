@@ -10,9 +10,6 @@ from rich.table import Table
 from typer import Argument, Context, Option, Typer
 
 from uyecat.app.scrape_bandcamp import (
-    BandcampAccountRequest,
-    BandcampArtistRequest,
-    BandcampLabelRequest,
     BandcampReport,
     ScrapeBandcampUseCase,
 )
@@ -40,6 +37,7 @@ from uyemanager.app.resume import (
     ResumeSpec,
     ResumeTaskUseCase,
     prepare_resume,
+    resume_bandcamp,
 )
 from uyemanager.cli.presentation.reports import (
     render_resume,
@@ -201,13 +199,7 @@ def _resume_bandcamp(spec: BandcampResumeSpec, fmt: OutputFormat) -> BandcampRep
                 stop=context.stop,
                 progress=progress,
             )
-            if isinstance(spec.request, BandcampAccountRequest):
-                return await use_case.execute_account(spec.request, existing_task=spec.task)
-            if isinstance(spec.request, BandcampArtistRequest):
-                return await use_case.execute_artist(spec.request, existing_task=spec.task)
-            if isinstance(spec.request, BandcampLabelRequest):
-                return await use_case.execute_label(spec.request, existing_task=spec.task)
-            return await use_case.execute_release(spec.request, existing_task=spec.task)
+            return await resume_bandcamp(use_case, spec)
 
     return run_with_bandcamp(handler)
 

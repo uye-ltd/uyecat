@@ -28,6 +28,7 @@ from uyecat.app.scrape_bandcamp import (
     BandcampLabelRequest,
     BandcampReleaseRequest,
     BandcampReport,
+    ScrapeBandcampUseCase,
 )
 from uyecat.app.scrape_discogs import (
     DiscogsReport,
@@ -119,8 +120,12 @@ type AnyResumeSpec = ResumeSpec | DiscogsResumeSpec | BandcampResumeSpec
 async def prepare_resume(
     factory: UnitOfWorkFactory, task_id: UUID, force: bool, defaults: ScrapeRequest
 ) -> AnyResumeSpec:
+    """Load a task and read it back into the request that continues it."""
+    return resume_spec((await ShowTaskUseCase(factory).execute(task_id)).task, force, defaults)
+
+
+def resume_spec(task: ScrapeTask, force: bool, defaults: ScrapeRequest) -> AnyResumeSpec:
     """Read a stored task back into the request that continues it, whatever its source."""
-    task = (await ShowTaskUseCase(factory).execute(task_id)).task
     if task.kind is TaskKind.catalog_build:
         raise TaskResumeError(
             "a catalog build starts over rather than being resumed; run `catalog build`"
@@ -154,6 +159,19 @@ def decode_spotify(task: ScrapeTask, defaults: ScrapeRequest) -> ResumeSpec:
     if task.kind is TaskKind.artist_catalog:
         return ResumeSpec(task, artist_request(task, defaults))
     raise TaskResumeError(f"unsupported task kind {task.kind}")
+
+
+async def resume_bandcamp(
+    use_case: ScrapeBandcampUseCase, spec: BandcampResumeSpec
+) -> BandcampReport:
+    request = spec.request
+    if isinstance(request, BandcampAccountRequest):
+        return await use_case.execute_account(request, existing_task=spec.task)
+    if isinstance(request, BandcampArtistRequest):
+        return await use_case.execute_artist(request, existing_task=spec.task)
+    if isinstance(request, BandcampLabelRequest):
+        return await use_case.execute_label(request, existing_task=spec.task)
+    return await use_case.execute_release(request, existing_task=spec.task)
 
 
 class ResumeTaskUseCase:

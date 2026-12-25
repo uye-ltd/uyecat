@@ -1,5 +1,7 @@
 from collections.abc import Iterable
 from functools import cache
+from pathlib import Path
+from tempfile import gettempdir
 from typing import Annotated
 
 from pydantic import Field, SecretStr, field_validator
@@ -111,6 +113,28 @@ def _album_groups(names: Iterable[str]) -> tuple[AlbumGroup, ...]:
     return tuple(AlbumGroup(name) for name in groups)
 
 
+class WorkerSettings(BaseSettings):
+    """Settings of ``uyecat worker`` (``UYECAT_WORKER_*``).
+
+    What the user changes while it runs is in ``ScanSettings``.
+    """
+
+    # How often a source with nothing to do looks into the queue, in seconds.
+    poll_interval: float = Field(default=5.0, gt=0)
+    # Less than the ten seconds Docker waits before it kills.
+    stop_timeout: float = Field(default=8.0, ge=0)
+    alive_file: Path = Path(gettempdir(), "uyecat-worker.alive")
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="UYECAT_WORKER_",
+        # `UYECAT_WORKER_ALIVE_FILE=""` in `.env.example` means the default.
+        env_ignore_empty=True,
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+
 class Settings(BaseSettings):
     """Root application settings composed of the per-domain sections."""
 
@@ -119,6 +143,7 @@ class Settings(BaseSettings):
     scrape: ScrapeSettings = Field(default_factory=ScrapeSettings)
     discogs: DiscogsSettings = Field(default_factory=DiscogsSettings)
     bandcamp: BandcampSettings = Field(default_factory=BandcampSettings)
+    worker: WorkerSettings = Field(default_factory=WorkerSettings)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -128,9 +153,9 @@ def get_settings() -> Settings:
     return Settings()
 
 
-def settings_for_market(market: str | None) -> Settings:
+def settings_for_market(market: str | None, settings: Settings | None = None) -> Settings:
     """Return the settings with another market; a blank one means "no market filter"."""
-    settings = get_settings()
+    settings = settings or get_settings()
     # `model_copy` does not run the validator that gives a blank `UYECAT_MARKET` that meaning.
     market = market if market and market.strip() else None
     return settings.model_copy(

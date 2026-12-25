@@ -12,7 +12,7 @@ from uuid import UUID
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import text
+from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -91,6 +91,31 @@ async def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSessio
     async with engine.begin() as connection:
         await connection.execute(text(f"TRUNCATE {TABLES} RESTART IDENTITY CASCADE"))
     return create_session_factory(engine)
+
+
+@pytest.fixture
+async def app_dsn(engine: AsyncEngine, migrated_database: str) -> AsyncIterator[str]:
+    """Return the address for a role with the rights the application has on the server.
+
+    It reads and writes rows and makes temporary tables. It cannot change or truncate a table.
+    """
+    role = "uyecat_test_app"
+    async with engine.begin() as connection:
+        schemas = ", ".join(sorted({table.schema or "" for table in Base.metadata.sorted_tables}))
+        for statement in (
+            f"CREATE ROLE {role} LOGIN PASSWORD 'test'",
+            f"GRANT USAGE ON SCHEMA {schemas}, published TO {role}",
+            f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schemas} TO {role}",
+            f"GRANT USAGE ON ALL SEQUENCES IN SCHEMA {schemas} TO {role}",
+        ):
+            await connection.execute(text(statement))
+    url = make_url(migrated_database).set(username=role, password="test")
+    try:
+        yield url.render_as_string(hide_password=False)
+    finally:
+        async with engine.begin() as connection:
+            await connection.execute(text(f"DROP OWNED BY {role}"))
+            await connection.execute(text(f"DROP ROLE {role}"))
 
 
 @pytest.fixture
