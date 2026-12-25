@@ -10,13 +10,15 @@ credits, your library), Discogs (artists and labels) and Bandcamp (accounts and 
 
 | Path | Contents |
 | --- | --- |
-| `server/` | `uyemanager`: database, migrations, catalog build, the `uyecat` command; the uv workspace |
+| `server/` | `uyemanager`: database, migrations, catalog build, HTTP API, the `uyecat` command; the uv workspace |
 | `server/packages/uyecat/` | `uyecat`: the library that reads and parses the sources |
 | `server/docs/` | Data model, catalog, published views, the sources, guides of the application |
 | `docs/agents/` | Guides for the repository as a whole |
+| `client/openapi/` | Schema of the HTTP API, written by `uv run poe openapi` in `server/`; never by hand |
 | `compose.yaml` | `postgres`, `migrate`, `app`, `worker` |
+| `compose.dev.yaml` | The API for development, with a database of its own |
 
-A web client comes later, in `client/`.
+The web client itself comes later, in `client/`.
 
 ## Where to find instructions
 

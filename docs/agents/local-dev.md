@@ -5,6 +5,13 @@
 `compose.yaml` in the root has `postgres` (Postgres 17 on 127.0.0.1:5432, volume `uyecat_pgdata`),
 the one-shot `migrate` and `app` services, and `worker`, which runs the [job queue](../../server/docs/jobs.md).
 All but the first are the image `uyecat:local` built from `server/`.
+The same image serves the [API](../../server/docs/api.md) with the command `serve`; `compose.yaml` has no
+service for it yet.
+
+`compose.dev.yaml` is apart from it: project `uyecat-dev` with a Postgres 18 of its own that publishes
+no port, the API with hot reload on 127.0.0.1:8040 and a demo user, and the worker behind the profile
+`worker`. It takes the keys of the sources from `server/.env`, so scans and previews there spend the
+shared quota. `down -v` removes its database. Run it from the root, and only with `-f compose.dev.yaml`.
 
 - The local database holds the user's collected data and another project reads it. Never recreate,
   upgrade or remove the `postgres` container or its volume without being asked. A new major of the
@@ -18,7 +25,7 @@ All but the first are the image `uyecat:local` built from `server/`.
 
 | File | Read by |
 | --- | --- |
-| `server/.env` | the CLI started in `server/`; the `app`, `migrate` and `worker` containers (`env_file`) |
+| `server/.env` | the CLI and `uyecat serve` started in `server/`; the containers of both Compose files (`env_file`) |
 | `.env` (root) | compose, to fill `${...}` in `compose.yaml`: the `postgres` service and its published port |
 
 - Run `docker compose` from the root. Started in `server/`, it finds `compose.yaml` above but fills
@@ -38,8 +45,8 @@ All but the first are the image `uyecat:local` built from `server/`.
 - `.github/workflows/server-ci.yml` runs on push and pull request to `main` and `dev` and on `workflow_call`,
   in three parallel jobs.
   `static`: format check, lint, import contracts, mypy, pip-audit. `test`: pytest, the library on its
-  own, migrations on Postgres 17. `image`: `docker compose config` and build, and two trivy scans
-  (CRITICAL/HIGH) of the repository and the image.
+  own, migrations on Postgres 17. `image`: `docker compose config` of both files, build, a smoke test
+  of the API without a database, and two trivy scans (CRITICAL/HIGH) of the repository and the image.
 - Database tests start a throwaway Postgres container via testcontainers, so they need Docker
   (present on `ubuntu-latest`). `UYECAT_TEST_DB_URL` reuses an existing database instead; `UYECAT_TEST_DB_IMAGE` picks the image.
 - Dependabot opens weekly PRs for uv, Docker, Compose and GitHub Actions (`.github/dependabot.yml`).

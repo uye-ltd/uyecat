@@ -13,6 +13,7 @@ Distribution name: `uyemanager` | Python package: `uyemanager` | Entry point: `u
 | `infra/db/`, `migrations/`, identity, persistence, tasks and provenance, the catalog build | [storage guide](docs/agents/storage.md) |
 | `deepen`, `library status`, their cost estimate | [sweeps guide](docs/agents/sweeps.md) |
 | `jobs/`, `worker/`, `infra/db/jobs/`, the queue, scan settings | [Jobs](docs/jobs.md) and [the rules below](#jobs) |
+| `api/`, `infra/keycloak.py`, routes, wire models, `uyecat serve` | [API](docs/api.md) and [the rules below](#api) |
 | Compose, env files, hooks, CI | [local development](../docs/agents/local-dev.md) |
 
 ## Commands
@@ -36,6 +37,7 @@ uv run poe test                # pytest (parallel, 80% coverage enforced)
 uv run poe test-fast           # pytest --no-cov
 uv run poe test-lib            # the library's tests without SQLAlchemy
 uv run poe test-migrations-17  # migrations on Postgres 17, as the local database
+uv run poe openapi             # export the schema to ../client/openapi/openapi.json
 uv run poe audit               # pip-audit over locked dependencies
 uv run poe up                  # start the postgres service
 uv run poe down                # docker compose down
@@ -49,9 +51,9 @@ docker compose run --rm migrate                  # alembic upgrade head only
 
 ## Architecture
 
-Clean architecture. Dependencies point inwards: `domain` ← `app` ← `jobs` ← `infra` / `worker` / `cli`; the
-composition root sits above the adapters it wires and the settings below them, and `worker` and `cli` above
-that (contracts in `pyproject.toml`).
+Clean architecture. Dependencies point inwards: `domain` ← `app` ← `jobs` ← `infra` / `api` / `worker` /
+`cli`; the composition root sits above the adapters it wires and the settings below them, `api` and
+`worker` above that, and `cli`, which starts both, on top (contracts in `pyproject.toml`).
 `domain` imports nothing from the rest of the project, and nothing in the library imports this package.
 
 ```
@@ -64,7 +66,14 @@ src/uyemanager/
     presentation/                Report renderers; `stops.py` says how to continue a stopped run
     callbacks/                   Option callbacks: --version/--authors, --include-groups
     commands/                    scrape, search, show, db, auth, library, task, backfill,
-                                 discogs, bandcamp, catalog, worker, completion
+                                 discogs, bandcamp, catalog, worker, serve, completion
+  api/
+    main.py, serve.py            create_app() and its lifespan; uvicorn
+    dependencies.py, dev_auth.py  Who is calling; the local demo login
+    errors.py, problems.py       Every error to its status, as RFC 9457
+    middleware.py, metrics.py, health.py
+    openapi.py                   Exports the schema the client is generated from
+    v1/                          One router module per resource; schemas/ has the wire models
   worker/
     serve.py, worker.py          Wiring and signals; the loops, and how they end
     slices.py, steps.py          One slice under its lease; a task -> its use case and clients
@@ -101,6 +110,7 @@ src/uyemanager/
     work_queue.py                WorkQueue — what a worker does: claim, heartbeat, settle, recover
     builds.py, build_queue.py    When the catalog is built; asking for it, and the lease of a build
     preview.py, preview_sources.py  Candidates and prices, asked of each source live
+    status.py                    The sources, the queue and what needs the user, in few queries
   infra/
     db/                          engine, models, identity, mappers, per-capability repositories,
                                  repository_set, uow_base, uow, token_store, chunks and bulk
@@ -113,10 +123,12 @@ src/uyemanager/
     db/jobs/                     models (schema `ops`), mappers, repository, uow
     db/source_provenance.py      task_entities of the sources keyed by their own ids
     db/reset_stash.py            What `db reset` carries across: logins, match decisions, settings
+    db/migrations.py             `upgrade head` from inside the program, under a lock
+    keycloak.py                  Checks access tokens
   core/
     settings.py                  DbSettings | ScrapeSettings, and Settings with the library's
     container.py                 Composition root: app_context(), discogs_/bandcamp_/catalog_/jobs_/
-                                 preview_context()
+                                 preview_/api_context()
   utils/                         console, log, output, meta, format, emoji, progress, timing, misc
 migrations/                      Alembic (async env.py)
 docs/                            Data model, jobs, catalog, published views, the sources
@@ -140,6 +152,8 @@ All Pydantic `BaseSettings`, read from env vars and the `.env` of the working di
 - Spotify API and scrape behaviour: `UYECAT_*` (`ApiSettings` in the library's `settings.py`, `ScrapeSettings` in `core/settings.py`)
 - Database: `UYECAT_DB_*` (`DbSettings`); `UYECAT_DB_BIND` is read by compose only
 - Worker: `UYECAT_WORKER_*` (`WorkerSettings`); what the user changes while it runs is in `ScanSettings`
+- API: `UYECAT_API_*` (`ServerSettings`; not the library's `ApiSettings`, which is Spotify's) and
+  `UYECAT_KEYCLOAK_*` (`KeycloakSettings`)
 - Discogs: `UYECAT_DISCOGS_*` (`DiscogsSettings`)
 - Bandcamp: `UYECAT_BANDCAMP_*` (`BandcampSettings`)
 - Console: `UYECAT_CONSOLE_*`
@@ -221,6 +235,20 @@ it, in a new migration (see [Published tracks](docs/published.md)).
   does.
 - Costs come from measurements. Where there are none the answer is `None`.
 
+### API
+
+- A new router is a module in `api/v1/` with `router = APIRouter(prefix=..., tags=[...])`, added to the
+  list in `api/v1/__init__.py`, which puts the login in front of it. Its wire models go in
+  `api/v1/schemas/`: routes return them, never domain objects.
+- The operation id is `<tag>-<function name>` (or `name=`), and the client calls it by that. Run
+  `poe openapi` after a change.
+- Routes hold no logic: they call a use case from `ApiContext` and translate. A new use case is wired in
+  `api_context()`. Resources live as long as the server; nothing opens a context per request.
+- Errors are raised as domain errors and mapped in `api/errors.py` alone.
+- Every list takes a `limit` with an upper bound.
+- No header, query string, token or key goes into a log or a response.
+- What the client polls stays cheap: a few queries, none that grows with the catalog.
+
 ### Logging
 
 `setup_logging()` bridges structlog through stdlib via `ProcessorFormatter`. Console output uses
@@ -240,6 +268,8 @@ tests/                                      the application
                     Discogs and Bandcamp walks, backfill, lock order, catalog build,
                     views and decisions, db reset, the job queue, the worker (in a process
                     of its own, with the sources of sources.py)
+  api/              The application through httpx's ASGI transport: fake sources, an in-memory queue,
+                    a realm that signs tokens
   cli/              CliRunner with the composition root patched to the fakes
   core/             Settings, .env.example, container wiring, logging under migrations
   utils/            Console, logging and output helpers

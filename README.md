@@ -3,6 +3,7 @@
 Collect music catalogs into a local PostgreSQL database: Spotify (artists, releases, tracks,
 credits, your library), Discogs (artists and labels) and Bandcamp (accounts and releases).
 `catalog build` links the same artists, labels and releases across the sources.
+`uyecat serve` is an HTTP API over the job queue, for a web client to come.
 
 > Catalog data comes from the **Spotify Web API**. Content is © Spotify and its licensors; attribute
 > it to Spotify wherever you surface it, and do not use it to train machine learning models. See the
@@ -47,6 +48,15 @@ The `library` commands read your own Spotify library and need a login first, see
 
 The CLI and the app containers read `server/.env`; compose fills the `postgres` service from the
 `.env` in the repository root. Both are git-ignored.
+
+## HTTP API
+
+```bash
+docker compose -f compose.dev.yaml up --build   # http://127.0.0.1:8040/docs, sign in at /auth/login
+```
+
+It has a database of its own. See [HTTP API](server/docs/api.md) for running it on the host, login,
+errors and the schema.
 
 ## Documentation
 

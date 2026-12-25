@@ -54,6 +54,7 @@ repository root.
 | `show stats` | Row counts per table and the most recent scrape tasks |
 | `backfill` | Replay stored API responses through the current mappers (`--source spotify\|discogs\|bandcamp`); no API calls |
 | `worker` | Run the [jobs of the queue](docs/jobs.md#the-worker) and the catalog builds until stopped |
+| `serve` | Serve the [HTTP API](docs/api.md) until stopped |
 | `catalog build` | Link the same artists, labels and releases across the sources; offline, prints counters. Does nothing if nothing has changed (`--force`) |
 | `catalog review` | Suggested matches awaiting your word (`--kind`, `--limit`); Discogs as ids and links only |
 | `catalog link\|reject <kind> <source:key> <source:key>` | Say that two records are the same, or are not; applied by the next build |
