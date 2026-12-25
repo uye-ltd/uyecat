@@ -30,6 +30,8 @@ class DbSettings(BaseSettings):
     password: SecretStr = SecretStr("spotify")
     name: str = "spotify"
     url: str | None = None
+    # Of the owner role. When set, the API server brings the schema up to date as it starts.
+    migration_url: SecretStr | None = None
     echo: bool = False
     pool_size: int = Field(default=5, ge=1)
     max_overflow: int = Field(default=10, ge=0)
@@ -42,6 +44,11 @@ class DbSettings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    @field_validator("migration_url", mode="before")
+    @classmethod
+    def _blank_migration_url_is_none(cls, value: object) -> object:
+        return None if value == "" else value
 
     def dsn(self, *, driver: str = "postgresql+asyncpg") -> str:
         """Build a SQLAlchemy URL, honouring an explicit ``url`` override."""

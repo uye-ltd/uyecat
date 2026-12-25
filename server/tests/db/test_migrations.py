@@ -1,6 +1,7 @@
 """Migration round trip, run against a throwaway database on the same server."""
 
 import asyncio
+import sys
 from collections.abc import AsyncIterator
 
 import pytest
@@ -217,3 +218,18 @@ async def test_a_search_path_that_starts_with_our_schema_is_not_drift(scratch_ds
 
     await run_alembic("downgrade", scratch_dsn, "base")
     assert await table_names(scratch_dsn) == {"alembic_version"}
+
+
+async def test_servers_that_start_at_once_migrate_one_after_another(scratch_dsn: str) -> None:
+    """Each runs in a process of its own: Alembic keeps what it migrates in module globals."""
+    script = (
+        "import asyncio, sys; from uyemanager.infra.db.migrations import upgrade_database as up;"
+        " asyncio.run(up(sys.argv[1]))"
+    )
+    processes = [
+        await asyncio.create_subprocess_exec(sys.executable, "-c", script, scratch_dsn)
+        for _ in range(3)
+    ]
+
+    assert [await process.wait() for process in processes] == [0, 0, 0]
+    assert await table_names(scratch_dsn)
