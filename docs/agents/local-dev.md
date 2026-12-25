@@ -3,18 +3,22 @@
 ## Services
 
 `compose.yaml` in the root has `postgres` (Postgres 17 on 127.0.0.1:5432, volume `uyecat_pgdata`),
-and the one-shot `migrate` and `app` services, both the image `uyecat:local` built from `server/`.
+the one-shot `migrate` and `app` services, and `worker`, which runs the [job queue](../../server/docs/jobs.md).
+All but the first are the image `uyecat:local` built from `server/`.
 
 - The local database holds the user's collected data and another project reads it. Never recreate,
   upgrade or remove the `postgres` container or its volume without being asked. A new major of the
   image needs a dump and restore, so Dependabot ignores majors of it.
+- `worker` is behind a profile, so that `docker compose up` does not spend the quota of the sources. Start it
+  with `docker compose --profile worker up -d worker`. It gets a minute to stop: keep
+  `UYECAT_WORKER_STOP_TIMEOUT` below `stop_grace_period`.
 - Production runs Postgres 18 and so do the tests; `poe test-migrations-17` covers the local one.
 
 ## Env files
 
 | File | Read by |
 | --- | --- |
-| `server/.env` | the CLI started in `server/`; the `app` and `migrate` containers (`env_file`) |
+| `server/.env` | the CLI started in `server/`; the `app`, `migrate` and `worker` containers (`env_file`) |
 | `.env` (root) | compose, to fill `${...}` in `compose.yaml`: the `postgres` service and its published port |
 
 - Run `docker compose` from the root. Started in `server/`, it finds `compose.yaml` above but fills

@@ -3,10 +3,8 @@
 A job is a wish: "all releases of this artist", "the artists I follow and everything they released".
 It becomes steps, each of them one [task](data_model.md#tasks-schema-ops) of one source. The code is in
 `src/uyemanager/jobs/`, the tables in the schema `ops`. Runs started from the command line are tasks
-without a job.
-
-The worker that runs the steps, and the interface that makes jobs, come in later stages. What they
-build on is all here.
+without a job. The [worker](#the-worker) runs the steps. The interface that makes jobs comes in a later
+stage.
 
 ## Tables
 
@@ -17,6 +15,7 @@ build on is all here.
 | `job_events` | What happened, for people to read: started, waits until, finished. Ordinary slices are left out |
 | `settings` | Scan settings that differ from their defaults |
 | `request_usage` | Requests per source and hour, those of large steps apart |
+| `catalog_build` | One row: a build that was asked for, the lease of the worker that builds, the last end |
 
 `ops.tasks` stays the record of what was done. A step refers to its task, and the task is stored
 before the step first runs, so that a run cut off at any point is resumed rather than started over.
@@ -24,7 +23,7 @@ before the step first runs, so that a run cut off at any point is resumed rather
 The state of a job is not a column. It follows from its steps, and there is no second copy to disagree.
 
 `db reset` keeps `settings` and drops the queue and the usage counts. `db downgrade` below
-`ab1200000023` drops all five tables.
+`ab1200000023` drops all six tables.
 
 ## Goals and what they do
 
@@ -99,16 +98,74 @@ The default for Spotify is 3000: its refusals on record came after about 3,400 a
 | `recover()` | Takes back steps not heard of for two minutes; their tasks say how they went |
 | `start_due()` | Starts the repeats that are due |
 
-To run a step, resume the task of its lease (`prepare_resume` with `force`) with
-`RunLimits(max_requests=lease.max_requests)` and a client of its own for each slice, since the budget is
-compared with all that a client has sent. After a refusal `StopController.resets_at` is the `until` of the
-outcome.
-
 `requests` are those sent since the last report. A worker that gets `LeaseLostError` has lost the step to
 another one: it stops, and reports nothing more.
 
 Every call is one short transaction with row locks only, so it works through a pooler that shares
 connections between transactions, and for a role that may only read and write rows.
+
+## The worker
+
+`uyecat worker` (`src/uyemanager/worker/`) runs until it is stopped. It has a loop for each source, one
+for the [catalog builds](#catalog-builds) and one that calls `recover` and `start_due`. They run side by
+side in one process and share only the way to stop. A turn that fails is logged and tried again after a
+pause that grows to a minute, so a database that is away is waited for. Several workers may run at once.
+
+**A slice** resumes the task of its lease (`resume_spec` with `force`) with a client of its own, since the
+budget is compared with all that a client has sent. A heartbeat goes out every five seconds with the
+progress and the requests sent since the last one, and the end reports the rest, also after an error. If
+the database is away at the end, the slice waits to report it. A worker whose lease was lost cancels the
+slice and reports nothing.
+
+Scans of followed artists, saved tracks, saved albums and one playlist run without a budget: they begin
+at the beginning every time, so in slices a long one would never end. A request brings fifty items. An
+artist or label is read in slices, but its listing is read again in each.
+
+How a slice ends (`worker/outcomes.py`):
+
+| What happened | Result |
+| --- | --- |
+| The use case succeeded, or saw everything and some of it is missing for good | `succeeded`, `partial` |
+| The budget is spent, or the user or the worker asked to stop | `unfinished`: back to the queue |
+| A source refused with a time | `quota` until that time, and for at least five minutes |
+| Network, 5xx, database, or an error nobody foresaw | `retry` |
+| No login or token, a bad target, an endpoint switched off | `failed` |
+| A budget was spent and nothing was stored | `retry`, or it would go on like that for ever |
+
+Whether an error may pass is a property of its class: `ScraperError.transient`.
+
+**Stopping.** On SIGTERM or SIGINT every slice ends at its next safe boundary and is handed back; then the
+process ends with 0. After `UYECAT_WORKER_STOP_TIMEOUT` seconds, or on a second signal, it ends with 1
+without waiting. Then the lease runs out, `recover` hands the step on, and what was stored is not asked for
+again.
+
+**Health.** The worker touches `UYECAT_WORKER_ALIVE_FILE` from its event loop, and
+`uyecat worker --check` says by its exit code whether that was less than a minute ago. A database or a
+source that is away is not a reason to restart the worker, so it does not count.
+
+**Behind PgBouncer** in transaction mode set `UYECAT_DB_PGBOUNCER=true`: asyncpg must not name or cache
+prepared statements there. The worker needs no more than to read and write rows and to make temporary
+tables.
+
+## Catalog builds
+
+The worker builds the catalog when `BuildStatus` says that it is behind (`jobs/builds.py`):
+
+- by itself, once no step runs or can run, so that it sees whole scans;
+- also beside a long queue, when the last build is older than `catalog_max_age_hours`;
+- at the next turn when the user has asked for it with `CatalogBuildsUseCase.request`.
+
+It looks once a minute whether it is time; a request is seen at every turn. Builds nobody asked for are at
+least ten minutes apart, and after a failure twice as long, doubling up to most of a day. A failure answers the
+request, so it is not repeated until the user asks again. A build of a worker that died counts as a
+failure. One that was stopped is started again by the next worker.
+
+Scans go on beside a build. It reads the sources in one snapshot and locks none of their rows, and what is
+stored meanwhile makes the next build due.
+
+`CatalogBuildsUseCase.show` returns when the catalog was built, why it is behind, whether a build is asked
+for or runs, and the last error. The lease is in `ops.catalog_build` because the row
+`catalog.build_state` stays locked for as long as a build takes.
 
 ## Repeats
 

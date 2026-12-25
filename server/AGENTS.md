@@ -12,7 +12,7 @@ Distribution name: `uyemanager` | Python package: `uyemanager` | Entry point: `u
 | Anything in `packages/uyecat/`, a source client, a scrape, stopping and quotas | [library guide](packages/uyecat/AGENTS.md) |
 | `infra/db/`, `migrations/`, identity, persistence, tasks and provenance, the catalog build | [storage guide](docs/agents/storage.md) |
 | `deepen`, `library status`, their cost estimate | [sweeps guide](docs/agents/sweeps.md) |
-| `jobs/`, `infra/db/jobs/`, the queue, scan settings | [Jobs](docs/jobs.md) and [the rules below](#jobs) |
+| `jobs/`, `worker/`, `infra/db/jobs/`, the queue, scan settings | [Jobs](docs/jobs.md) and [the rules below](#jobs) |
 | Compose, env files, hooks, CI | [local development](../docs/agents/local-dev.md) |
 
 ## Commands
@@ -49,8 +49,9 @@ docker compose run --rm migrate                  # alembic upgrade head only
 
 ## Architecture
 
-Clean architecture. Dependencies point inwards: `domain` ← `app` ← `jobs` ← `infra` / `cli`; the composition
-root sits above the adapters it wires and the settings below them (contracts in `pyproject.toml`).
+Clean architecture. Dependencies point inwards: `domain` ← `app` ← `jobs` ← `infra` / `worker` / `cli`; the
+composition root sits above the adapters it wires and the settings below them, and `worker` and `cli` above
+that (contracts in `pyproject.toml`).
 `domain` imports nothing from the rest of the project, and nothing in the library imports this package.
 
 ```
@@ -63,7 +64,13 @@ src/uyemanager/
     presentation/                Report renderers; `stops.py` says how to continue a stopped run
     callbacks/                   Option callbacks: --version/--authors, --include-groups
     commands/                    scrape, search, show, db, auth, library, task, backfill,
-                                 discogs, bandcamp, catalog, completion
+                                 discogs, bandcamp, catalog, worker, completion
+  worker/
+    serve.py, worker.py          Wiring and signals; the loops, and how they end
+    slices.py, steps.py          One slice under its lease; a task -> its use case and clients
+    outcomes.py                  How a slice ended -> what the queue is told
+    builds.py                    Catalog builds under their lease
+    leases.py, failures.py, alive.py  Heartbeats; errors in the log; the sign of life
   app/
     build_catalog.py             BuildCatalogUseCase — is a build due; read all sources, match, write
     catalog_content.py           Clusters -> catalog rows; stable ids (assign_ids)
@@ -92,6 +99,7 @@ src/uyemanager/
     ports.py                     Repositories and the unit of work of the queue
     manage.py                    ManageJobsUseCase — what the user does with jobs and settings
     work_queue.py                WorkQueue — what a worker does: claim, heartbeat, settle, recover
+    builds.py, build_queue.py    When the catalog is built; asking for it, and the lease of a build
     preview.py, preview_sources.py  Candidates and prices, asked of each source live
   infra/
     db/                          engine, models, identity, mappers, per-capability repositories,
@@ -112,7 +120,7 @@ src/uyemanager/
   utils/                         console, log, output, meta, format, emoji, progress, timing, misc
 migrations/                      Alembic (async env.py)
 docs/                            Data model, jobs, catalog, published views, the sources
-Dockerfile                       Image of the `migrate` and `app` services
+Dockerfile                       Image of the `migrate`, `app` and `worker` services
 ```
 
 All internal imports are **absolute**, using the `uyemanager.` or `uyecat.` prefix.
@@ -131,6 +139,7 @@ All Pydantic `BaseSettings`, read from env vars and the `.env` of the working di
 
 - Spotify API and scrape behaviour: `UYECAT_*` (`ApiSettings` in the library's `settings.py`, `ScrapeSettings` in `core/settings.py`)
 - Database: `UYECAT_DB_*` (`DbSettings`); `UYECAT_DB_BIND` is read by compose only
+- Worker: `UYECAT_WORKER_*` (`WorkerSettings`); what the user changes while it runs is in `ScanSettings`
 - Discogs: `UYECAT_DISCOGS_*` (`DiscogsSettings`)
 - Bandcamp: `UYECAT_BANDCAMP_*` (`BandcampSettings`)
 - Console: `UYECAT_CONSOLE_*`
@@ -205,6 +214,11 @@ it, in a new migration (see [Published tracks](docs/published.md)).
 - A new goal is an entry in `GOALS`, a branch in the planner and a migration of the CHECK on `ops.jobs`.
 - An error stored on a step is shown, so it must not quote stored Discogs content (`describe_safely`).
   The name of a Discogs candidate comes from a live search and may be kept as the subject of the job.
+- The worker never lets one step, source or build stop the others, and reports every request once. An error
+  that may pass by itself says so with `ScraperError.transient`; the rest fails the step.
+- `uyecat worker` started in `server/` works with the real database and tokens of `server/.env`. To try it,
+  give it another database and made-up tokens from a directory without `.env`, as `tests/db/test_worker.py`
+  does.
 - Costs come from measurements. Where there are none the answer is `None`.
 
 ### Logging
@@ -219,11 +233,13 @@ File output is always JSON. Use `structlog.contextvars.bind_contextvars(...)` fo
 tests/                                      the application
   unit/             Pure logic: matching, clustering, barcodes, versions, layer dependencies
   app/              Use cases and the provenance decorator against in-memory fakes (fakes.py)
-  jobs/             Planner, states, repeats, queue and previews against in-memory fakes
+  jobs/             Planner, states, repeats, queue, builds and previews against in-memory fakes
+  worker/           Outcomes, slices, loops and stopping against the same fakes
   db/               Real Postgres via testcontainers: repositories, identity, multisource,
                     task links, token store, migrations, end-to-end scrape, the use cases,
                     Discogs and Bandcamp walks, backfill, lock order, catalog build,
-                    views and decisions, db reset, the job queue
+                    views and decisions, db reset, the job queue, the worker (in a process
+                    of its own, with the sources of sources.py)
   cli/              CliRunner with the composition root patched to the fakes
   core/             Settings, .env.example, container wiring, logging under migrations
   utils/            Console, logging and output helpers

@@ -14,7 +14,7 @@ credits, your library), Discogs (artists and labels) and Bandcamp (accounts and 
 | `server/packages/uyecat/` | `uyecat`: the library that reads and parses the sources |
 | `server/docs/` | Data model, catalog, published views, the sources, guides of the application |
 | `docs/agents/` | Guides for the repository as a whole |
-| `compose.yaml` | `postgres`, `migrate`, `app` |
+| `compose.yaml` | `postgres`, `migrate`, `app`, `worker` |
 
 A web client comes later, in `client/`.
 
