@@ -19,6 +19,7 @@ from uyecat.domain.models import (
     TaskStatus,
 )
 from uyecat.domain.ports import (
+    ProgressReporter,
     TaskUnitOfWork,
     TaskUnitOfWorkFactory,
 )
@@ -28,6 +29,8 @@ REQUESTS = "requests"
 RESTARTED = "listing_restarted"
 # Counted when `--refresh` has re-opened a listing, so resuming does not walk it again.
 REFRESHED = "listing_refreshed"
+# The task param that lets a Spotify walk pass over albums stored before the task began.
+FRESH_SINCE = "fresh_since"
 
 
 def is_record_count(key: str) -> bool:
@@ -53,6 +56,17 @@ async def commit_progress(
     await uow.commit()
     task.counters = accumulated
     task.attempt_counters = dict(attempt)
+
+
+def fresh_since(task: ScrapeTask) -> datetime:
+    """Albums stored in full since then are not fetched again when *task* goes on.
+
+    Those it has stored itself, and with the param also older ones.
+    """
+    stored = task.params.get(FRESH_SINCE)
+    if stored is None:
+        return task.started_at
+    return min(task.started_at, datetime.fromisoformat(stored))
 
 
 def reopen(task: ScrapeTask) -> None:
@@ -117,6 +131,19 @@ class TaskRun:
         async with self._factory() as uow:
             committed = {**self.task.attempt_counters, REQUESTS: self.requests}
             await commit_progress(uow, self.task, committed)
+
+
+def report_fetching(progress: ProgressReporter, task: ScrapeTask, due: int) -> int:
+    """Say how many releases *task* is to fetch, *due* and those it has fetched already.
+
+    A reporter starts from zero at every attempt, so what earlier ones did is reported again.
+    Returns the total.
+    """
+    done = task.counters.get("releases_fetched", 0) + task.counters.get("releases_gone", 0)
+    progress.set_total(done + due)
+    if done:
+        progress.advance(done)
+    return done + due
 
 
 def without_requests(counters: Mapping[str, int]) -> dict[str, int]:

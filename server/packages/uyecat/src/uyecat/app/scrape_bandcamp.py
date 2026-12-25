@@ -70,6 +70,7 @@ from uyecat.app.tasks import (
     describe_safely,
     guard_task,
     reopen,
+    report_fetching,
     without_requests,
 )
 from uyecat.domain.bandcamp import (
@@ -680,9 +681,7 @@ class ScrapeBandcampUseCase:
         if hits is None:
             return
         if hits:
-            self._progress_total = max(
-                self._progress_total, run.counters.get("releases_listed", 0)
-            ) + len(hits)
+            self._progress_total += len(hits)
             self._progress.set_total(self._progress_total)
         for hit in hits:
             item_type = BandcampItemType(hit.kind.value)
@@ -937,8 +936,6 @@ class ScrapeBandcampUseCase:
                 run.counters["listing_pages"] += 1
                 run.counters["releases_listed"] += len(listing.releases)
                 recorded_page = page
-                self._progress_total = max(self._progress_total, run.counters["releases_listed"])
-                self._progress.set_total(self._progress_total)
             # A page with nothing new ends the listing whatever it claims: a source that
             # ignores the page number would otherwise never end.
             keys = {listed.key for listed in listing.releases}
@@ -965,6 +962,9 @@ class ScrapeBandcampUseCase:
 
         A failed release stays due for the next run; ``after`` keeps this one moving past it.
         """
+        async with self._uow_factory(run.task.id) as uow:
+            listed_due = await uow.bandcamp.unfetched_releases(account_id)
+        self._progress_total = report_fetching(self._progress, run.task, len(listed_due))
         after: tuple[BandcampItemType, int] | None = None
         while True:
             async with self._uow_factory(run.task.id) as uow:

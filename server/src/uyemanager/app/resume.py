@@ -54,9 +54,14 @@ from uyecat.app.task_requests import (
     scan_request,
     string_param,
 )
+from uyecat.app.tasks import (
+    FRESH_SINCE,
+    fresh_since,
+)
 from uyecat.domain.models import (
     ArtistReference,
     DeepScope,
+    PlaylistFilter,
     ScrapeTask,
     TaskKind,
     TaskSource,
@@ -132,6 +137,7 @@ async def prepare_resume(
 
 
 def _decode(task: ScrapeTask, defaults: ScrapeRequest) -> ResumeSpec:
+    fresh_since(task)  # raises here, before the task is touched, when it cannot be read
     if task.kind in _LIBRARY_KINDS:
         request = scan_request(task, defaults)
         if request.source.task_kind != task.kind:
@@ -183,7 +189,7 @@ class ResumeTaskUseCase:
         )
         if isinstance(request, ScrapeRequest):
             return await artist.execute(
-                request, existing_task=spec.task, fresh_since=spec.task.started_at
+                request, existing_task=spec.task, fresh_since=fresh_since(spec.task)
             )
         if isinstance(request, LabelRequest):
             if not self._allow_undocumented:
@@ -215,6 +221,10 @@ def _deepen_request(task: ScrapeTask, defaults: ScrapeRequest) -> DeepenRequest:
     sources = params.get("sources")
     if not isinstance(sources, list):
         raise TaskResumeError(f"task {task.id} has no deepen sources")
+    playlists = PlaylistFilter(
+        owner_id=optional_string_param(params, "playlist_owner_id", None),
+        playlist_id=optional_string_param(params, "playlist_id", None),
+    )
     return DeepenRequest(
         sources=tuple(TaskKind(value) for value in sources),
         scope=DeepScope(string_param(params, "scope", None)),
@@ -224,6 +234,8 @@ def _deepen_request(task: ScrapeTask, defaults: ScrapeRequest) -> DeepenRequest:
         fetch_tracks=boolean_param(params, "fetch_tracks", defaults.fetch_tracks),
         fetch_full_tracks=boolean_param(params, "fetch_full_tracks", False),
         store_raw_payloads=boolean_param(params, "store_raw_payloads", defaults.store_raw_payloads),
+        playlists=playlists if playlists != PlaylistFilter() else None,
+        albums_fresh_since=fresh_since(task) if FRESH_SINCE in params else None,
     )
 
 

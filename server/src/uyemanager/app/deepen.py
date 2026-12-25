@@ -41,6 +41,7 @@ from uyecat.app.stop import (
     StopReason,
 )
 from uyecat.app.tasks import (
+    FRESH_SINCE,
     commit_progress,
     finish,
     guard_task,
@@ -56,6 +57,7 @@ from uyecat.domain.models import (
     AlbumGroup,
     CatalogProfile,
     DeepScope,
+    PlaylistFilter,
     ScrapeTask,
     SourceId,
     TaskKind,
@@ -132,6 +134,12 @@ class DeepenRequest:
     fetch_full_tracks: bool = False
     store_raw_payloads: bool = True
     dry_run: bool = False
+    # Only artists who are in one of these playlists now, besides having been seen by `sources`.
+    playlists: PlaylistFilter | None = None
+    # Albums stored in full since then are not fetched again. By default that is what
+    # `stale_after` gives; with an old date and `stale_after` at zero, every artist is asked for
+    # new releases, and only those are read.
+    albums_fresh_since: datetime | None = None
 
     @property
     def profile(self) -> CatalogProfile:
@@ -211,6 +219,8 @@ class DeepenUseCase:
             estimate = await survey(uow, request, stale_before, self._rates)
             through_id = await uow.queries.max_artist_id()
         task = existing_task or self._new_task(request, estimate.artists)
+        # A task made by the job queue has not been counted yet.
+        candidates = int(task.params.setdefault("candidates", estimate.artists))
         async with guard_task(self._uow_factory, task, self._clock, enabled=not request.dry_run):
             if existing_task is not None:
                 reopen(task)
@@ -221,6 +231,9 @@ class DeepenUseCase:
                 await uow.tasks.save_task(task)
                 await uow.commit()
 
+            self._progress.set_total(candidates)
+            if walked := candidates - estimate.artists:
+                self._progress.advance(max(0, walked))
             counters: Counter[str] = Counter()
             children: list[UUID] = []
             status, error = await self._walk(
@@ -245,7 +258,6 @@ class DeepenUseCase:
         counters: Counter[str],
         children: list[UUID],
     ) -> tuple[TaskStatus, str | None]:
-        self._progress.set_total(int(task.params.get("candidates", 0)))
         after_id = 0
         failures = 0
         while True:
@@ -258,6 +270,7 @@ class DeepenUseCase:
                     after_id=after_id,
                     through_id=through_id,
                     limit=100,
+                    playlists=request.playlists,
                 )
             if not page:
                 break
@@ -271,7 +284,7 @@ class DeepenUseCase:
                         task,
                         request,
                         source_id,
-                        fresh_since=stale_before,
+                        fresh_since=min(stale_before, request.albums_fresh_since or stale_before),
                         counters=counters,
                         children=children,
                     )
@@ -373,6 +386,12 @@ class DeepenUseCase:
                 "fetch_full_tracks": request.fetch_full_tracks,
                 "store_raw_payloads": request.store_raw_payloads,
                 "dry_run": request.dry_run,
+                **playlist_params(request.playlists),
+                **(
+                    {FRESH_SINCE: request.albums_fresh_since.isoformat()}
+                    if request.albums_fresh_since
+                    else {}
+                ),
             },
         )
 
@@ -420,6 +439,14 @@ class DeepenUseCase:
         )
 
 
+def playlist_params(playlists: PlaylistFilter | None) -> dict[str, str]:
+    """Write a filter as the task params ``resume.py`` reads it back from."""
+    if playlists is None:
+        return {}
+    named = {"playlist_owner_id": playlists.owner_id, "playlist_id": playlists.playlist_id}
+    return {name: value for name, value in named.items() if value is not None}
+
+
 async def survey(
     uow: UnitOfWork, request: DeepenRequest, stale_before: datetime, rates: ReadRates
 ) -> CostEstimate:
@@ -429,6 +456,7 @@ async def survey(
         scope=request.scope,
         stale_before=stale_before,
         profile=request.profile,
+        playlists=request.playlists,
     )
     shape = await uow.queries.catalog_shape(request.include_groups, page_size=rates.album_page_size)
     return CostEstimate(

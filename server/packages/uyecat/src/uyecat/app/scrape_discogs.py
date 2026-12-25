@@ -33,6 +33,9 @@ from uuid import UUID, uuid4
 
 import structlog
 
+from uyecat.app.progress import (
+    NullProgressReporter,
+)
 from uyecat.app.source_links import (
     discogs_links,
     discogs_target,
@@ -49,6 +52,7 @@ from uyecat.app.tasks import (
     describe_safely,
     guard_task,
     reopen,
+    report_fetching,
     without_requests,
 )
 from uyecat.domain.discogs import (
@@ -76,6 +80,9 @@ from uyecat.domain.models import (
     TaskKind,
     TaskSource,
     TaskStatus,
+)
+from uyecat.domain.ports import (
+    ProgressReporter,
 )
 
 log = structlog.get_logger(__name__)
@@ -143,12 +150,14 @@ class ScrapeDiscogsUseCase:
         stop: StopController,
         release_batch: int = 10,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        progress: ProgressReporter | None = None,
     ) -> None:
         self._gateway = gateway
         self._uow_factory = uow_factory
         self._stop = stop
         self._release_batch = max(1, release_batch)
         self._clock = clock
+        self._progress = progress or NullProgressReporter()
         self._cut: StopReason | None = None
 
     async def execute(
@@ -415,6 +424,9 @@ class ScrapeDiscogsUseCase:
         A failed release stays in the queue for the next run, behind nothing: ``after_id``
         keeps this run moving past it.
         """
+        async with self._uow_factory(run.task.id) as uow:
+            due = await uow.discogs.unfetched_release_ids(request.target_type, request.target_id)
+        report_fetching(self._progress, run.task, len(due))
         after_id = 0
         failures = 0
         while True:
@@ -475,5 +487,6 @@ class ScrapeDiscogsUseCase:
             )
             await uow.provenance.link_entities(run.task.id, links)
             await run.commit(uow)
+        self._progress.advance()
         if fetched is not None:
             self._stop.note_unit()

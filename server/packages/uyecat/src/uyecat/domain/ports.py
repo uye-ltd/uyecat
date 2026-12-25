@@ -29,6 +29,7 @@ from uyecat.domain.models import (
     Fetched,
     LibraryStatus,
     Playlist,
+    PlaylistFilter,
     PlaylistTrack,
     RateLimit,
     RawCursor,
@@ -264,7 +265,13 @@ class CatalogQueries(Protocol):
         scope: DeepScope,
         stale_before: datetime,
         profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
-    ) -> int: ...
+        playlists: PlaylistFilter | None = None,
+    ) -> int:
+        """Count the artists seen by tasks of *sources* and not walked since *stale_before*.
+
+        With *playlists*, only those who are also credited in one of these playlists now.
+        """
+        ...
 
     async def artists_to_deepen_page(
         self,
@@ -276,6 +283,7 @@ class CatalogQueries(Protocol):
         after_id: int,
         through_id: int,
         limit: int,
+        playlists: PlaylistFilter | None = None,
     ) -> list[ArtistCandidate]: ...
 
     async def max_artist_id(self) -> int: ...

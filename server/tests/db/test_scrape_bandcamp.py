@@ -8,6 +8,9 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.app.fakes import (
+    RecordingProgress,
+)
 from tests.app.fakes_bandcamp import (
     ACCOUNT_URL,
     ALBUM,
@@ -54,6 +57,9 @@ from uyemanager.app.resume import (
     BandcampResumeSpec,
     prepare_resume,
 )
+from uyemanager.infra.db import (
+    mappers,
+)
 from uyemanager.infra.db.bandcamp.models import (
     BandcampAccountRow,
     BandcampListingRow,
@@ -67,6 +73,7 @@ from uyemanager.infra.db.bandcamp.uow import (
 )
 from uyemanager.infra.db.models import (
     Base,
+    TaskRow,
 )
 from uyemanager.infra.db.uow import (
     SqlAlchemyUnitOfWork,
@@ -830,3 +837,29 @@ async def test_an_account_asked_for_by_a_second_host_is_then_known_by_it(
     # One request to learn it is the same account, whose releases are already stored.
     assert (first.requests, second.requests) == (1, 0)
     assert await count(session_factory, BandcampAccountRow) == 2
+
+
+async def test_progress_counts_the_releases_earlier_attempts_fetched(
+    session_factory: async_sessionmaker[AsyncSession], world: FakeBandcamp
+) -> None:
+    def scrape(progress: RecordingProgress, limits: RunLimits) -> ScrapeBandcampUseCase:
+        return ScrapeBandcampUseCase(
+            world,
+            world,
+            lambda task_id=None: SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id),
+            stop=StopController(limits, meter=RunMeter(world)),
+            progress=progress,
+        )
+
+    request = BandcampAccountRequest(ACCOUNT_URL)
+    first, second = RecordingProgress(), RecordingProgress()
+    report = await scrape(first, RunLimits(max_units=1)).execute_account(request)
+    async with session_factory() as session:
+        row = await session.get(TaskRow, report.task_id)
+    assert row is not None
+
+    await scrape(second, NO_LIMITS).execute_account(request, existing_task=mappers.to_task(row))
+
+    assert first.calls == [("total", 5), ("advance", 1)]
+    assert second.calls[:2] == [("total", 5), ("advance", 1)]
+    assert sum(step for kind, step in second.calls if kind == "advance") == 5

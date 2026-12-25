@@ -20,6 +20,7 @@ from uyecat.domain.models import (
     EntityType,
     Image,
     LibraryStatus,
+    PlaylistFilter,
     ReleaseSummary,
     SourceId,
     TaskEntityRole,
@@ -189,9 +190,14 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         scope: DeepScope,
         stale_before: datetime,
         profile: CatalogProfile,
+        playlists: PlaylistFilter | None,
     ) -> Select[tuple[int, str]]:
+        """Who is owed a walk. What is counted and what is walked both come from here.
+
+        So this is also the place to leave somebody out for good, as artists the user hides.
+        """
         seen = self._artists_seen_by(sources, scope)
-        return (
+        stmt = (
             select(ArtistExternalIdRow.artist_id, ArtistExternalIdRow.external_id)
             .join(ArtistRow, ArtistRow.id == ArtistExternalIdRow.artist_id)
             .where(
@@ -208,6 +214,30 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
                 .exists(),
             )
         )
+        if playlists is not None:
+            stmt = stmt.where(ArtistRow.id.in_(self._artists_in(playlists, scope)))
+        return stmt
+
+    @staticmethod
+    def _artists_in(playlists: PlaylistFilter, scope: DeepScope) -> Select[tuple[int]]:
+        """Artist ids credited, as *scope* asks, on what these playlists hold now."""
+        stmt = (
+            select(TrackArtistRow.artist_id)
+            .join(PlaylistTrackRow, PlaylistTrackRow.track_id == TrackArtistRow.track_id)
+            .join(PlaylistRow, PlaylistRow.id == PlaylistTrackRow.playlist_id)
+        )
+        if playlists.owner_id is not None:
+            stmt = stmt.where(PlaylistRow.owner_id == playlists.owner_id)
+        if playlists.playlist_id is not None:
+            stmt = stmt.join(
+                PlaylistExternalIdRow, PlaylistExternalIdRow.playlist_id == PlaylistRow.id
+            ).where(
+                PlaylistExternalIdRow.source == DataSource.spotify,
+                PlaylistExternalIdRow.external_id == playlists.playlist_id,
+            )
+        if scope is DeepScope.primary:
+            stmt = stmt.where(TrackArtistRow.position == 0)
+        return stmt
 
     async def count_artists_to_deepen(
         self,
@@ -216,11 +246,16 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         scope: DeepScope,
         stale_before: datetime,
         profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
+        playlists: PlaylistFilter | None = None,
     ) -> int:
         if not sources:
             return 0
         owed = self._owed_stmt(
-            sources=sources, scope=scope, stale_before=stale_before, profile=profile
+            sources=sources,
+            scope=scope,
+            stale_before=stale_before,
+            profile=profile,
+            playlists=playlists,
         ).subquery()
         return (await self._session.execute(select(func.count()).select_from(owed))).scalar_one()
 
@@ -239,12 +274,17 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
         after_id: int,
         through_id: int,
         limit: int,
+        playlists: PlaylistFilter | None = None,
     ) -> list[ArtistCandidate]:
         if not sources:
             return []
         stmt = (
             self._owed_stmt(
-                sources=sources, scope=scope, stale_before=stale_before, profile=profile
+                sources=sources,
+                scope=scope,
+                stale_before=stale_before,
+                profile=profile,
+                playlists=playlists,
             )
             .where(
                 ArtistExternalIdRow.artist_id > after_id,

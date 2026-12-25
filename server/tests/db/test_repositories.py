@@ -22,6 +22,7 @@ from uyecat.domain.models import (
     EntityType,
     ExternalIds,
     Image,
+    PlaylistFilter,
     RateLimit,
     RawCursor,
     TaskEntityRole,
@@ -816,6 +817,55 @@ async def test_a_featured_credit_needs_the_wider_scope(
         ARTIST_ID,
         GUEST_ID,
     }
+
+
+@pytest.mark.parametrize(
+    ("playlists", "scope", "expected"),
+    [
+        (PlaylistFilter(owner_id="me"), DeepScope.primary, {ARTIST_ID}),
+        (PlaylistFilter(owner_id="me"), DeepScope.all, {ARTIST_ID, GUEST_ID}),
+        (PlaylistFilter(playlist_id="theirs"), DeepScope.all, {"stranger"}),
+        (PlaylistFilter(owner_id="me", playlist_id="theirs"), DeepScope.all, set()),
+        (None, DeepScope.primary, {ARTIST_ID, "stranger"}),
+    ],
+)
+async def test_artists_can_be_taken_from_some_playlists_only(
+    repository: SqlAlchemyRepositories,
+    playlists: PlaylistFilter | None,
+    scope: DeepScope,
+    expected: set[str],
+) -> None:
+    own = make_track(artists=(make_artist_credit(source_id=sid(ARTIST_ID)), make_artist_credit()))
+    other = make_track(
+        source_id=sid("other-track"), artists=(make_artist_credit(source_id=sid("stranger")),)
+    )
+    await repository.catalog.upsert_tracks([own, other])
+    await saw(
+        repository,
+        TaskKind.my_playlists,
+        [EntityLink(source_id=track.source_id) for track in (own, other)],
+        entity_type=EntityType.track,
+    )
+    for value, owner, track in (("mine", "me", own), ("theirs", "friend", other)):
+        await repository.catalog.upsert_playlists(
+            [make_playlist(source_id=sid(value), owner_id=owner)]
+        )
+        await repository.catalog.replace_playlist_tracks(sid(value), [make_playlist_track(track)])
+    selection: _DeepenSelection = {
+        "sources": [TaskKind.my_playlists],
+        "scope": scope,
+        "stale_before": ALWAYS_STALE,
+        "profile": DEFAULT_CATALOG_PROFILE,
+    }
+
+    page = await repository.queries.artists_to_deepen_page(
+        **selection, playlists=playlists, after_id=0, through_id=2**40, limit=10
+    )
+
+    assert {item.source_id.value for item in page} == expected
+    assert await repository.queries.count_artists_to_deepen(
+        **selection, playlists=playlists
+    ) == len(expected)
 
 
 async def test_another_source_is_not_selected(repository: SqlAlchemyRepositories) -> None:

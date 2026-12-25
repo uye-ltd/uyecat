@@ -567,6 +567,14 @@ class RawCursor:
 
 
 @dataclass(frozen=True, slots=True)
+class PlaylistFilter:
+    """Which playlists artists are taken from, going by what the playlists hold now."""
+
+    owner_id: str | None = None
+    playlist_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ArtistCandidate:
     internal_id: int
     source_id: SourceId

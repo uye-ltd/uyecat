@@ -43,6 +43,7 @@ from uyecat.app.stop import (
 from uyecat.app.tasks import (
     commit_progress,
     finish,
+    fresh_since,
     guard_task,
     reopen,
 )
@@ -189,7 +190,7 @@ class ScrapeLabelUseCase:
                     request,
                     counters,
                     seen,
-                    fresh_since=existing_task.started_at if existing_task else None,
+                    fresh_since=fresh_since(existing_task) if existing_task else None,
                 )
             except QuotaExhaustedError as exc:
                 self._stop.request(StopReason.quota)

@@ -33,6 +33,7 @@ from uyecat.domain.models import (
     Fetched,
     LibraryStatus,
     Playlist,
+    PlaylistFilter,
     PlaylistTrack,
     RateLimit,
     RawCursor,
@@ -341,6 +342,7 @@ class FakeCatalogRepository:
         scope: DeepScope,
         stale_before: datetime,
         profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
+        playlists: PlaylistFilter | None = None,
     ) -> list[SourceId]:
         chosen = {t.id for t in self.tasks if t.kind in set(sources) and t.parent_id is None}
         links = [
@@ -359,7 +361,18 @@ class FakeCatalogRepository:
             for value, source_id in self._known_artists().items()
             if self._chosen(value, scope, seen, enumerated)
             and self._is_stale(value, stale_before, profile)
+            and (playlists is None or value in self._artists_in(playlists, scope))
         ]
+
+    def _artists_in(self, playlists: PlaylistFilter, scope: DeepScope) -> set[str]:
+        return {
+            credit.source_id.value
+            for value, entries in self.playlist_tracks.items()
+            if playlists.playlist_id in {None, value}
+            and playlists.owner_id in {None, self.playlists[value].owner_id}
+            for entry in entries
+            for credit in entry.track.artists[: 1 if scope is DeepScope.primary else None]
+        }
 
     async def count_artists_to_deepen(
         self,
@@ -368,9 +381,16 @@ class FakeCatalogRepository:
         scope: DeepScope,
         stale_before: datetime,
         profile: CatalogProfile = DEFAULT_CATALOG_PROFILE,
+        playlists: PlaylistFilter | None = None,
     ) -> int:
         return len(
-            self._owed(sources=sources, scope=scope, stale_before=stale_before, profile=profile)
+            self._owed(
+                sources=sources,
+                scope=scope,
+                stale_before=stale_before,
+                profile=profile,
+                playlists=playlists,
+            )
         )
 
     async def max_artist_id(self) -> int:
@@ -386,9 +406,14 @@ class FakeCatalogRepository:
         after_id: int,
         through_id: int,
         limit: int,
+        playlists: PlaylistFilter | None = None,
     ) -> list[ArtistCandidate]:
         artists = self._owed(
-            sources=sources, scope=scope, stale_before=stale_before, profile=profile
+            sources=sources,
+            scope=scope,
+            stale_before=stale_before,
+            profile=profile,
+            playlists=playlists,
         )
         candidates = sorted(
             (

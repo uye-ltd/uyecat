@@ -11,6 +11,9 @@ import respx
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from tests.app.fakes import (
+    RecordingProgress,
+)
 from tests.app.fakes_discogs import (
     FakeDiscogsGateway,
     listing,
@@ -63,6 +66,9 @@ from uyemanager.app.resume import (
     DiscogsResumeSpec,
     prepare_resume,
 )
+from uyemanager.infra.db import (
+    mappers,
+)
 from uyemanager.infra.db.discogs.models import (
     DiscogsMasterRow,
     DiscogsRawPayloadRow,
@@ -73,6 +79,9 @@ from uyemanager.infra.db.discogs.models import (
 )
 from uyemanager.infra.db.discogs.uow import (
     SqlAlchemyDiscogsUnitOfWork,
+)
+from uyemanager.infra.db.models import (
+    TaskRow,
 )
 from uyemanager.infra.db.uow import (
     SqlAlchemyUnitOfWork,
@@ -969,3 +978,27 @@ async def test_master_row_is_not_overwritten_by_a_stub(
     assert master is not None
     assert master.title == "Known"
     assert not master.is_stub
+
+
+async def test_progress_counts_the_releases_earlier_attempts_fetched(
+    session_factory: async_sessionmaker[AsyncSession], gateway: FakeDiscogsGateway
+) -> None:
+    def scrape(progress: RecordingProgress, limits: RunLimits) -> ScrapeDiscogsUseCase:
+        return ScrapeDiscogsUseCase(
+            gateway,
+            lambda task_id=None: SqlAlchemyDiscogsUnitOfWork(session_factory, task_id=task_id),
+            stop=StopController(limits, meter=RunMeter(gateway)),
+            progress=progress,
+        )
+
+    request = DiscogsRequest(DiscogsTarget.label, LABEL)
+    first, second = RecordingProgress(), RecordingProgress()
+    report = await scrape(first, RunLimits(max_units=1)).execute(request)
+    async with session_factory() as session:
+        row = await session.get(TaskRow, report.task_id)
+    assert row is not None
+
+    await scrape(second, NO_LIMITS).execute(request, existing_task=mappers.to_task(row))
+
+    assert first.calls == [("total", 3), ("advance", 1)]
+    assert second.calls == [("total", 3), ("advance", 1), ("advance", 1), ("advance", 1)]

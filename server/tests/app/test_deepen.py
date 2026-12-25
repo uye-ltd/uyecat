@@ -1,6 +1,7 @@
 """Deepening: who is owed a full catalogue scrape, and how a slice of it behaves."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -36,6 +37,7 @@ from uyecat.domain.models import (
     EntityLink,
     EntityType,
     ExternalIds,
+    PlaylistFilter,
     ScrapeTask,
     TaskEntityRole,
     TaskKind,
@@ -57,6 +59,8 @@ from uyecat_tests.factories import (
     make_album,
     make_artist,
     make_link,
+    make_playlist,
+    make_playlist_track,
     make_quota_error,
     make_track,
     sid,
@@ -693,3 +697,73 @@ async def test_the_request_carries_the_chosen_groups(
     )
 
     assert repository.tasks[-1].kind is TaskKind.deepen
+
+
+# --- artists of some playlists only -----------------------------------------
+
+
+async def in_playlist(
+    repository: FakeCatalogRepository, value: str, owner: str, *artists: str
+) -> None:
+    await repository.upsert_playlists([make_playlist(source_id=sid(value), owner_id=owner)])
+    credits_ = tuple(ArtistCredit(source_id=sid(artist), name=artist) for artist in artists)
+    track = make_track(source_id=sid(f"track-{value}"), artists=credits_)
+    await repository.replace_playlist_tracks(sid(value), [make_playlist_track(track)])
+
+
+@pytest.mark.parametrize(
+    ("playlists", "scope", "owed"),
+    [
+        (None, DeepScope.primary, 4),
+        (PlaylistFilter(owner_id="me"), DeepScope.primary, 2),
+        (PlaylistFilter(owner_id="me"), DeepScope.all, 3),
+        (PlaylistFilter(playlist_id="mine"), DeepScope.primary, 1),
+        (PlaylistFilter(owner_id="me", playlist_id="theirs"), DeepScope.all, 0),
+    ],
+)
+async def test_only_artists_of_the_playlists_asked_for_are_owed(
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., DeepenUseCase],
+    playlists: PlaylistFilter | None,
+    scope: DeepScope,
+    owed: int,
+) -> None:
+    a, b, c, d = (letter * 22 for letter in "abcd")
+    for value in (a, b, c, d):
+        await seen_by(repository, TaskKind.my_playlists, value)
+    await in_playlist(repository, "mine", "me", a, b)
+    await in_playlist(repository, "also-mine", "me", c)
+    await in_playlist(repository, "theirs", "friend", d)
+    request = DeepenRequest(sources=(TaskKind.my_playlists,), scope=scope, playlists=playlists)
+
+    estimate = await make_use_case().execute(replace(request, dry_run=True))
+    report = await make_use_case().execute(request)
+
+    assert estimate.candidates == report.candidates == owed
+    assert report.counters.get("artists", 0) == owed
+
+
+# --- looking for new releases only ------------------------------------------
+
+
+async def test_stored_albums_are_skipped_while_every_artist_is_asked_again(
+    repository: FakeCatalogRepository,
+    gateway: FakeGateway,
+    make_use_case: Callable[..., DeepenUseCase],
+) -> None:
+    await seen_by(repository, TaskKind.followed_artists, ARTIST_ID)
+    request = DeepenRequest(
+        sources=(TaskKind.followed_artists,),
+        stale_after=timedelta(0),
+        albums_fresh_since=datetime(1970, 1, 1, tzinfo=UTC),
+    )
+    await make_use_case().execute(request)
+    for completions in (repository.completions, repository.album_completions):
+        completions.update(dict.fromkeys(completions, NOW - timedelta(days=400)))
+    gateway.links.append(make_link(album_source_id=sid("new")))
+    gateway.albums["new"] = make_album(source_id=sid("new"))
+
+    report = await make_use_case().execute(request)
+
+    assert report.counters["artists"] == 1
+    assert gateway.album_batches == [[ALBUM_ID], ["new"]]

@@ -9,6 +9,16 @@ position. A fixed stale cutoff and upper artist id bound keep each attempt bound
 deepening to run days later, from any source, in slices. Tasks with a `parent_id` are not sources:
 an artist seen only while deepening another is never owed, or every run would add to the queue.
 
+Everything that decides who is owed is in `_owed_stmt` (`infra/db/queries_repository.py`), so the estimate and the
+walk cannot disagree; a rule that leaves artists out goes there. `DeepenRequest.playlists` narrows the
+artists to those credited in the user's own playlists (`playlists.owner_id`) or in one playlist, by what is
+stored in them now.
+
+Two dates decide what a walk reads. `stale_after` says which artists are walked, and `albums_fresh_since` which
+stored albums it passes over. Zero and an old date ask every artist for new releases and fetch only those.
+A task keeps the second as the param `fresh_since`, which `scrape artist` and `scrape label` tasks can
+have too (`fresh_since` in `uyecat/app/tasks.py`). The CLI does not set it.
+
 The size of an artist comes from `catalog_shape()` — `artist_albums` of the artists walked, in the
 release groups asked for — never from a constant: the one that used to be there made a weeks-long run
 look trivial. `requests_per_artist` (`app/queries.py`) prices it: the artist, one or more pages per

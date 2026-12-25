@@ -151,6 +151,8 @@ Budgets are checked here rather than raised from the client so they can never tr
 the request count comes through the narrow `RequestMeter` port, which `SpotifyHttpClient`
 satisfies structurally.
 
+A `ProgressReporter` starts from zero at every attempt: a resumed run first reports what earlier attempts did.
+
 What `deepen` owes is the application's side: [sweeps](../../docs/agents/sweeps.md).
 
 ## Discogs collection

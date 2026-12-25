@@ -1,5 +1,6 @@
 """Stored parameter decoding is application logic independent of the CLI."""
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -44,6 +45,7 @@ from uyecat.app.task_requests import (
     TaskResumeError,
 )
 from uyecat.domain.models import (
+    PlaylistFilter,
     SearchPage,
     TaskKind,
     TaskSource,
@@ -108,6 +110,46 @@ async def test_resume_decodes_each_kind(kind: TaskKind, params: dict[str, Any]) 
     assert spec.task.id == task.id
     if kind is TaskKind.artist_catalog:
         assert spec.request.market == "GB"
+
+
+async def test_the_choice_of_artists_of_a_deepen_task_survives() -> None:
+    store = FakeCatalogRepository()
+    request = DeepenRequest(
+        sources=(TaskKind.my_playlists, TaskKind.playlist),
+        stale_after=timedelta(0),
+        playlists=PlaylistFilter(owner_id="me", playlist_id="mine"),
+        albums_fresh_since=datetime(1970, 1, 1, tzinfo=UTC),
+    )
+    factory = factory_for(store)
+    artist = ScrapeArtistUseCase(FakeGateway(), factory, parse_reference=parse_artist_ref)
+    report = await DeepenUseCase(artist, factory).execute(request)
+    store.tasks[0].status = TaskStatus.partial
+
+    spec = await prepare_resume(factory, report.task_id, False, ScrapeRequest(reference=""))
+
+    assert spec.request == request
+
+
+@pytest.mark.parametrize("kind", [TaskKind.artist_catalog, TaskKind.label])
+async def test_an_older_date_lets_a_task_pass_over_albums_stored_before_it(kind: TaskKind) -> None:
+    """How a job looks for new releases only: the task is new, the albums are not."""
+    store, gateway = FakeCatalogRepository(), catalog_gateway()
+    first = make_task(kind=kind, target=ARTIST_ID, params={"label": "Warp"})
+    await store.save_task(first)
+    await resume(store, first.id, gateway, force=True)
+    gateway.album_batches.clear()
+    later = datetime.now(UTC) + timedelta(days=1)
+    params = {"label": "Warp", "fresh_since": "1970-01-01T00:00:00+00:00"}
+    for task_id, extra in ((UUID(int=1), {"label": "Warp"}), (UUID(int=2), params)):
+        await store.save_task(
+            make_task(id=task_id, kind=kind, started_at=later, target=ARTIST_ID, params=extra)
+        )
+
+    await resume(store, UUID(int=2), gateway, force=True)
+    assert gateway.album_batches == []
+
+    await resume(store, UUID(int=1), gateway, force=True)
+    assert gateway.album_batches == [list(ALBUMS)]
 
 
 async def test_invalid_saved_parameters_fail_before_reopening() -> None:
@@ -214,9 +256,10 @@ async def resume(
     library: FakeLibraryGateway | None = None,
     *,
     allow_undocumented: bool = True,
+    force: bool = False,
 ) -> SpotifyResumeReport:
     factory = factory_for(store)
-    spec = await prepare_resume(factory, task_id, False, ScrapeRequest(reference=""))
+    spec = await prepare_resume(factory, task_id, force, ScrapeRequest(reference=""))
     assert isinstance(spec, ResumeSpec)
     return await ResumeTaskUseCase(
         gateway,
