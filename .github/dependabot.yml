@@ -19,6 +19,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # The local data volume is on Postgres 17; a new major needs a dump and restore.
+      - dependency-name: postgres
+        update-types: ['version-update:semver-major']
 
   - package-ecosystem: github-actions
     directory: /
