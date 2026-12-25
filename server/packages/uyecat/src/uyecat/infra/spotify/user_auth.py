@@ -108,7 +108,10 @@ class UserTokenProvider:
 
     async def token(self, *, refused: str | None = None) -> str:
         async with self._lock:
-            current = self._token or await self._store.load(self._settings.client_id)
+            current = self._token
+            # A process that runs for long may hold a token older than the last login.
+            if current is None or current.missing(self._required):
+                current = await self._store.load(self._settings.client_id)
             if current is None:
                 raise SpotifyAuthError(_login_hint("not logged in", self._required))
             self._require_scopes(current)

@@ -180,6 +180,19 @@ async def test_a_valid_token_is_served_without_a_request(
     assert await provider(http, settings, store, clock).token() == "old-access"
 
 
+async def test_a_login_with_more_scopes_counts_without_a_restart(
+    http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
+) -> None:
+    await store.save(stored(scopes=()))
+    auth = provider(http, settings, store, clock, ("user-library-read",))
+    with pytest.raises(SpotifyAuthError, match="missing scope"):
+        await auth.token()
+
+    await store.save(stored(access_token="again"))
+
+    assert await auth.token() == "again"
+
+
 @respx.mock
 async def test_an_expired_token_is_refreshed(
     http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
