@@ -59,8 +59,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker compose config --quiet
+      - run: docker compose -f compose.dev.yaml config --quiet
       - run: docker compose build
       - run: docker run --rm uyecat:local --help
+      # The API starts without a database: it is alive, and lets nobody in.
+      - name: Smoke-test the API
+        run: |
+          docker run --detach --name api --publish 127.0.0.1:8040:8040 \
+            --env UYECAT_API_HOST=0.0.0.0 uyecat:local serve
+          curl --fail --silent --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8040/live
+          status="$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8040/api/v1/me)"
+          docker logs api
+          docker rm --force api
+          test "$status" = 401
       - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
