@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to this project will be documented in this file.
+History up to v0.5.0; this file is no longer updated, later changes are in the Git log.
 
 ## v0.5.0 (2026-12-22)
 

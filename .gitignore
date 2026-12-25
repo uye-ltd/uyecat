@@ -151,7 +151,7 @@ venv.bak/
 # Rope project settings
 .ropeproject
 
-# mkdocs documentation
+# Built by the former docs site; old checkouts still have it
 /site
 
 # mypy

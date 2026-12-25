@@ -39,7 +39,6 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "commitizen>=4.19.3",
     "emojis>=0.7.0",
     # 2.7 and later need rich>=14.2, which changes the width of the --help columns. grimp is what
     # parses the sources, and 3.21 is the first that reads this project's 3.14 syntax.
@@ -47,7 +46,6 @@ dev = [
     "import-linter>=2.5,<2.7",
     "mypy>=2.4.0",
     "poethepoet>=0.48.0",
-    "pre-commit>=4.7.0",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.3.0",
     "pytest-cov>=7.1.0",
@@ -56,13 +54,6 @@ dev = [
     "respx>=0.22.0",
     "ruff>=0.17.3",
     "testcontainers[postgres]>=4.14.0",
-]
-docs = [
-    "mkdocs-gen-files>=0.6.1",
-    "mkdocs-literate-nav>=0.6.3",
-    "mkdocs-material>=9.8.0",
-    "mkdocs-minify-plugin>=0.8.0",
-    "mkdocstrings[python]>=1.0.8",
 ]
 
 [project.scripts]
@@ -266,16 +257,6 @@ docstring-code-format = true
 docstring-code-line-length = "dynamic"
 
 
-# COMMITIZEN -------------------------------------------------------------------
-[tool.commitizen]
-name = "cz_conventional_commits"
-tag_format = "v$version"
-version_scheme = "pep440"
-version_provider = "uv"
-update_changelog_on_bump = true
-major_version_zero = true
-
-
 # IMPORT-LINTER ----------------------------------------------------------------
 [tool.importlinter]
 root_packages = ["uyecat", "uyemanager"]
@@ -343,8 +324,10 @@ test-lib = "uv run --isolated --locked --no-default-groups --package uyecat --gr
 test-migrations-17 = { cmd = "pytest --no-cov tests/db/test_migrations.py tests/db/test_album_tracks_migration.py tests/db/test_task_journal_migration.py tests/db/test_db_reset.py", env = { UYECAT_TEST_DB_IMAGE = "postgres:17-alpine" } }
 migrate = "alembic upgrade head"
 makemigration = "alembic revision --autogenerate -m"
-up = "docker compose up -d postgres"
-down = "docker compose down"
+# `-f` makes the repository root the project directory, so compose reads the root `.env`; found by
+# searching upwards, it would read `server/.env` and could recreate the database container.
+up = "docker compose -f ../compose.yaml up -d postgres"
+down = "docker compose -f ../compose.yaml down"
 quick = ["lint", "lint-imports", "typecheck"]
 check = ["fmt-check", "lint", "lint-imports", "typecheck", "test", "test-lib"]
 
