@@ -81,6 +81,9 @@ class MatchMethod(StrEnum):
     shared_titles = "shared_titles"
     artist_title_year = "artist_title_year"
     name = "name"
+    # Tracks only.
+    isrc = "isrc"
+    artist_title_duration = "artist_title_duration"
 
 
 CONFIDENCE: Mapping[MatchMethod, float] = {
@@ -91,6 +94,8 @@ CONFIDENCE: Mapping[MatchMethod, float] = {
     MatchMethod.shared_titles: 0.85,
     MatchMethod.artist_title_year: 0.85,
     MatchMethod.name: 0.3,
+    MatchMethod.isrc: 0.95,
+    MatchMethod.artist_title_duration: 0.9,
 }
 # A rule that fired but was refused, as ambiguous or contradicted, is worth a look, not trust.
 PENDING_CONFIDENCE = 0.5

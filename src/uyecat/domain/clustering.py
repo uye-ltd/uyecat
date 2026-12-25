@@ -3,15 +3,16 @@
 Edges arrive in batches, one batch per rule, strongest rule first. Within a batch the order of
 edges does not matter: they form components over the current clusters, and **a component is
 accepted or refused as a whole**. It is refused when it would put two clusters of one
-*exclusive* source together (two Discogs artists) or a pair the user rejected. So an ambiguous
-match joins nothing instead of whichever candidate happened to come first.
+*exclusive* source together (two Discogs artists), two clusters with different *tags* (two
+ISRCs) or a pair the user rejected. So an ambiguous match joins nothing instead of whichever
+candidate happened to come first.
 
 An edge that could not be accepted even alone is skipped before components are formed: the
 question is already settled by a stronger rule and must not spoil its neighbours.
 """
 
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from typing import NamedTuple
 
 from uyecat.domain.catalog import CONFIDENCE, CatalogSource, MatchMethod, SourceKey
@@ -24,10 +25,18 @@ class Edge(NamedTuple):
 
 
 class Clusters:
-    """Union-find over source keys. Only joined keys take memory; any other key is alone."""
+    """Union-find over source keys. Only joined keys take memory; any other key is alone.
 
-    def __init__(self, exclusive: Iterable[CatalogSource] = ()) -> None:
+    ``tags`` gives some keys a code of their own; keys with different codes are never merged.
+    """
+
+    def __init__(
+        self,
+        exclusive: Iterable[CatalogSource] = (),
+        tags: Mapping[SourceKey, str] | None = None,
+    ) -> None:
         self._exclusive = frozenset(exclusive)
+        self._tags = tags or {}
         self._root: dict[SourceKey, SourceKey] = {}
         self._members: dict[SourceKey, list[SourceKey]] = {}
         self._rejected: defaultdict[SourceKey, set[SourceKey]] = defaultdict(set)
@@ -60,7 +69,7 @@ class Clusters:
         self._rejected[b].add(a)
 
     def confirm(self, a: SourceKey, b: SourceKey) -> bool:
-        """Join on the user's word, which overrides exclusivity but not a rejection."""
+        """Join on the user's word, which overrides exclusivity and tags but not a rejection."""
         roots = sorted({self.find(a), self.find(b)})
         if self._separates_rejected(roots):
             return False
@@ -92,7 +101,17 @@ class Clusters:
         for source in self._exclusive:
             if sum(self.has(root, source) for root in roots) > 1:
                 return False
-        return not self._separates_rejected(roots)
+        return not self._mixes_tags(roots) and not self._separates_rejected(roots)
+
+    def _mixes_tags(self, roots: Sequence[SourceKey]) -> bool:
+        if not self._tags:
+            return False
+        # Whole sets are compared, so a cluster the user confirmed across tags can still grow.
+        held = {
+            frozenset(self._tags[member] for member in self.members(root) if member in self._tags)
+            for root in roots
+        }
+        return len(held - {frozenset()}) > 1
 
     def _separates_rejected(self, roots: Sequence[SourceKey]) -> bool:
         if not self._rejected:

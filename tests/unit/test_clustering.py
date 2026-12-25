@@ -48,6 +48,24 @@ def test_confirmation_overrides_exclusivity() -> None:
     assert len(clusters.members(S1)) == 3
 
 
+def test_different_tags_never_share_a_cluster() -> None:
+    edges = [edge(S1, B1), edge(S2, B1)]
+    for order in itertools.permutations(edges):
+        assert Clusters(tags={S1: "x", S2: "y"}).merge(order) == 0
+        assert Clusters(tags={S1: "x", S2: "x"}).merge(order) == 2
+    clusters = Clusters(tags={S1: "x", S2: "y"})
+    assert clusters.merge([edge(S1, B1)]) == 1
+    # The tag now holds for the whole cluster.
+    assert not clusters.can_join(B1, S2)
+
+
+def test_confirmation_overrides_tags() -> None:
+    clusters = Clusters(tags={S1: "x", S2: "y", D1: "x"})
+    assert clusters.confirm(S1, S2)
+    assert clusters.can_join(S1, B1)
+    assert not clusters.can_join(S1, D1)
+
+
 def test_the_strongest_reason_is_kept() -> None:
     clusters = Clusters()
     clusters.merge([edge(S1, D1, MatchMethod.artist_title_year), edge(S1, D1)])

@@ -108,6 +108,7 @@ src/uyecat/
     barcodes.py                  normalize_barcode (UPC-12 == EAN-13), shared with the catalog
     catalog.py, catalog_ports.py Catalog entities, links, decisions; store and decision ports
     matching.py, clustering.py, resolution.py  Pairwise rules, constrained union-find, their order
+    track_matching.py            Which source tracks are one recording; one artist at a time
     normalization.py, versions.py Comparison keys for names; title versions (live, remix, reissue)
     source_keys.py               `source:key` as the user types it; page URLs built from a key
     errors.py                    ScraperError hierarchy

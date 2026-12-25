@@ -8,7 +8,7 @@ How the answers are combined, and in which order, is ``domain/resolution.py``.
 """
 
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from enum import IntEnum
@@ -102,8 +102,13 @@ def is_self_titled(work: Work) -> bool:
 
 def is_distinctive(work: Work) -> bool:
     """Whether sharing this title says anything about who the artist is."""
-    words = work.title.key.split()
-    if is_self_titled(work) or all(word in _COMMON_WORDS or word.isdigit() for word in words):
+    return is_distinctive_title(work.title, work.names)
+
+
+def is_distinctive_title(title: TitleKey, names: Collection[str]) -> bool:
+    """Whether a title is neither one of the artist's *names* nor made of common words."""
+    words = title.key.split()
+    if title.key in names or all(word in _COMMON_WORDS or word.isdigit() for word in words):
         return False
     letters = "".join(words)
     return len(letters) >= MIN_DISTINCTIVE_LENGTH or not letters.isascii()
