@@ -11,7 +11,8 @@ history of runs:
 | `spotify` | Everything from Spotify, its provenance and your login | `scrape`, `library`, `auth` |
 | `discogs` | Discogs artists, labels, masters and releases | `discogs` |
 | `bandcamp` | Bandcamp accounts and releases | `bandcamp` |
-| `catalog` | The same artists, labels and releases linked across sources | `catalog build` |
+| `catalog` | The same artists, labels, releases and tracks linked across sources | `catalog build` |
+| `published` | Views of the tracks for other projects, and the search functions | migrations |
 | `public` | Enum types, `alembic_version` and the `blue_tracks` view | migrations |
 
 Apart from the shared journal in `ops`, a source never writes to another one's schema, and only `catalog build` reads them all. Raw SQL
@@ -341,6 +342,11 @@ Built from the three source schemas by `catalog build`; the rules are in [Catalo
 | `release_labels` | A label and catalogue number of an edition |
 | `artist_links`, `label_links`, `group_links`, `release_links` | Which source record belongs to which entry, with method, confidence and status |
 | `match_decisions` | Your word on one pair of source records |
+| `tracks` | A recording, shown as one of its source tracks, with its tags and labels |
+| `track_links` | Which recording a source track is, and by what method |
+| `track_releases` | A Spotify album or Bandcamp release as that source describes it. `is_main` marks one per group |
+| `track_release_items` | A track on such a release, by position |
+| `track_facets` | A tag or label with its usual spelling and number of recordings |
 
 **Links and decisions.** Links are the result of a build and are rewritten by the next one. A
 source record has exactly one link that is `auto` or `confirmed`: the entry it belongs to.
@@ -353,6 +359,11 @@ id with more members survives, on a split the larger part keeps it, and a retire
 reused. For a lasting reference store a source key.
 
 There are no foreign keys to the source schemas, so the catalog can be rebuilt on its own.
+
+**The track tables** differ from the others. They hold Spotify and Bandcamp data only, enforced by a
+CHECK on `source`, because they are for [display](published.md). A build does not empty them: it
+compares and writes the rows that differ. `release_id` and `group_id` in `track_releases` point into
+the emptied tables, so they have no foreign key. Track links have no `pending` rows.
 
 ### Views
 
@@ -389,7 +400,7 @@ order by year, catno;
 
 ## What `db reset` keeps
 
-`db reset` drops all five schemas and recreates them empty, the task history included. Two tables come back with their rows:
+`db reset` drops all six schemas and recreates them empty, the task history included. Two tables come back with their rows:
 `spotify.oauth_tokens` and `catalog.match_decisions`. They are first copied to the schema
 `db_reset_stash`, which no migration touches and which is dropped once the rows are restored. If
 the reset fails after dropping the tables, the copy stays and the next `db reset` restores it.

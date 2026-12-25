@@ -50,7 +50,7 @@ async def scratch_dsn(postgres_dsn: str) -> AsyncIterator[str]:
         await admin.dispose()
 
 
-OWNED_SCHEMAS = ("spotify", "discogs", "bandcamp", "catalog", "ops")
+OWNED_SCHEMAS = ("spotify", "discogs", "bandcamp", "catalog", "ops", "published")
 
 
 def _all_tables(sync: Connection) -> set[str]:
@@ -147,6 +147,19 @@ async def test_the_discography_views_step_down_and_up(scratch_dsn: str) -> None:
 
     await run_alembic("upgrade", scratch_dsn, "head")
     assert await catalog_views(scratch_dsn) == both
+
+
+async def test_the_track_tables_step_down_and_up(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, "head")
+
+    await run_alembic("downgrade", scratch_dsn, "ab1200000018")
+    tables = await table_names(scratch_dsn)
+    assert not {t for t in tables if t.startswith("catalog.track")}
+    assert "catalog.match_decisions" in tables
+    assert "published" not in await schema_names(scratch_dsn)
+
+    await run_alembic("upgrade", scratch_dsn, "head")
+    assert "catalog.track_release_items" in await table_names(scratch_dsn)
 
 
 async def test_models_and_migrations_do_not_drift(scratch_dsn: str) -> None:

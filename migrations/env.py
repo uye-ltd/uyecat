@@ -32,7 +32,7 @@ if not config.get_main_option("sqlalchemy.url", None):
 target_metadata = Base.metadata
 
 # Schemas whose tables this project owns. Later sources add their own name here.
-MANAGED_SCHEMAS = frozenset({"spotify", "discogs", "bandcamp", "catalog", "ops"})
+MANAGED_SCHEMAS = frozenset({"spotify", "discogs", "bandcamp", "catalog", "ops", "published"})
 
 
 def include_name(name: str | None, type_: str, _parent_names: dict[str, str | None]) -> bool:

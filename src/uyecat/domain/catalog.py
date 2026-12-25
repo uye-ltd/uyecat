@@ -16,6 +16,9 @@ group     discogs                ``master:{id}`` or ``release:{id}``
 group     bandcamp               ``{item_type}:{id}``
 release   spotify, discogs       provider id
 release   bandcamp               ``{item_type}:{id}``
+track     spotify                provider id
+track     bandcamp               ``track:{id}``, or ``album:{id}:{sequence}`` for a
+                                 track without an id
 ========  =====================  ==============================================
 """
 
@@ -282,6 +285,42 @@ class CatalogLink:
     confidence: float
     status: LinkStatus
     matched: SourceKey | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TrackRelease:
+    """A release that lists tracks, with what the matching has worked out about it.
+
+    ``label`` and ``label_key`` are empty when the release names no real label.
+    """
+
+    key: SourceKey
+    release_id: int
+    group_id: int
+    type: ReleaseType
+    year: int | None
+    label: str = ""
+    label_key: str = ""
+
+
+class TrackAssignment(NamedTuple):
+    """One source track placed in a recording. ``cluster`` only numbers the recordings.
+
+    ``method`` is ``None`` for a track that was joined with nothing.
+    """
+
+    cluster: int
+    key: SourceKey
+    method: MatchMethod | None
+    isrc: str | None
+
+
+class TrackClaim(NamedTuple):
+    """A source track of a recording that has to compete for its catalog id."""
+
+    cluster: int
+    key: SourceKey
+    previous_id: int | None
 
 
 @dataclass(frozen=True, slots=True)

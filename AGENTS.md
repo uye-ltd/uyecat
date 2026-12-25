@@ -87,6 +87,7 @@ src/uyecat/
     bandcamp_search.py           Pure choices over search hits: which account, which releases
     build_catalog.py             BuildCatalogUseCase — read all sources, match, replace the catalog
     catalog_content.py           Clusters -> catalog rows; stable ids (assign_ids)
+    catalog_tracks.py            update_tracks — match tracks artist by artist, settle their ids
     decide.py                    ReviewMatchesUseCase / DecideMatchUseCase — match decisions
     scan_library.py              ScanLibraryUseCase — one source per task, snapshot-gated
     deepen.py                    DeepenUseCase — full catalogue per owed artist, in slices
@@ -123,11 +124,11 @@ src/uyecat/
     bandcamp/                    client, fetcher, parser, cookies, trawl (optional fallback),
                                  factory.open_bandcamp
     db/                          engine, models, identity, mappers, per-capability repositories,
-                                 repository_set, uow_base, uow, token_store, chunks (bulk writes)
+                                 repository_set, uow_base, uow, token_store, chunks and bulk (bulk writes)
     db/discogs/                  models (schema `discogs`, same Base), mappers, repository, uow
     db/bandcamp/                 models (schema `bandcamp`), mappers, repository, uow
     db/catalog/                  models (schema `catalog`), sources (reader), repository (build),
-                                 decisions (review, match_decisions), uow
+                                 tracks (difference writes), decisions (review, match_decisions), uow
     db/source_provenance.py      task_entities of the sources keyed by their own ids
     db/reset_stash.py            What `db reset` carries across: logins and match decisions
   core/
@@ -287,7 +288,8 @@ artist with `albums_failed` gets no `catalog_completions` row; one with only `*_
 
 ### Identity and multi-source
 
-One Postgres schema per source (`spotify`, `discogs`, `bandcamp`) plus `catalog`, which links them;
+One Postgres schema per source (`spotify`, `discogs`, `bandcamp`) plus `catalog`, which links them,
+and `published`, the views other projects read;
 enum types, `alembic_version` and the `blue_tracks` view (read by a sibling project) stay in
 `public`. Raw SQL must schema-qualify. **Never connect `public.blue_tracks`, or anything else in
 `public`, to `catalog`**: that would display Discogs data through the sibling project.
@@ -337,9 +339,10 @@ for offline work. Discogs data is stored, never displayed; see `docs/discogs_api
 ### Catalog
 
 `catalog build` reads the three source schemas, decides in memory (`domain/resolution.py`, pure)
-and replaces every `catalog` table but `match_decisions` in one transaction. It is offline and
-idempotent. A wrong merge is worse than a missed one, so doubtful matches become `pending` links,
-which join nothing: every query on a `*_links` table must filter `status <> 'pending'`.
+and, in one transaction, updates the `track*` tables and replaces every other `catalog` table but
+`match_decisions`. It is offline and idempotent. A wrong merge is worse than a missed one, so doubtful
+matches become `pending` links, which join nothing: every query on a `*_links` table must filter
+`status <> 'pending'` (`track_links` alone has no such rows).
 
 `match_decisions` is the user's data and cannot be rebuilt. The build only reads it, it names
 source keys rather than catalog ids, and the pair is stored sorted (`MatchDecision.of`).
@@ -354,6 +357,13 @@ hours behind the site. This covers `catalog` too, since its names and titles may
 So there are no `catalog artist|label` commands, `catalog review` shows a Discogs id and link only,
 and `describe` in `infra/db/catalog/decisions.py` has no query for Discogs. Keep it that way in
 text, JSON, errors and logs. See `docs/catalog.md`.
+
+The `track*` tables are the exception, and are for display: `infra/db/catalog/tracks.py` fills them
+from `spotify` and `bandcamp` alone and must never read `discogs` or the other `catalog` tables, whose
+names may come from Discogs. It matches one artist at a time (`app/catalog_tracks.py`) and writes only
+rows that differ. **Views in `published` may read only the `track*` tables**;
+`tests/db/test_published.py` checks both. `published` is a contract with other projects: only add to
+it, in a new migration (see `docs/published.md`).
 
 ### Persistence
 

@@ -134,7 +134,9 @@ live in `infra/bandcamp/`; see `docs/bandcamp.md`.
 To bring the sources together, work in this order: collect, `catalog build`, `catalog review`,
 `catalog link` or `reject`, then `catalog build` again. The result is the `catalog` schema with the
 views `catalog.artist_discography` and `catalog.label_discography`. They hold Discogs data, so they
-are for queries inside the database and no command prints them (see `docs/catalog.md`).
+are for queries inside the database and no command prints them (see `docs/catalog.md`). The build also
+merges copies of Spotify and Bandcamp tracks into recordings, which other projects read through the
+schema `published` (see `docs/published.md`).
 
 Global options: `--output-format text|json`, `--verbose`, `--version`, `--authors`.
 

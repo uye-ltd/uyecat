@@ -17,7 +17,8 @@ Settings, SQLAlchemy 2.0 (async) + Alembic, and httpx.
 - [Getting Started](getting_started.md) — credentials, first scrape, inspecting the result.
 - [Authorization](auth.md) — signing in, for the `library` commands.
 - [Data Model](data_model.md) — what lands in PostgreSQL and how re-runs stay idempotent.
-- [Catalog](catalog.md) — linking artists, labels and releases across sources.
+- [Catalog](catalog.md) — linking artists, labels, releases and tracks across sources.
+- [Published tracks](published.md) — the views other projects read.
 - [Spotify API Notes](spotify_api.md) — deprecations, rate limits, market behaviour.
 - [Discogs API Notes](discogs_api.md) — limits, terms, how a walk resumes.
 - [Bandcamp](bandcamp.md) — collecting accounts and releases, choosing an account by name.

@@ -8,8 +8,9 @@ so that a build that fails is in the history although everything it did was roll
 
 **Scale.** Everything but the write is done in memory, with slim records: titles, names, years,
 barcodes and ids, no tracks or texts. Time and memory grow linearly with the releases; nothing
-compares all pairs (see ``domain/resolution.py``). Track credits, the largest source table,
-are never loaded: appearances are derived by the store, in SQL.
+compares all pairs (see ``domain/resolution.py``). Tracks are matched one artist at a time (see
+``app/catalog_tracks.py``). Track credits, the largest source table, are never loaded:
+appearances are derived by the store, in SQL.
 """
 
 import asyncio
@@ -27,6 +28,7 @@ from uyecat.app.catalog_content import (
     build_content,
     group_members,
 )
+from uyecat.app.catalog_tracks import update_tracks
 from uyecat.app.stop import StopController
 from uyecat.app.tasks import describe_safely, finish, guard_task
 from uyecat.domain.catalog import (
@@ -123,6 +125,8 @@ class BuildCatalogUseCase:
             numbered = {
                 kind: await self._number(store, kind, snapshot, resolution) for kind in CatalogKind
             }
+            # Before `replace`, whose lock on the other tables then lasts no longer than it must.
+            tracks = await update_tracks(uow.tracks, snapshot, numbered, self._check_stop)
             content = await asyncio.to_thread(build_content, snapshot, resolution, numbered)
             self._check_stop()
             appearances = await store.replace(content)
@@ -133,7 +137,7 @@ class BuildCatalogUseCase:
             credit.role is CreditRole.appearance for credit in content.group_artists
         )
         counters["decisions"] = len(decisions)
-        return counters
+        return counters | tracks
 
     async def _number(
         self,

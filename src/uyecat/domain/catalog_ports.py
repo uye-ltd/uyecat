@@ -1,6 +1,6 @@
 """Ports of the catalog: its build, and the decisions that steer it."""
 
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
 from types import TracebackType
 from typing import Protocol, Self
 
@@ -13,8 +13,12 @@ from uyecat.domain.catalog import (
     SourceInfo,
     SourceKey,
     SourceSnapshot,
+    TrackAssignment,
+    TrackClaim,
+    TrackRelease,
 )
 from uyecat.domain.ports import TaskRepository
+from uyecat.domain.track_matching import TrackRecord
 
 
 class CatalogStore(Protocol):
@@ -44,6 +48,43 @@ class CatalogStore(Protocol):
 
         Columns only one source knows (cover, formats, buy URL), and appearance credits, are
         copied from the source schemas here.
+        """
+        ...
+
+
+class TrackStore(Protocol):
+    """Updates the tracks of the catalog. Reads Spotify and Bandcamp, never Discogs.
+
+    The methods are steps, called in this order within the transaction of the build. What they
+    pass to each other stays in the database, since tracks are too many to hold in memory.
+    """
+
+    async def prepare(
+        self, artist_ids: Mapping[SourceKey, int], releases: Iterable[TrackRelease]
+    ) -> None:
+        """Gather the source tracks and find the catalog artist of each."""
+        ...
+
+    def by_artist(self) -> AsyncGenerator[Sequence[TrackRecord]]:
+        """Yield the tracks of one catalog artist at a time, those without an artist together."""
+        ...
+
+    async def assign(self, assignments: Sequence[TrackAssignment]) -> None:
+        """Note the recordings of some tracks. May be called while ``by_artist`` is read."""
+        ...
+
+    async def contested_ids(self) -> Sequence[TrackClaim]:
+        """Return the recordings that merged or split since the last build, member by member.
+
+        All other recordings keep the id their members had.
+        """
+        ...
+
+    async def write(self, ids: Mapping[int, int]) -> dict[str, int]:
+        """Bring the track tables up to date and return counters.
+
+        *ids* maps the contested recordings that keep an id to it; whatever is left without one
+        gets a new id. Only rows that differ are written, so readers never wait.
         """
         ...
 
@@ -81,6 +122,9 @@ class CatalogUnitOfWork(Protocol):
 
     @property
     def catalog(self) -> CatalogStore: ...
+
+    @property
+    def tracks(self) -> TrackStore: ...
 
     @property
     def decisions(self) -> DecisionRepository: ...

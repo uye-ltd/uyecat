@@ -57,6 +57,30 @@ name alone becomes a *pending* suggestion, which joins nothing.
 Where sources disagree, labels, catalogue numbers and titles come from Discogs first, then
 Spotify, then Bandcamp; artist names from Spotify first. The year of a group is the earliest known.
 
+## Tracks
+
+The build also finds the recordings behind the tracks of Spotify and Bandcamp, so that a track on a
+single, an album and three compilations is there once. Other projects read them through the schema
+[`published`](published.md).
+
+Only tracks whose first credited artist is the same catalog artist are compared. Rules, the
+strongest first:
+
+| Method | Condition |
+|---|---|
+| `isrc` | The same code, agreeing titles, and durations at most 10 seconds apart |
+| `artist_title_duration`, within Spotify | The same title, version, re-edition mark, explicit flag and duration to the millisecond |
+| `artist_title_duration`, Bandcamp to Spotify | A distinctive title, the same version and re-edition mark, and exactly one recording within 2 seconds, since Bandcamp states whole seconds |
+
+- A recording never has two ISRCs. Copies without a code that fit two coded recordings are joined to
+  each other and to neither of those.
+- A track without a duration, or credited to "Various Artists" and the like, is joined by ISRC only.
+- Durations must be equal because a small difference is not a small doubt: of tracks alike in all
+  else but up to a second apart, only about half share an ISRC. A remaster is a recording of its own.
+- There are no pending suggestions and no decisions about tracks.
+- What is displayed comes from the source tracks and releases themselves, never from the other tables
+  of the catalog, whose titles may come from Discogs. Discogs tracks take no part.
+
 ## Decisions
 
 `link` and `reject` store one decision about one pair, in either order. Repeating it changes
@@ -100,7 +124,10 @@ views are for queries inside the database, and nothing in `public` reads them.
 - **Readers wait during the final write.** The tables are emptied with `TRUNCATE`, so from then
   until the commit any query on them waits. The build in turn waits up to 60 seconds for open
   reads, then gives up and leaves the old catalog. Only one build runs at a time.
+  Track tables are not concerned: only their changed rows are written, and their readers never wait.
 - **Memory** grows with the number of releases: titles, names, years and barcodes are held in
-  memory while matching. Tracks are not.
-- **Ids can retire.** When two entries merge, one id survives and the other is never reused. Keep
-  a source key where a lasting reference is needed.
+  memory while matching. Tracks are read and matched one artist at a time.
+- **The first build with tracks is slow**, because every track is written and indexed. Later ones write
+  only what changed.
+- **Ids can retire.** When two entries merge, one id survives and the other is never reused. After
+  `db reset` ids start again from 1. Keep a source key where a lasting reference is needed.

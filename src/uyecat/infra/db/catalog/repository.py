@@ -19,6 +19,7 @@ from uyecat.domain.catalog import (
     SourceSnapshot,
 )
 from uyecat.domain.errors import CatalogBusyError
+from uyecat.infra.db.bulk import copy_records
 from uyecat.infra.db.catalog.models import (
     CatalogArtistLinkRow,
     CatalogArtistRow,
@@ -310,9 +311,9 @@ class SqlAlchemyCatalogStore:
                     int(item_id) if item_id else None,
                 )
 
-        await self._copy_records(
+        await copy_records(
+            self._session,
             "catalog_stage_releases",
-            None,
             (
                 "id",
                 "group_id",
@@ -334,19 +335,4 @@ class SqlAlchemyCatalogStore:
     ) -> None:
         table = model.__table__
         assert isinstance(table, Table)
-        await self._copy_records(table.name, table.schema, columns, records)
-
-    async def _copy_records(
-        self,
-        table: str,
-        schema: str | None,
-        columns: Sequence[str],
-        records: Iterable[tuple[object, ...]],
-    ) -> None:
-        """COPY inside the session's transaction. Millions of rows make INSERT too slow."""
-        connection = await self._session.connection()
-        raw = await connection.get_raw_connection()
-        driver: Any = raw.driver_connection
-        await driver.copy_records_to_table(
-            table, schema_name=schema, columns=list(columns), records=records
-        )
+        await copy_records(self._session, table.name, columns, records, schema=table.schema)

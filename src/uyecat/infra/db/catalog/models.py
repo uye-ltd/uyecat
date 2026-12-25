@@ -1,10 +1,14 @@
 """SQLAlchemy mapping of the unified catalog, in the ``catalog`` schema.
 
-Two kinds of tables live here:
+Three kinds of tables live here:
 
-- **Rebuilt** by every ``catalog build``: everything except ``match_decisions``. They are
+- **Rebuilt** by every ``catalog build``: everything not named below. They are
   emptied and refilled in one transaction. Ids survive a rebuild (``app/catalog_content.py``
   says how), but a merge retires one, so keep a source key when a lasting reference is needed.
+- **Updated** by every build: ``tracks`` and the other ``track*`` tables. Only rows that differ
+  are written, so that readers of the ``published`` views never wait. They hold Spotify and
+  Bandcamp data only, never Discogs data, because they are for display. Do not add them to the
+  TRUNCATE of the others, nor a foreign key to one of those tables, which would break it.
 - **Kept**: ``match_decisions``, the user's word on pairs of source entities. It names source
   keys, never catalog ids, has no foreign key to the rebuilt tables, and a build only reads it.
 
@@ -22,6 +26,7 @@ from datetime import datetime
 from sqlalchemy import (
     REAL,
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -34,7 +39,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.schema import SchemaItem
 
@@ -43,6 +48,8 @@ from uyecat.infra.db.models import Base
 CATALOG_SCHEMA = "catalog"
 
 _SOURCES = "IN ('spotify', 'discogs', 'bandcamp')"
+# The sources whose data may be displayed.
+_SHOWN_SOURCES = "IN ('spotify', 'bandcamp')"
 
 
 def _schema() -> dict[str, str]:
@@ -239,6 +246,148 @@ class CatalogReleaseLinkRow(_LinkColumns, Base):
     release_id: Mapped[int] = mapped_column(ForeignKey("catalog.releases.id", ondelete="CASCADE"))
 
     __table_args__ = _link_args("release_links", "release_id")
+
+
+class CatalogTrackRow(Base):
+    """One recording. What is shown comes from its representative ``(source, source_key)``.
+
+    ``release_source`` and ``release_key`` name its own release, a row of ``track_releases``.
+    NULL when no stored release with a title lists it.
+    """
+
+    __tablename__ = "tracks"
+
+    id: Mapped[int] = _serial()
+    source: Mapped[str] = mapped_column(Text)
+    source_key: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    # In credit order.
+    artists: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    isrc: Mapped[str | None] = mapped_column(Text)
+    # NULL when the source does not say, as Bandcamp never does.
+    explicit: Mapped[bool | None] = mapped_column(Boolean)
+    # Of the earliest release that lists it.
+    year: Mapped[int | None] = mapped_column(SmallInteger)
+    release_source: Mapped[str | None] = mapped_column(Text)
+    release_key: Mapped[str | None] = mapped_column(Text)
+    # Keys of ``track_facets``.
+    tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    label_keys: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    search: Mapped[str] = mapped_column(TSVECTOR)
+
+    __table_args__ = (
+        CheckConstraint(f"source {_SHOWN_SOURCES}", name="source"),
+        CheckConstraint(f"release_source {_SHOWN_SOURCES}", name="release_source"),
+        CheckConstraint("(release_source IS NULL) = (release_key IS NULL)", name="release"),
+        CheckConstraint("title <> ''", name="title"),
+        Index("ix_tracks_search", "search", postgresql_using="gin"),
+        Index("ix_tracks_tags", "tags", postgresql_using="gin"),
+        Index("ix_tracks_label_keys", "label_keys", postgresql_using="gin"),
+        Index("ix_tracks_year", "year"),
+        Index("ix_tracks_duration_ms", "duration_ms"),
+        _schema(),
+    )
+
+
+class CatalogTrackLinkRow(Base):
+    """Which recording a source track is. ``origin`` marks the representative."""
+
+    __tablename__ = "track_links"
+
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    source_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    track_id: Mapped[int] = mapped_column(ForeignKey("catalog.tracks.id", ondelete="CASCADE"))
+    method: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (
+        CheckConstraint(f"source {_SHOWN_SOURCES}", name="source"),
+        CheckConstraint("method IN ('origin', 'isrc', 'artist_title_duration')", name="method"),
+        Index("ix_track_links_track_id", "track_id"),
+        _schema(),
+    )
+
+
+class CatalogTrackReleaseRow(Base):
+    """One Spotify album or Bandcamp release, as that source describes it.
+
+    ``release_id`` and ``group_id`` point into the rebuilt tables without a foreign key.
+    ``is_main`` marks one release per group.
+    """
+
+    __tablename__ = "track_releases"
+
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    source_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    release_id: Mapped[int] = mapped_column(BigInteger)
+    group_id: Mapped[int] = mapped_column(BigInteger)
+    is_main: Mapped[bool] = mapped_column(Boolean)
+    title: Mapped[str] = mapped_column(Text)
+    artists: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    type: Mapped[str] = mapped_column(Text)
+    # As the source writes it: "1999", "1999-05" or a full date.
+    released: Mapped[str | None] = mapped_column(Text)
+    year: Mapped[int | None] = mapped_column(SmallInteger)
+    # Both NULL when the release only names its own artist, or "Not On Label".
+    label: Mapped[str | None] = mapped_column(Text)
+    label_key: Mapped[str | None] = mapped_column(Text)
+    cover_url: Mapped[str | None] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(Text)
+    # How many tracks are stored, and how many the source says there are.
+    track_count: Mapped[int] = mapped_column(Integer)
+    total_tracks: Mapped[int | None] = mapped_column(Integer)
+    # NULL when a stored track has no duration.
+    duration_ms: Mapped[int | None] = mapped_column(BigInteger)
+    tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    search: Mapped[str] = mapped_column(TSVECTOR)
+
+    __table_args__ = (
+        CheckConstraint(f"source {_SHOWN_SOURCES}", name="source"),
+        CheckConstraint("title <> ''", name="title"),
+        CheckConstraint("type IN ('album', 'ep', 'single', 'compilation', 'unknown')", name="type"),
+        CheckConstraint("(label IS NULL) = (label_key IS NULL)", name="label"),
+        Index("ix_track_releases_search", "search", postgresql_using="gin"),
+        Index("ix_track_releases_group_id", "group_id"),
+        Index("ix_track_releases_label_key", "label_key"),
+        Index("ix_track_releases_year", "year"),
+        _schema(),
+    )
+
+
+class CatalogTrackReleaseItemRow(Base):
+    """A track on a release. ``position`` counts from 1 over all discs.
+
+    ``track_key`` is the source track listed. One recording may be on a release twice.
+    """
+
+    __tablename__ = "track_release_items"
+
+    source: Mapped[str] = mapped_column(Text, primary_key=True)
+    release_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    disc_number: Mapped[int] = mapped_column(Integer)
+    track_number: Mapped[int] = mapped_column(Integer)
+    track_key: Mapped[str] = mapped_column(Text)
+    track_id: Mapped[int] = mapped_column(ForeignKey("catalog.tracks.id", ondelete="CASCADE"))
+
+    __table_args__ = (
+        CheckConstraint(f"source {_SHOWN_SOURCES}", name="source"),
+        Index("ix_track_release_items_track_id", "track_id"),
+        _schema(),
+    )
+
+
+class CatalogTrackFacetRow(Base):
+    """A tag or label with its usual spelling and the number of recordings that have it."""
+
+    __tablename__ = "track_facets"
+
+    kind: Mapped[str] = mapped_column(Text, primary_key=True)
+    key: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+    tracks: Mapped[int] = mapped_column(Integer)
+
+    __table_args__ = (CheckConstraint("kind IN ('tag', 'label')", name="kind"), _schema())
 
 
 class CatalogMatchDecisionRow(Base):

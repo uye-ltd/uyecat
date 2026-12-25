@@ -94,6 +94,18 @@ _ALBUM_ARTISTS = (
 )
 
 
+def bandcamp_artist(account_id: int, text: str) -> tuple[str, SourceKey] | None:
+    """Return the name and key of a free text credit, or ``None`` when it is blank.
+
+    One artist per seller: two sellers may name two artists alike, and the matching decides
+    whether they are one.
+    """
+    name = strip_featuring(text) or text.strip()
+    if not name:
+        return None
+    return name, SourceKey(CatalogSource.bandcamp, f"{account_id}:{normalize_artist(name)}")
+
+
 class SourceReader:
     """Fills one snapshot. Rows are streamed, so only the slim records stay in memory."""
 
@@ -339,14 +351,11 @@ class SourceReader:
             )
 
     def _bandcamp_credit(self, account_id: int, text: str) -> Credit | None:
-        """Register a free text credit, as one artist per seller.
-
-        Two sellers may name two artists alike; the matching decides whether they are one.
-        """
-        name = strip_featuring(text) or text.strip()
-        if not name:
+        """Register a free text credit."""
+        artist = bandcamp_artist(account_id, text)
+        if artist is None:
             return None
-        key = SourceKey(CatalogSource.bandcamp, f"{account_id}:{normalize_artist(name)}")
+        name, key = artist
         known = self._snapshot.artists.get(key)
         return Credit(known.name, key) if known else self._artist(key, name)
 
