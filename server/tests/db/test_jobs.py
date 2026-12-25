@@ -29,6 +29,7 @@ from tests.jobs.fakes import (
     NOW,
     SPOTIFY,
     Clock,
+    FakeCatalogState,
     artist_job,
 )
 from uyecat.app.scrape_discogs import (
@@ -63,6 +64,10 @@ from uyemanager.infra.db.engine import (
 )
 from uyemanager.infra.db.jobs.uow import (
     SqlAlchemyJobUnitOfWork,
+)
+from uyemanager.jobs.build_queue import (
+    BuildQueue,
+    CatalogBuildsUseCase,
 )
 from uyemanager.jobs.manage import (
     ManageJobsUseCase,
@@ -428,6 +433,50 @@ async def test_a_due_repeat_is_started_once_by_several_workers(
     await manage.cancel(second.id)
     clock.pass_(days=3)
     assert await worker("w").start_due() == []
+
+
+# -- Catalog builds -------------------------------------------------------------------------------
+
+
+async def test_one_of_many_workers_takes_the_build(uows: Uows, clock: Clock) -> None:
+    catalog = FakeCatalogState()
+    queues = [BuildQueue(uows, catalog.uows, name, clock=clock) for name in "abcdefgh"]
+    user = CatalogBuildsUseCase(uows, catalog.uows, clock=clock)
+    assert (await user.show()).requested_at is None
+    assert (await user.request()).requested_at == NOW
+
+    claims = await asyncio.gather(*(queue.claim(unasked=True) for queue in queues))
+
+    ((queue, owner),) = [(q, o) for q, o in zip(queues, claims, strict=True) if o]
+    clock.pass_(minutes=1)
+    await queue.heartbeat(owner)
+    assert (await user.show()).running_since == NOW
+    await queue.finish(owner, "it broke")
+    shown = await user.show()
+    assert (shown.running_since, shown.requested_at) == (None, None)
+    assert (shown.finished_at, shown.error) == (clock.now, "it broke")
+
+
+async def test_the_queue_has_work_while_a_step_runs_or_may_run(
+    manage: ManageJobsUseCase, worker: Callable[[str], WorkQueue], uows: Uows, clock: Clock
+) -> None:
+    async def has_work() -> bool:
+        async with uows() as uow:
+            return await uow.jobs.has_work(clock.now)
+
+    queue = worker("w")
+    assert not await has_work()
+    await manage.create(artist_job())
+    assert await has_work()
+    lease = await take(queue)
+    assert await has_work()
+    until = clock.now + timedelta(hours=1)
+    await end(queue, lease, Outcome(Result.quota, "spent", until))
+    assert not await has_work()
+    clock.now = until
+    assert await has_work()
+    await end(queue, await take(queue))
+    assert not await has_work()
 
 
 # -- What the database itself refuses -------------------------------------------------------------

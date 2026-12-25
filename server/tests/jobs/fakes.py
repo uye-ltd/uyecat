@@ -16,6 +16,15 @@ from uyecat.domain.models import (
     TaskListFilter,
     TaskSource,
 )
+from uyemanager.domain.catalog import (
+    BuildState,
+)
+from uyemanager.domain.catalog_ports import (
+    CatalogUnitOfWorkFactory,
+)
+from uyemanager.jobs.builds import (
+    BuildRecord,
+)
 from uyemanager.jobs.models import (
     Goal,
     Job,
@@ -52,6 +61,7 @@ class State:
     settings: dict[str, Any] = field(default_factory=dict)
     usage: dict[tuple[TaskSource, datetime, bool], int] = field(default_factory=dict)
     tasks: dict[UUID, ScrapeTask] = field(default_factory=dict)
+    build: BuildRecord = field(default_factory=BuildRecord)
     last_id: int = 0
 
 
@@ -86,6 +96,17 @@ class FakeSettings:
 
     async def write(self, values: Mapping[str, Any]) -> None:
         self._state.settings = dict(values)
+
+
+class FakeBuilds:
+    def __init__(self, state: State) -> None:
+        self._state = state
+
+    async def read(self, *, lock: bool = False) -> BuildRecord:  # noqa: ARG002
+        return self._state.build
+
+    async def save(self, record: BuildRecord) -> None:
+        self._state.build = record
 
 
 class FakeUsage:
@@ -169,6 +190,11 @@ class FakeJobs:
                 ready.append(((job.position, front.large, job.created_at, job.id), front))
         return min(ready, key=lambda pair: pair[0])[1] if ready else None
 
+    async def has_work(self, now: datetime) -> bool:
+        running = any(step.state is JobState.running for step in self._steps())
+        sources = {step.source for step in self._steps()}
+        return running or any([await self.lock_next_step(source, now) for source in sources])
+
     async def save_step(self, step: JobStep) -> None:
         job = self._state.jobs[step.job_id]
         steps = tuple(step if old.id == step.id else old for old in job.steps)
@@ -220,6 +246,7 @@ class FakeJobUnitOfWork:
     jobs: FakeJobs
     settings: FakeSettings
     usage: FakeUsage
+    builds: FakeBuilds
     tasks: FakeTasks
 
     def __init__(self, database: FakeJobDatabase) -> None:
@@ -234,6 +261,7 @@ class FakeJobUnitOfWork:
         self.jobs = FakeJobs(self._state)
         self.settings = FakeSettings(self._state)
         self.usage = FakeUsage(self._state)
+        self.builds = FakeBuilds(self._state)
         self.tasks = FakeTasks(self._state)
 
     async def __aexit__(
@@ -247,6 +275,30 @@ class FakeJobUnitOfWork:
     async def commit(self) -> None:
         self._database.state = self._state
         self._begin()
+
+
+class FakeCatalogState:
+    """Of the catalog only what is asked of it here: whether a build is due."""
+
+    def __init__(self) -> None:
+        self.now = BuildState()
+
+    @property
+    def uows(self) -> CatalogUnitOfWorkFactory:
+        return cast("CatalogUnitOfWorkFactory", lambda: self)
+
+    @property
+    def catalog(self) -> Self:
+        return self
+
+    async def state(self) -> BuildState:
+        return self.now
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        pass
 
 
 def artist_job(*sources: TaskSource, name: str = "Burial") -> JobRequest:

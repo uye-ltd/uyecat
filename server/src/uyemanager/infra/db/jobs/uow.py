@@ -6,6 +6,7 @@ from uyecat.domain.ports import (
     TaskRepository,
 )
 from uyemanager.infra.db.jobs.repository import (
+    SqlAlchemyBuildRepository,
     SqlAlchemyJobRepository,
     SqlAlchemySettingsRepository,
     SqlAlchemyUsageRepository,
@@ -17,6 +18,7 @@ from uyemanager.infra.db.uow_base import (
     SqlUnitOfWorkBase,
 )
 from uyemanager.jobs.ports import (
+    BuildRepository,
     JobRepository,
     SettingsRepository,
     UsageRepository,
@@ -29,10 +31,12 @@ class SqlAlchemyJobUnitOfWork(SqlUnitOfWorkBase):
     jobs: JobRepository
     settings: SettingsRepository
     usage: UsageRepository
+    builds: BuildRepository
     tasks: TaskRepository
 
     def _open(self, session: AsyncSession) -> None:
         self.jobs = SqlAlchemyJobRepository(session)
         self.settings = SqlAlchemySettingsRepository(session)
         self.usage = SqlAlchemyUsageRepository(session)
+        self.builds = SqlAlchemyBuildRepository(session)
         self.tasks = SqlAlchemyTaskRepository(session)

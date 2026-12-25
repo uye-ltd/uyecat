@@ -11,6 +11,9 @@ from uyecat.domain.models import (
 from uyecat.domain.ports import (
     TaskUnitOfWork,
 )
+from uyemanager.jobs.builds import (
+    BuildRecord,
+)
 from uyemanager.jobs.models import (
     Job,
     JobEvent,
@@ -59,6 +62,10 @@ class JobRepository(Protocol):
 
     async def lock_next_step(self, source: TaskSource, now: datetime) -> JobStep | None:
         """Lock the step of a source to run now: none while another one of it runs."""
+        ...
+
+    async def has_work(self, now: datetime) -> bool:
+        """Whether a step of any source runs or could run now."""
         ...
 
     async def save_step(self, step: JobStep) -> None:
@@ -114,6 +121,14 @@ class UsageRepository(Protocol):
         ...
 
 
+class BuildRepository(Protocol):
+    async def read(self, *, lock: bool = False) -> BuildRecord: ...
+
+    async def save(self, record: BuildRecord) -> None:
+        """Write the record, which was read with ``lock``."""
+        ...
+
+
 class JobUnitOfWork(TaskUnitOfWork, Protocol):
     @property
     def jobs(self) -> JobRepository: ...
@@ -123,6 +138,9 @@ class JobUnitOfWork(TaskUnitOfWork, Protocol):
 
     @property
     def usage(self) -> UsageRepository: ...
+
+    @property
+    def builds(self) -> BuildRepository: ...
 
 
 type JobUnitOfWorkFactory = Callable[[], JobUnitOfWork]

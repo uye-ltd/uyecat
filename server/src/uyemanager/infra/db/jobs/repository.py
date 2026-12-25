@@ -1,10 +1,11 @@
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
+from dataclasses import asdict, fields
 from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Select, and_, delete, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, Select, and_, delete, exists, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
@@ -16,6 +17,7 @@ from uyemanager.infra.db.jobs import (
     mappers,
 )
 from uyemanager.infra.db.jobs.models import (
+    CatalogBuildRow,
     JobEventRow,
     JobRow,
     JobStepRow,
@@ -24,6 +26,9 @@ from uyemanager.infra.db.jobs.models import (
 )
 from uyemanager.infra.db.repository_base import (
     SqlWriteBase,
+)
+from uyemanager.jobs.builds import (
+    BuildRecord,
 )
 from uyemanager.jobs.models import (
     Job,
@@ -36,7 +41,25 @@ from uyemanager.jobs.models import (
     WaitReason,
 )
 
+_THE_BUILD = 1
 _OVER = [state.value for state in JobState if state.over]
+
+
+def _runnable(now: datetime) -> ColumnElement[bool]:
+    """Of a step: it waits for nothing, and those before it are over."""
+    earlier = aliased(JobStepRow)
+    return and_(
+        or_(
+            JobStepRow.state == JobState.queued,
+            and_(JobStepRow.state == JobState.waiting, JobStepRow.not_before <= now),
+        ),
+        ~exists().where(
+            earlier.job_id == JobStepRow.job_id,
+            earlier.source == JobStepRow.source,
+            earlier.sequence < JobStepRow.sequence,
+            earlier.state.not_in(_OVER),
+        ),
+    )
 
 
 class SqlAlchemyJobRepository(SqlWriteBase):
@@ -104,23 +127,14 @@ class SqlAlchemyJobRepository(SqlWriteBase):
         return await self.get(job_id, lock=True) if job_id else None
 
     async def lock_next_step(self, source: TaskSource, now: datetime) -> JobStep | None:
-        running, earlier = aliased(JobStepRow), aliased(JobStepRow)
+        running = aliased(JobStepRow)
         stmt = (
             select(JobStepRow)
             .join(JobRow, JobRow.id == JobStepRow.job_id)
             .where(
                 JobStepRow.source == source,
-                or_(
-                    JobStepRow.state == JobState.queued,
-                    and_(JobStepRow.state == JobState.waiting, JobStepRow.not_before <= now),
-                ),
+                _runnable(now),
                 ~exists().where(running.source == source, running.state == JobState.running),
-                ~exists().where(
-                    earlier.job_id == JobStepRow.job_id,
-                    earlier.source == source,
-                    earlier.sequence < JobStepRow.sequence,
-                    earlier.state.not_in(_OVER),
-                ),
             )
             # As `Job.queue_key` orders the queue.
             .order_by(JobRow.position, JobStepRow.large, JobRow.created_at, JobRow.id)
@@ -131,6 +145,10 @@ class SqlAlchemyJobRepository(SqlWriteBase):
         )
         row = await self._session.scalar(stmt)
         return mappers.to_step(row) if row else None
+
+    async def has_work(self, now: datetime) -> bool:
+        work = or_(JobStepRow.state == JobState.running, _runnable(now))
+        return bool(await self._session.scalar(select(exists().where(work))))
 
     async def save_step(self, step: JobStep) -> None:
         stmt = (
@@ -232,6 +250,30 @@ class SqlAlchemySettingsRepository(SqlWriteBase):
         rows = [{"key": key, "value": value} for key, value in values.items()]
         if rows:
             await self._upsert(SettingRow, rows)
+
+
+class SqlAlchemyBuildRepository(SqlWriteBase):
+    async def read(self, *, lock: bool = False) -> BuildRecord:
+        """Read the row. To be locked it has to exist, so the first caller makes it."""
+        stmt = select(CatalogBuildRow).execution_options(populate_existing=True)
+        if lock:
+            first = pg_insert(CatalogBuildRow).values(id=_THE_BUILD)
+            await self._session.execute(first.on_conflict_do_nothing())
+            stmt = stmt.with_for_update()
+        row = await self._session.scalar(stmt)
+        if row is None:
+            return BuildRecord()
+        return BuildRecord(
+            **{field.name: getattr(row, field.name) for field in fields(BuildRecord)}
+        )
+
+    async def save(self, record: BuildRecord) -> None:
+        await self._session.execute(
+            update(CatalogBuildRow)
+            .where(CatalogBuildRow.id == _THE_BUILD)
+            .values(asdict(record))
+            .execution_options(synchronize_session=False)
+        )
 
 
 class SqlAlchemyUsageRepository(SqlWriteBase):

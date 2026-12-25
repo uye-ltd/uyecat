@@ -12,6 +12,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    SmallInteger,
     Text,
     UniqueConstraint,
     text,
@@ -159,6 +160,27 @@ class SettingRow(Base):
     value: Mapped[Any] = mapped_column(JSONB(none_as_null=False))
 
     __table_args__ = ({"schema": OPS_SCHEMA},)
+
+
+class CatalogBuildRow(Base):
+    """The builds the workers make: one row, with what was asked for, the lease and the last end."""
+
+    __tablename__ = "catalog_build"
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_owner: Mapped[str | None] = mapped_column(Text)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+    failures: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+
+    __table_args__ = (
+        CheckConstraint("id = 1", name="single_row"),
+        CheckConstraint("(lease_owner IS NULL) = (heartbeat_at IS NULL)", name="lease"),
+        {"schema": OPS_SCHEMA},
+    )
 
 
 class RequestUsageRow(Base):

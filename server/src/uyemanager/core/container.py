@@ -118,6 +118,10 @@ from uyemanager.infra.db.token_store import (
 from uyemanager.infra.db.uow import (
     SqlAlchemyUnitOfWork,
 )
+from uyemanager.jobs.build_queue import (
+    BuildQueue,
+    CatalogBuildsUseCase,
+)
 from uyemanager.jobs.manage import (
     ManageJobsUseCase,
 )
@@ -381,12 +385,17 @@ class JobsContext:
     """The job queue: what the user does with it, and what a worker does."""
 
     manage: ManageJobsUseCase
+    builds: CatalogBuildsUseCase
     uow_factory: JobUnitOfWorkFactory
+    catalog_uow_factory: CatalogUnitOfWorkFactory
     defaults: ScrapeRequest
 
     def work_queue(self, worker: str) -> WorkQueue:
         """Open the queue for a worker, whose name shows on the steps it runs."""
         return WorkQueue(self.uow_factory, worker, defaults=self.defaults)
+
+    def build_queue(self, worker: str) -> BuildQueue:
+        return BuildQueue(self.uow_factory, self.catalog_uow_factory, worker)
 
 
 @asynccontextmanager
@@ -399,9 +408,17 @@ async def jobs_context(settings: Settings) -> AsyncIterator[JobsContext]:
         def uow_factory() -> SqlAlchemyJobUnitOfWork:
             return SqlAlchemyJobUnitOfWork(session_factory)
 
+        def catalog_uow_factory() -> SqlAlchemyCatalogUnitOfWork:
+            return SqlAlchemyCatalogUnitOfWork(session_factory)
+
         defaults = scrape_defaults(settings)
-        manage = ManageJobsUseCase(uow_factory, defaults=defaults)
-        yield JobsContext(manage, uow_factory, defaults)
+        yield JobsContext(
+            manage=ManageJobsUseCase(uow_factory, defaults=defaults),
+            builds=CatalogBuildsUseCase(uow_factory, catalog_uow_factory),
+            uow_factory=uow_factory,
+            catalog_uow_factory=catalog_uow_factory,
+            defaults=defaults,
+        )
     finally:
         await engine.dispose()
 

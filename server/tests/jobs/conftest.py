@@ -3,6 +3,7 @@ import pytest
 from tests.jobs.fakes import (
     DEFAULTS,
     Clock,
+    FakeCatalogState,
     FakeJobDatabase,
 )
 from uyemanager.jobs.manage import (
@@ -31,3 +32,8 @@ def manage(database: FakeJobDatabase, clock: Clock) -> ManageJobsUseCase:
 @pytest.fixture
 def queue(database: FakeJobDatabase, clock: Clock) -> WorkQueue:
     return WorkQueue(database, "worker", defaults=DEFAULTS, clock=clock)
+
+
+@pytest.fixture
+def catalog() -> FakeCatalogState:
+    return FakeCatalogState()
