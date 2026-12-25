@@ -20,3 +20,5 @@ tests
 packages/uyecat/tests
 Dockerfile
 .dockerignore
+docs
+**/*.md

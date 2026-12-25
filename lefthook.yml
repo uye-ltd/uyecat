@@ -1,0 +1,42 @@
+# Git hooks. Install with `lefthook install`; run one by hand with `lefthook run pre-commit`.
+# The tools are not pinned here yet: `mise use -g lefthook actionlint hadolint gitleaks`, plus uv.
+# Globs match repository-relative paths and `*` also matches `/`. `root` runs a job in that
+# directory, keeps only staged files under it, and passes {staged_files} relative to it.
+# There is no commit-msg job yet: commitlint will come with the client.
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: server-ruff
+      group:
+        piped: true
+        jobs:
+          - name: ruff-format
+            root: server/
+            glob: '*.{py,pyi}'
+            run: uv run --quiet ruff format --force-exclude {staged_files}
+            stage_fixed: true
+          - name: ruff-check
+            root: server/
+            glob: '*.{py,pyi}'
+            run: uv run --quiet ruff check --force-exclude --fix {staged_files}
+            stage_fixed: true
+    - name: uv-lock
+      root: server/
+      glob: '*{pyproject.toml,uv.lock}'
+      run: uv lock --check
+    - name: actionlint
+      glob: '.github/workflows/*.{yml,yaml}'
+      run: actionlint {staged_files}
+    - name: hadolint
+      glob: '*Dockerfile'
+      run: hadolint {staged_files}
+    - name: secrets
+      run: gitleaks git --pre-commit --staged --redact --no-banner
+    - name: large-files
+      run: |
+        for file in {staged_files}; do
+          if [ -f "$file" ] && [ "$(wc -c < "$file")" -gt 512000 ]; then
+            echo "$file is larger than 500 KB"; exit 1
+          fi
+        done

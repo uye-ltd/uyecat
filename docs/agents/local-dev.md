@@ -1,0 +1,42 @@
+# Local development
+
+## Services
+
+`compose.yaml` in the root has `postgres` (Postgres 17 on 127.0.0.1:5432, volume `uyecat_pgdata`),
+and the one-shot `migrate` and `app` services, both the image `uyecat:local` built from `server/`.
+
+- The local database holds the user's collected data and another project reads it. Never recreate,
+  upgrade or remove the `postgres` container or its volume without being asked. A new major of the
+  image needs a dump and restore, so Dependabot ignores majors of it.
+- Production runs Postgres 18 and so do the tests; `poe test-migrations-17` covers the local one.
+
+## Env files
+
+| File | Read by |
+| --- | --- |
+| `server/.env` | the CLI started in `server/`; the `app` and `migrate` containers (`env_file`) |
+| `.env` (root) | compose, to fill `${...}` in `compose.yaml`: the `postgres` service and its published port |
+
+- Run `docker compose` from the root. Started in `server/`, it finds `compose.yaml` above but fills
+  `${...}` from `server/.env`, and a different value would recreate the database container. `poe up`
+  and `poe down` pass `-f ../compose.yaml`, which makes it read the root `.env`.
+- The database user, password, name, port and bind address must be the same in both files.
+- Both files are untracked and hold credentials: never print or commit them.
+
+## Hooks and CI
+
+- `lefthook.yml` formats and lints staged files, checks the lock file and scans for secrets. Install
+  its tools first (`mise use -g lefthook actionlint hadolint gitleaks`), then `lefthook install`.
+  A missing tool fails the commit. It does not check commit messages yet: write them as
+  Conventional Commits.
+- The Claude Code hooks in `.claude/` format and lint an edited server Python file and, at Stop,
+  run `poe quick` when server Python files changed; they do not replace `poe check`.
+- `.github/workflows/server-ci.yml` runs on push and pull request to `main` and `dev`, in three jobs.
+  `static`: format check, lint, import contracts, mypy, pip-audit. `test`: pytest, the library on its
+  own, migrations on Postgres 17. `image`: `docker compose config` and build, and two trivy scans
+  (CRITICAL/HIGH) of the repository and the image.
+- Database tests start a throwaway Postgres container via testcontainers, so they need Docker
+  (present on `ubuntu-latest`). `UYECAT_TEST_DB_URL` reuses an existing database instead.
+- Dependabot opens weekly PRs for uv, Docker, Compose and GitHub Actions (`.github/dependabot.yml`).
+- There is no release workflow and nothing is published to PyPI. `CHANGELOG.md` is history only.
+- Lint Dockerfiles with `hadolint`, workflows with `actionlint`.
