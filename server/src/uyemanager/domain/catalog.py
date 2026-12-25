@@ -24,6 +24,7 @@ track     bandcamp               ``track:{id}``, or ``album:{id}:{sequence}`` fo
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import StrEnum
 from typing import NamedTuple
 
@@ -303,6 +304,14 @@ class TrackRelease:
     label_key: str = ""
 
 
+class SourceMention(NamedTuple):
+    """A release that names an entity which is only a text, so has no history of its own."""
+
+    kind: CatalogKind
+    source_key: SourceKey
+    release: SourceKey
+
+
 class TrackAssignment(NamedTuple):
     """One source track placed in a recording. ``cluster`` only numbers the recordings.
 
@@ -334,3 +343,16 @@ class CatalogContent:
     group_artists: tuple[CatalogGroupArtist, ...]
     release_labels: tuple[CatalogReleaseLabel, ...]
     links: Mapping[CatalogKind, tuple[CatalogLink, ...]]
+    mentions: tuple[SourceMention, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class BuildState:
+    """What the database knows about the last successful build, and what was written since.
+
+    ``changed`` names sources, or ``decisions``.
+    """
+
+    rules_version: int | None = None
+    built_at: datetime | None = None
+    changed: frozenset[str] = frozenset()

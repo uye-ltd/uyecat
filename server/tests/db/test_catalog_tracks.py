@@ -72,7 +72,7 @@ def build(session: AsyncSession, session_factory: Factory) -> Build:
     async def run() -> dict[str, int]:
         await session.commit()
         use_case = BuildCatalogUseCase(lambda: SqlAlchemyCatalogUnitOfWork(session_factory))
-        return (await use_case.execute()).counters
+        return (await use_case.execute(force=True)).counters
 
     return run
 
@@ -464,17 +464,17 @@ async def test_readers_do_not_wait_for_a_build(
     await spotify_track(session, "b", "album", "Raver")
     await session.commit()
     seen: dict[str, list[Row]] = {}
-    replace = SqlAlchemyCatalogStore.replace
+    write = SqlAlchemyCatalogStore.write
 
     async def read_during(self: SqlAlchemyCatalogStore, content: CatalogContent) -> int:
-        appearances = await replace(self, content)
+        appearances = await write(self, content)
         async with session_factory() as reader:
             for view in VIEWS:
                 await reader.execute(text("SET lock_timeout = '1s'"))
                 seen[view] = await rows(reader, view)
         return appearances
 
-    monkeypatch.setattr(SqlAlchemyCatalogStore, "replace", read_during)
+    monkeypatch.setattr(SqlAlchemyCatalogStore, "write", read_during)
     await build()
 
     assert seen == before
@@ -484,13 +484,13 @@ async def test_readers_do_not_wait_for_a_build(
 @pytest.mark.parametrize(
     ("table", "values"),
     [
-        ("tracks", "('discogs', '1', 'x', '')"),
+        ("tracks", "('discogs', '1', 'x', '', now())"),
         ("track_releases", "('discogs', '1', 1, 1, true, 'x', 'album', 0, '')"),
     ],
 )
 async def test_a_discogs_row_is_refused(session: AsyncSession, table: str, values: str) -> None:
     columns = {
-        "tracks": "source, source_key, title, search",
+        "tracks": "source, source_key, title, search, added_at",
         "track_releases": (
             "source, source_key, release_id, group_id, is_main, title, type, track_count, search"
         ),

@@ -2,15 +2,14 @@
 
 Three kinds of tables live here:
 
-- **Rebuilt** by every ``catalog build``: everything not named below. They are
-  emptied and refilled in one transaction. Ids survive a rebuild (``app/catalog_content.py``
-  says how), but a merge retires one, so keep a source key when a lasting reference is needed.
-- **Updated** by every build: ``tracks`` and the other ``track*`` tables. Only rows that differ
-  are written, so that readers of the ``published`` views never wait. They hold Spotify and
-  Bandcamp data only, never Discogs data, because they are for display. Do not add them to the
-  TRUNCATE of the others, nor a foreign key to one of those tables, which would break it.
+- **Built** by ``catalog build``: everything not named below. A build writes the rows that differ
+  (``differences.py``), in one transaction, so readers never wait. Ids survive it
+  (``app/catalog_content.py`` says how), but a merge retires one, so keep a source key when a
+  lasting reference is needed. ``tracks`` and the other ``track*`` tables hold Spotify and
+  Bandcamp data only, never Discogs data, because they are for display.
 - **Kept**: ``match_decisions``, the user's word on pairs of source entities. It names source
-  keys, never catalog ids, has no foreign key to the rebuilt tables, and a build only reads it.
+  keys, never catalog ids, has no foreign key to the built tables, and a build only reads it.
+- **About the build**: ``changes`` and ``build_state``, which say whether another one is due.
 
 Source keys are text; ``domain/catalog.py`` lists their forms. There is deliberately no foreign
 key to the source schemas: the catalog can be dropped and rebuilt without them noticing.
@@ -62,13 +61,23 @@ def _serial() -> Mapped[int]:
     return mapped_column(BigInteger, primary_key=True, autoincrement=True)
 
 
+def _added_at() -> Mapped[datetime]:
+    """When the first of its source entities was first seen."""
+    return mapped_column(DateTime(timezone=True))
+
+
 class CatalogArtistRow(Base):
     __tablename__ = "artists"
 
     id: Mapped[int] = _serial()
     name: Mapped[str] = mapped_column(Text)
+    added_at: Mapped[datetime] = _added_at()
 
-    __table_args__ = (CheckConstraint("name <> ''", name="name"), _schema())
+    __table_args__ = (
+        CheckConstraint("name <> ''", name="name"),
+        Index("ix_artists_added_at", "added_at", "id"),
+        _schema(),
+    )
 
 
 class CatalogLabelRow(Base):
@@ -76,8 +85,13 @@ class CatalogLabelRow(Base):
 
     id: Mapped[int] = _serial()
     name: Mapped[str] = mapped_column(Text)
+    added_at: Mapped[datetime] = _added_at()
 
-    __table_args__ = (CheckConstraint("name <> ''", name="name"), _schema())
+    __table_args__ = (
+        CheckConstraint("name <> ''", name="name"),
+        Index("ix_labels_added_at", "added_at", "id"),
+        _schema(),
+    )
 
 
 class CatalogGroupRow(Base):
@@ -90,10 +104,12 @@ class CatalogGroupRow(Base):
     type: Mapped[str] = mapped_column(Text)
     # The earliest year known to any source.
     year: Mapped[int | None] = mapped_column(SmallInteger)
+    added_at: Mapped[datetime] = _added_at()
 
     __table_args__ = (
         CheckConstraint("title <> ''", name="title"),
         CheckConstraint("type IN ('album', 'ep', 'single', 'compilation', 'unknown')", name="type"),
+        Index("ix_release_groups_added_at", "added_at", "id"),
         _schema(),
     )
 
@@ -121,10 +137,12 @@ class CatalogReleaseRow(Base):
     # Bandcamp.
     buy_url: Mapped[str | None] = mapped_column(Text)
     tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    added_at: Mapped[datetime] = _added_at()
 
     __table_args__ = (
         CheckConstraint("title <> ''", name="title"),
         Index("ix_releases_group_id", "group_id"),
+        Index("ix_releases_added_at", "added_at", "id"),
         _schema(),
     )
 
@@ -277,6 +295,7 @@ class CatalogTrackRow(Base):
     tags: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     label_keys: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     search: Mapped[str] = mapped_column(TSVECTOR)
+    added_at: Mapped[datetime] = _added_at()
 
     __table_args__ = (
         CheckConstraint(f"source {_SHOWN_SOURCES}", name="source"),
@@ -288,6 +307,7 @@ class CatalogTrackRow(Base):
         Index("ix_tracks_label_keys", "label_keys", postgresql_using="gin"),
         Index("ix_tracks_year", "year"),
         Index("ix_tracks_duration_ms", "duration_ms"),
+        Index("ix_tracks_added_at", "added_at", "id"),
         _schema(),
     )
 
@@ -313,7 +333,7 @@ class CatalogTrackLinkRow(Base):
 class CatalogTrackReleaseRow(Base):
     """One Spotify album or Bandcamp release, as that source describes it.
 
-    ``release_id`` and ``group_id`` point into the rebuilt tables without a foreign key.
+    ``release_id`` and ``group_id`` point to other tables of the catalog without a foreign key.
     ``is_main`` marks one release per group.
     """
 
@@ -423,3 +443,32 @@ class CatalogMatchDecisionRow(Base):
         ),
         _schema(),
     )
+
+
+class CatalogChangeRow(Base):
+    """A committed transaction wrote something the build reads, and no build has seen it yet.
+
+    Inserted by the trigger function ``catalog.note_change``, deleted by the build that saw it.
+    """
+
+    __tablename__ = "changes"
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(), primary_key=True)
+    origin: Mapped[str] = mapped_column(Text)
+
+    __table_args__ = (
+        CheckConstraint("origin IN ('spotify', 'discogs', 'bandcamp', 'decisions')", name="origin"),
+        _schema(),
+    )
+
+
+class CatalogBuildStateRow(Base):
+    """The last successful build. One row, or none before the first; also what a build locks."""
+
+    __tablename__ = "build_state"
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    rules_version: Mapped[int] = mapped_column(Integer)
+    built_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (CheckConstraint("id = 1", name="single"), _schema())

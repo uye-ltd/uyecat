@@ -37,6 +37,7 @@ from uyemanager.domain.catalog import (
     ReleaseType,
     SourceEdition,
     SourceKey,
+    SourceMention,
     SourceSnapshot,
 )
 from uyemanager.domain.clustering import (
@@ -154,7 +155,21 @@ def build_content(
         group_artists=tuple(group_artists),
         release_labels=tuple(release_labels),
         links={kind: tuple(_links(kind, resolution, numbered[kind])) for kind in CatalogKind},
+        mentions=tuple(_mentions(snapshot)),
     )
+
+
+def _mentions(snapshot: SourceSnapshot) -> Iterable[SourceMention]:
+    """List where the names occur that have no id at their source: they were seen there first."""
+    for key, edition in snapshot.editions.items():
+        if key.source is CatalogSource.discogs:
+            continue
+        for label in edition.labels:
+            yield SourceMention(CatalogKind.label, label.label, key)
+        if key.source is CatalogSource.bandcamp:
+            for credit in (*edition.credits, *edition.appearances):
+                if credit.artist:
+                    yield SourceMention(CatalogKind.artist, credit.artist, key)
 
 
 def _artist_name(members: Sequence[SourceKey], snapshot: SourceSnapshot) -> str:

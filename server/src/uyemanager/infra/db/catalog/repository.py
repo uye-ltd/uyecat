@@ -1,10 +1,18 @@
-"""SQL adapter of the catalog build: reads every schema, writes only ``catalog``."""
+"""SQL adapter of the catalog build: reads every schema, writes only ``catalog``.
+
+The wanted state of every table is prepared in temporary tables and compared with what is stored
+(``differences.py``). A build needs no right but SELECT, INSERT, UPDATE and DELETE, the use of
+sequences and temporary tables; what takes the owner of a table is left out for anyone else.
+"""
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import Any
+from datetime import datetime
+from typing import Any, Final
 
-from sqlalchemy import Table, select, text
+import structlog
+from sqlalchemy import delete, select, text
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +20,7 @@ from uyecat.domain.errors import (
     CatalogBusyError,
 )
 from uyemanager.domain.catalog import (
+    BuildState,
     CatalogContent,
     CatalogKind,
     CatalogSource,
@@ -24,9 +33,15 @@ from uyemanager.domain.catalog import (
 from uyemanager.infra.db.bulk import (
     copy_records,
 )
+from uyemanager.infra.db.catalog.differences import (
+    DifferenceWriter,
+    next_name,
+)
 from uyemanager.infra.db.catalog.models import (
     CatalogArtistLinkRow,
     CatalogArtistRow,
+    CatalogBuildStateRow,
+    CatalogChangeRow,
     CatalogGroupArtistRow,
     CatalogGroupLinkRow,
     CatalogGroupRow,
@@ -35,6 +50,7 @@ from uyemanager.infra.db.catalog.models import (
     CatalogMatchDecisionRow,
     CatalogReleaseLabelRow,
     CatalogReleaseLinkRow,
+    CatalogReleaseRow,
 )
 from uyemanager.infra.db.catalog.sources import (
     SourceReader,
@@ -42,6 +58,11 @@ from uyemanager.infra.db.catalog.sources import (
 from uyemanager.infra.db.models import (
     Base,
 )
+from uyemanager.utils.timing import (
+    log_duration,
+)
+
+log = structlog.get_logger(__name__)
 
 # Per kind: the link table, its entity column, and the sequence its entity ids come from.
 _LINKS: Mapping[CatalogKind, tuple[type[Any], str]] = {
@@ -56,26 +77,52 @@ _SEQUENCES: Mapping[CatalogKind, str] = {
     CatalogKind.group: "catalog.release_groups_id_seq",
     CatalogKind.release: "catalog.releases_id_seq",
 }
+# Parents come before the tables that refer to them.
+_ENTITIES: Final[tuple[type[Base], ...]] = (
+    CatalogArtistRow,
+    CatalogLabelRow,
+    CatalogGroupRow,
+    CatalogReleaseRow,
+)
+_LINK_KEY = ("source", "source_key", "status")
+# Per table nobody refers to: columns that nearly tell its rows apart.
+_DEPENDENTS: Final[Mapping[type[Base], tuple[str, ...]]] = {
+    CatalogGroupArtistRow: ("group_id", "position"),
+    CatalogReleaseLabelRow: ("release_id", "position"),
+    **{model: _LINK_KEY for model, _ in _LINKS.values()},
+}
 _LOCK_NOT_AVAILABLE = "55P03"
 _PAGE = 50_000
 
-# `match_decisions` is not here, and must never be.
-_TRUNCATE = text(
-    "TRUNCATE catalog.artist_links, catalog.label_links, catalog.group_links,"
-    " catalog.release_links, catalog.group_artists, catalog.release_labels,"
-    " catalog.releases, catalog.release_groups, catalog.labels, catalog.artists"
+# For the transaction of the build only. The sorts and hashes are over a million rows, and with the
+# default work_mem all of them go to disk; the server has other work, hence no more than this.
+# Parallel plans take their memory from /dev/shm, of which a container has 64 MB by default.
+# Compiling the queries costs more than it saves. The build is one long transaction that pauses
+# to think, so limits meant for a web request must not end it.
+_SETTINGS = (
+    "SET LOCAL work_mem = '64MB'",
+    "SET LOCAL max_parallel_workers_per_gather = 0",
+    "SET LOCAL jit = off",
+    "SET LOCAL lock_timeout = 0",
+    "SET LOCAL statement_timeout = 0",
+    "SET LOCAL idle_in_transaction_session_timeout = 0",
+    "SET LOCAL transaction_timeout = 0",
 )
 
-_STAGE_RELEASES = text(
+_STAGES = (
     "CREATE TEMPORARY TABLE catalog_stage_releases ("
     " id bigint, group_id bigint, title text, year smallint, barcode text,"
     " discogs_id bigint, spotify_key text, bandcamp_type text, bandcamp_id bigint"
-    ") ON COMMIT DROP"
+    ") ON COMMIT DROP",
+    "CREATE TEMPORARY TABLE catalog_stage_mentions ("
+    " kind text, source text, source_key text, release_key text) ON COMMIT DROP",
+    "CREATE TEMPORARY TABLE catalog_stage_seen ("
+    " kind text, source text, source_key text, first_seen timestamptz, fetched_at timestamptz"
+    ") ON COMMIT DROP",
 )
 
-_INSERT_RELEASES = text(
-    """
-    INSERT INTO catalog.releases
+_FILL_RELEASES = """
+    INSERT INTO next_releases
         (id, group_id, title, year, barcode, released, country, formats,
          popularity, cover_url, buy_url, tags)
     SELECT s.id, s.group_id, s.title, s.year, s.barcode,
@@ -98,69 +145,167 @@ _INSERT_RELEASES = text(
            ON x.source = 'spotify' AND x.external_id = s.spotify_key
     LEFT JOIN spotify.albums a ON a.id = x.album_id
     LEFT JOIN bandcamp.releases b ON b.item_type = s.bandcamp_type AND b.id = s.bandcamp_id
+"""
+
+# When every source entity was first seen by a task, and when it was last fetched. Free text, that
+# is a Spotify label or a credit on Bandcamp, was seen with the releases that mention it.
+_SEEN = (
     """
+    INSERT INTO catalog_stage_seen
+    WITH seen AS (
+        SELECT entity_type, entity_id, min(first_seen_at) AS first_seen
+        FROM spotify.task_entities WHERE entity_type IN ('artist', 'album') GROUP BY 1, 2
+    )
+    SELECT 'artist', 'spotify', x.external_id, s.first_seen, a.fetched_at
+    FROM spotify.artists a
+    JOIN spotify.artist_external_ids x ON x.artist_id = a.id AND x.source = 'spotify'
+    LEFT JOIN seen s ON s.entity_type = 'artist' AND s.entity_id = a.id
+    UNION ALL
+    SELECT 'release', 'spotify', x.external_id, s.first_seen, a.fetched_at
+    FROM spotify.albums a
+    JOIN spotify.album_external_ids x ON x.album_id = a.id AND x.source = 'spotify'
+    LEFT JOIN seen s ON s.entity_type = 'album' AND s.entity_id = a.id
+    """,
+    """
+    INSERT INTO catalog_stage_seen
+    WITH seen AS (
+        SELECT entity_type, entity_id, min(first_seen_at) AS first_seen
+        FROM discogs.task_entities GROUP BY 1, 2
+    ), entity AS (
+        SELECT 'artist' AS kind, id, fetched_at FROM discogs.artists
+        UNION ALL SELECT 'label', id, fetched_at FROM discogs.labels
+        UNION ALL SELECT 'release', id, fetched_at FROM discogs.releases
+    )
+    SELECT e.kind, 'discogs', e.id::text, s.first_seen, e.fetched_at
+    FROM entity e LEFT JOIN seen s ON s.entity_type = e.kind AND s.entity_id = e.id
+    """,
+    """
+    INSERT INTO catalog_stage_seen
+    WITH seen AS (
+        SELECT entity_type, entity_id, min(first_seen_at) AS first_seen
+        FROM bandcamp.task_entities GROUP BY 1, 2
+    )
+    SELECT 'label', 'bandcamp', 'account:' || a.id, s.first_seen, a.fetched_at
+    FROM bandcamp.accounts a LEFT JOIN seen s ON s.entity_type = 'account' AND s.entity_id = a.id
+    UNION ALL
+    SELECT 'release', 'bandcamp', r.item_type || ':' || r.id, s.first_seen, r.fetched_at
+    FROM bandcamp.releases r
+    LEFT JOIN seen s ON s.entity_type = r.item_type AND s.entity_id = r.id
+    """,
+    "ANALYZE catalog_stage_seen",
+    """
+    INSERT INTO catalog_stage_seen
+    SELECT m.kind, m.source, m.source_key, min(s.first_seen), min(s.fetched_at)
+    FROM catalog_stage_mentions m
+    JOIN catalog_stage_seen s
+      ON s.kind = 'release' AND s.source = m.source AND s.source_key = m.release_key
+    GROUP BY m.kind, m.source, m.source_key
+    """,
+    "ANALYZE catalog_stage_seen",
 )
 
-_ANALYZE = text(
-    "ANALYZE catalog.artists, catalog.releases, catalog.group_artists,"
-    " catalog.artist_links, catalog.release_links"
-)
+# The first sighting never changes. Without one, in data older than the task journal, the date a
+# build has given once stays, because a fetch moves `fetched_at`. Before the first build of all the
+# stored date is only what the migration has put there.
+_DATE = """
+    UPDATE next_{table} n
+    SET added_at = coalesce(f.first_seen, f.previous, f.fetched_at, now())
+    FROM (
+        SELECT e.id, min(s.first_seen) AS first_seen, min(o.added_at) AS previous,
+               min(s.fetched_at) AS fetched_at
+        FROM next_{table} e
+        LEFT JOIN next_{links} l ON l.{column} = e.id AND l.status <> 'pending'
+        LEFT JOIN catalog_stage_seen s
+               ON s.kind = '{kind}' AND s.source = l.source AND s.source_key = l.source_key
+        LEFT JOIN catalog.{table} o ON o.id = e.id AND EXISTS (SELECT FROM catalog.build_state)
+        GROUP BY e.id
+    ) f
+    WHERE f.id = n.id
+"""
+_DATE_GROUPS = """
+    UPDATE next_release_groups n
+    SET added_at = coalesce(f.added_at, now())
+    FROM (
+        SELECT g.id, min(r.added_at) AS added_at
+        FROM next_release_groups g LEFT JOIN next_releases r ON r.group_id = g.id
+        GROUP BY g.id
+    ) f
+    WHERE f.id = n.id
+"""
 
 # Artists heard on a release without being credited for it. Set-based: the track credits are
 # the largest source table and never leave the database.
-_INSERT_APPEARANCES = text(
+_APPEARANCES = (
     """
-    INSERT INTO catalog.group_artists (group_id, position, artist_id, name, role)
-    WITH heard (source, release_key, artist_key) AS (
-        SELECT 'spotify', ax.external_id, rx.external_id
-        FROM spotify.track_artists ta
-        JOIN spotify.album_tracks l ON l.track_id = ta.track_id
-        JOIN spotify.album_external_ids ax ON ax.album_id = l.album_id AND ax.source = 'spotify'
-        JOIN spotify.artist_external_ids rx
-          ON rx.artist_id = ta.artist_id AND rx.source = 'spotify'
-        UNION
-        SELECT 'spotify', ax.external_id, rx.external_id
-        FROM spotify.artist_albums aa
-        JOIN spotify.album_external_ids ax ON ax.album_id = aa.album_id AND ax.source = 'spotify'
-        JOIN spotify.artist_external_ids rx
-          ON rx.artist_id = aa.artist_id AND rx.source = 'spotify'
-        WHERE aa.album_group = 'appears_on'
-        UNION
-        SELECT 'discogs', ra.release_id::text, ra.artist_id::text
+    CREATE TEMPORARY TABLE catalog_stage_groups ON COMMIT DROP AS
+    SELECT l.source, l.source_key, r.group_id, x.album_id
+    FROM next_release_links l
+    JOIN next_releases r ON r.id = l.release_id
+    LEFT JOIN spotify.album_external_ids x
+           ON x.source = 'spotify' AND l.source = 'spotify' AND x.external_id = l.source_key
+    WHERE l.status <> 'pending'
+    """,
+    """
+    CREATE TEMPORARY TABLE catalog_stage_artists ON COMMIT DROP AS
+    SELECT l.source, l.source_key, l.artist_id, x.artist_id AS spotify_id
+    FROM next_artist_links l
+    LEFT JOIN spotify.artist_external_ids x
+           ON x.source = 'spotify' AND l.source = 'spotify' AND x.external_id = l.source_key
+    WHERE l.status <> 'pending'
+    """,
+    "ANALYZE catalog_stage_groups",
+    "ANALYZE catalog_stage_artists",
+    "ANALYZE next_group_artists",
+)
+_INSERT_APPEARANCES = """
+    INSERT INTO next_group_artists (group_id, position, artist_id, name, role)
+    WITH discogs_heard (release_id, artist_id) AS (
+        SELECT ra.release_id, ra.artist_id
         FROM discogs.release_artists ra
         WHERE ra.is_extra AND ra.artist_id IS NOT NULL AND ra.role ILIKE '%featuring%'
         UNION
-        SELECT 'discogs', rl.release_id::text, rl.target_id::text
+        SELECT rl.release_id, rl.target_id
         FROM discogs.release_listings rl
         WHERE rl.target_type = 'artist' AND lower(rl.role) IN ('appearance', 'trackappearance')
         UNION
-        SELECT 'discogs', r.id::text, ml.target_id::text
+        SELECT r.id, ml.target_id
         FROM discogs.master_listings ml
         JOIN discogs.releases r ON r.master_id = ml.master_id
         WHERE ml.target_type = 'artist' AND lower(ml.role) IN ('appearance', 'trackappearance')
+    ), heard AS (
+        SELECT g.group_id, a.artist_id
+        FROM spotify.album_tracks l
+        JOIN catalog_stage_groups g ON g.album_id = l.album_id
+        JOIN spotify.track_artists ta ON ta.track_id = l.track_id
+        JOIN catalog_stage_artists a ON a.spotify_id = ta.artist_id
+        UNION
+        SELECT g.group_id, a.artist_id
+        FROM spotify.artist_albums aa
+        JOIN catalog_stage_groups g ON g.album_id = aa.album_id
+        JOIN catalog_stage_artists a ON a.spotify_id = aa.artist_id
+        WHERE aa.album_group = 'appears_on'
+        UNION
+        SELECT g.group_id, a.artist_id
+        FROM discogs_heard h
+        JOIN catalog_stage_groups g ON g.source = 'discogs' AND g.source_key = h.release_id::text
+        JOIN catalog_stage_artists a ON a.source = 'discogs' AND a.source_key = h.artist_id::text
     ), found AS (
-        SELECT DISTINCT r.group_id, al.artist_id
+        SELECT h.group_id, h.artist_id
         FROM heard h
-        JOIN catalog.release_links rl ON rl.source = h.source
-         AND rl.source_key = h.release_key AND rl.status <> 'pending'
-        JOIN catalog.releases r ON r.id = rl.release_id
-        JOIN catalog.artist_links al ON al.source = h.source
-         AND al.source_key = h.artist_key AND al.status <> 'pending'
-        WHERE NOT EXISTS (
-            SELECT 1 FROM catalog.group_artists g
-            WHERE g.group_id = r.group_id AND g.artist_id = al.artist_id)
+        LEFT JOIN next_group_artists g
+               ON g.group_id = h.group_id AND g.artist_id = h.artist_id
+        WHERE g.group_id IS NULL
     ), taken AS (
-        SELECT group_id, max(position) AS position FROM catalog.group_artists GROUP BY group_id
+        SELECT group_id, max(position) AS position FROM next_group_artists GROUP BY group_id
     )
     SELECT f.group_id,
            coalesce(t.position, -1)
                + row_number() OVER (PARTITION BY f.group_id ORDER BY f.artist_id),
            f.artist_id, a.name, 'appearance'
     FROM found f
-    JOIN catalog.artists a ON a.id = f.artist_id
+    JOIN next_artists a ON a.id = f.artist_id
     LEFT JOIN taken t ON t.group_id = f.group_id
-    """
-)
+"""
 
 
 @contextmanager
@@ -177,22 +322,46 @@ def _busy_on_timeout(message: str) -> Iterator[None]:
 class SqlAlchemyCatalogStore:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+        self._writer = DifferenceWriter(session)
+
+    async def _run(self, statements: Iterable[str]) -> None:
+        for statement in statements:
+            await self._session.execute(text(statement))
 
     async def lock(self) -> None:
         """Take the build lock, then let the first query fix the state that is read.
 
-        ``LOCK TABLE`` takes no snapshot, so under REPEATABLE READ the snapshot is of a moment
-        after any previous build has committed. Readers are not blocked until the write, which
-        in turn waits for those still reading, but not forever. The short timeout instead of
-        NOWAIT is for autovacuum, which yields when waited for.
+        The lock is on a table and not an advisory one, because ``LOCK TABLE`` takes no snapshot:
+        under REPEATABLE READ the snapshot is of a moment after any previous build has committed.
+        It ends with the transaction and blocks no reader. The short timeout instead of NOWAIT is
+        for autovacuum, which yields when waited for.
         """
         await self._session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
         await self._session.execute(text("SET LOCAL lock_timeout = '5s'"))
         with _busy_on_timeout("another catalog build is running"):
             await self._session.execute(
-                text("LOCK TABLE catalog.artists IN SHARE ROW EXCLUSIVE MODE")
+                text("LOCK TABLE catalog.build_state IN SHARE ROW EXCLUSIVE MODE")
             )
-        await self._session.execute(text("SET LOCAL lock_timeout = '60s'"))
+        await self._run(_SETTINGS)
+
+    async def state(self) -> BuildState:
+        built = (await self._session.execute(select(CatalogBuildStateRow))).scalar_one_or_none()
+        changed = await self._session.scalars(select(CatalogChangeRow.origin).distinct())
+        return BuildState(
+            rules_version=built.rules_version if built else None,
+            built_at=built.built_at if built else None,
+            changed=frozenset(changed),
+        )
+
+    async def record_build(self, rules_version: int, built_at: datetime) -> None:
+        """Forget the changes this transaction can see. Any that came later stay, unseen."""
+        await self._session.execute(delete(CatalogChangeRow))
+        values = {"rules_version": rules_version, "built_at": built_at}
+        await self._session.execute(
+            insert(CatalogBuildStateRow)
+            .values(id=1, **values)
+            .on_conflict_do_update(index_elements=["id"], set_=values)
+        )
 
     async def load_snapshot(self) -> SourceSnapshot:
         return await SourceReader(self._session).read()
@@ -210,7 +379,7 @@ class SqlAlchemyCatalogStore:
         ]
 
     async def load_ids(self, kind: CatalogKind) -> Mapping[SourceKey, int]:
-        """Read in pages, not with a cursor: an open one would block the later TRUNCATE."""
+        """Read in pages, by the primary key."""
         model, column = _LINKS[kind]
         ids: dict[SourceKey, int] = {}
         last = 0
@@ -237,9 +406,49 @@ class SqlAlchemyCatalogStore:
         )
         return sorted(ids)
 
-    async def replace(self, content: CatalogContent) -> int:
-        with _busy_on_timeout("something keeps reading the catalog; try again later"):
-            await self._session.execute(_TRUNCATE)
+    async def write(self, content: CatalogContent) -> int:
+        models = (*_ENTITIES, *_DEPENDENTS)
+        with log_duration(log, "stage catalog"):
+            for model in models:
+                await self._writer.create_next(model)
+            await self._run(_STAGES)
+            await self._stage(content)
+            await self._run((_FILL_RELEASES,))
+            await self._run(f"ANALYZE {next_name(model)}" for model in models)
+        with log_duration(log, "date catalog"):
+            await self._run(_SEEN)
+            await self._run(self._dating())
+        with log_duration(log, "find appearances"):
+            await self._run(_APPEARANCES)
+            result = await self._session.execute(text(_INSERT_APPEARANCES))
+            appearances = int(getattr(result, "rowcount", 0))
+        with log_duration(log, "write catalog"):
+            await self._write_differences()
+        return appearances
+
+    async def _write_differences(self) -> None:
+        written: dict[type[Base], int] = {}
+        deleted: dict[type[Base], int] = {}
+        for model in _ENTITIES:
+            written[model] = await self._writer.upsert(model)
+        for model, match_on in _DEPENDENTS.items():
+            written[model], deleted[model] = await self._writer.replace_rows(model, match_on)
+        # Nothing refers to them any more, so nothing is cascaded to.
+        for model in reversed(_ENTITIES):
+            deleted[model] = await self._writer.delete_missing(model)
+        await self._writer.finish(written, deleted)
+
+    @staticmethod
+    def _dating() -> Iterable[str]:
+        kinds = {CatalogArtistRow: CatalogKind.artist, CatalogLabelRow: CatalogKind.label}
+        for model, kind in (*kinds.items(), (CatalogReleaseRow, CatalogKind.release)):
+            links, column = _LINKS[kind]
+            yield _DATE.format(
+                table=model.__tablename__, links=links.__tablename__, column=column, kind=kind.value
+            )
+        yield _DATE_GROUPS
+
+    async def _stage(self, content: CatalogContent) -> None:
         await self._copy(
             CatalogArtistRow, ("id", "name"), ((a.id, a.name) for a in content.artists)
         )
@@ -249,7 +458,16 @@ class SqlAlchemyCatalogStore:
             ("id", "title", "type", "year"),
             ((g.id, g.title, g.type.value, g.year) for g in content.groups),
         )
-        await self._write_releases(content)
+        await self._stage_releases(content)
+        await copy_records(
+            self._session,
+            "catalog_stage_mentions",
+            ("kind", "source", "source_key", "release_key"),
+            (
+                (m.kind.value, m.source_key.source.value, m.source_key.key, m.release.key)
+                for m in content.mentions
+            ),
+        )
         await self._copy(
             CatalogGroupArtistRow,
             ("group_id", "position", "artist_id", "name", "role"),
@@ -293,13 +511,9 @@ class SqlAlchemyCatalogStore:
                     for link in content.links[kind]
                 ),
             )
-        await self._session.execute(_ANALYZE)
-        result = await self._session.execute(_INSERT_APPEARANCES)
-        return int(getattr(result, "rowcount", 0))
 
-    async def _write_releases(self, content: CatalogContent) -> None:
-        """Write releases through a staging table, to join the source-owned columns in SQL."""
-        await self._session.execute(_STAGE_RELEASES)
+    async def _stage_releases(self, content: CatalogContent) -> None:
+        """Stage what was decided about releases, to join the source-owned columns in SQL."""
 
         def records() -> Iterable[tuple[object, ...]]:
             for release in content.releases:
@@ -335,12 +549,9 @@ class SqlAlchemyCatalogStore:
             ),
             records(),
         )
-        await self._session.execute(text("ANALYZE catalog_stage_releases"))
-        await self._session.execute(_INSERT_RELEASES)
+        await self._run(("ANALYZE catalog_stage_releases",))
 
     async def _copy(
         self, model: type[Base], columns: Sequence[str], records: Iterable[tuple[object, ...]]
     ) -> None:
-        table = model.__table__
-        assert isinstance(table, Table)
-        await copy_records(self._session, table.name, columns, records, schema=table.schema)
+        await copy_records(self._session, next_name(model), columns, records)

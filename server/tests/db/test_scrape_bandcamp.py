@@ -711,6 +711,8 @@ async def test_other_schemas_are_untouched(
         for table in Base.metadata.sorted_tables:
             if table.schema in ("bandcamp", "ops"):  # `ops` is the journal every source writes
                 continue
+            if table.fullname == "catalog.changes":  # every write to a source is announced there
+                continue
             rows = await session.scalar(select(func.count()).select_from(table))
             assert rows == 0, table.fullname
 

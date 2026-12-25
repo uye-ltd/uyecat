@@ -250,12 +250,14 @@ def test_release_command_reports_json_and_stores_one_release(
 def test_invalid_url_fails_before_a_task_or_request_is_made(
     runner: CliRunner, database: str
 ) -> None:
+    before = asyncio.run(_row_counts(database))
+
     result = runner.invoke(app, ["bandcamp", "account", "not a url"])
 
     assert result.exit_code == 1
     assert "absolute http(s) URL" in " ".join(result.output.split())
-    counts = asyncio.run(_row_counts(database))
-    assert {name: n for name, n in counts.items() if n} == {}
+    assert before["ops.tasks"] == 0
+    assert asyncio.run(_row_counts(database)) == before
 
 
 @pytest.mark.usefixtures("pages", "database")

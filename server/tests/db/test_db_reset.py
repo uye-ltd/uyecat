@@ -117,7 +117,7 @@ def test_decisions_and_logins_survive_and_the_rest_does_not(
         DECISION.format(key="a", decision="confirm"),
         DECISION.format(key="b", decision="reject"),
         "INSERT INTO spotify.artists (name) VALUES ('Gone')",
-        "INSERT INTO catalog.artists (name) VALUES ('Gone')",
+        "INSERT INTO catalog.artists (name, added_at) VALUES ('Gone', now())",
     )
 
     output = reset()

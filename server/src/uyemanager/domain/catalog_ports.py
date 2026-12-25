@@ -1,6 +1,7 @@
 """Ports of the catalog: its build, and the decisions that steer it."""
 
 from collections.abc import AsyncGenerator, Callable, Iterable, Mapping, Sequence
+from datetime import datetime
 from types import TracebackType
 from typing import Protocol, Self
 
@@ -8,6 +9,7 @@ from uyecat.domain.ports import (
     TaskRepository,
 )
 from uyemanager.domain.catalog import (
+    BuildState,
     CatalogContent,
     CatalogKind,
     DecisionChange,
@@ -26,13 +28,24 @@ from uyemanager.domain.track_matching import (
 
 
 class CatalogStore(Protocol):
-    """Reads the source schemas, never writes them; replaces the catalog as a whole."""
+    """Reads the source schemas, never writes them; brings the catalog up to date."""
 
     async def lock(self) -> None:
         """Become the only build, or raise ``CatalogBusyError``.
 
         Must come first: everything read afterwards is one consistent state of the database.
         """
+        ...
+
+    async def state(self) -> BuildState:
+        """Say when and by which rules the catalog was built, and what has changed since.
+
+        Needs no lock. Changes are those committed, and a build running now has not seen them all.
+        """
+        ...
+
+    async def record_build(self, rules_version: int, built_at: datetime) -> None:
+        """Note the build, and that everything this unit of work has seen is in the catalog."""
         ...
 
     async def load_snapshot(self) -> SourceSnapshot: ...
@@ -47,11 +60,12 @@ class CatalogStore(Protocol):
         """Return ids never used before, ascending."""
         ...
 
-    async def replace(self, content: CatalogContent) -> int:
-        """Replace every catalog table but the decisions; return how many appearances it found.
+    async def write(self, content: CatalogContent) -> int:
+        """Bring every table but the decisions and the tracks up to date.
 
-        Columns only one source knows (cover, formats, buy URL), and appearance credits, are
-        copied from the source schemas here.
+        Only rows that differ are written, so readers never wait. Columns only one source knows
+        (cover, formats, buy URL), appearance credits and ``added_at`` are found here, in the source
+        schemas. Returns how many appearances there are.
         """
         ...
 
@@ -66,11 +80,17 @@ class TrackStore(Protocol):
     async def prepare(
         self, artist_ids: Mapping[SourceKey, int], releases: Iterable[TrackRelease]
     ) -> None:
-        """Gather the source tracks and find the catalog artist of each."""
+        """Gather the source tracks and find the catalog artist of each.
+
+        Also settles the tracks that by the rules can be joined with no other.
+        """
         ...
 
     def by_artist(self) -> AsyncGenerator[Sequence[TrackRecord]]:
-        """Yield the tracks of one catalog artist at a time, those without an artist together."""
+        """Yield the tracks of one catalog artist at a time, those without an artist together.
+
+        Tracks that ``prepare`` has settled are left out.
+        """
         ...
 
     async def assign(self, assignments: Sequence[TrackAssignment]) -> None:
@@ -84,12 +104,17 @@ class TrackStore(Protocol):
         """
         ...
 
-    async def write(self, ids: Mapping[int, int]) -> dict[str, int]:
+    async def write(self, ids: Mapping[int, int], *, reuse_search: bool) -> dict[str, int]:
         """Bring the track tables up to date and return counters.
 
         *ids* maps the contested recordings that keep an id to it; whatever is left without one
-        gets a new id. Only rows that differ are written, so readers never wait.
+        gets a new id. Only rows that differ are written, so readers never wait. *reuse_search*
+        keeps the search column of what is still called the same, instead of computing it again.
         """
+        ...
+
+    async def count(self) -> dict[str, int]:
+        """Return the counters of the tracks as they are stored, those of ``write``."""
         ...
 
 

@@ -33,6 +33,10 @@ _BUILD_HINT = "Run `catalog build` to apply it."
 
 
 def render_build(report: CatalogBuildReport) -> None:
+    if report.skipped:
+        since = f" of {report.built_at:%Y-%m-%d %H:%M %Z}" if report.built_at else ""
+        _line(f"Nothing has changed since the build{since}. Use --force to build anyway.")
+        return
     table = Table(title="catalog build", show_header=False)
     if report.task_id:
         table.add_row("task", str(report.task_id))

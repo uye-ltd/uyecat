@@ -44,16 +44,22 @@ KeyArgument = Annotated[
 
 
 @app.command("build")
-def build(ctx: Context) -> None:
-    """Rebuild the unified catalog from what is already stored.
+def build(
+    ctx: Context,
+    force: Annotated[
+        bool, Option("--force", help="Build even if nothing has changed since the last build.")
+    ] = False,
+) -> None:
+    """Bring the unified catalog in line with what is already stored.
 
-    Safe to repeat: unchanged data gives the same catalog with the same ids. If it fails or is
-    interrupted, the previous catalog stays as it was.
+    Safe to repeat: without new data or decisions there is nothing to do, and it says so. The
+    catalog can be read meanwhile. If the build fails or is interrupted, it stays as it was.
     """
     fmt = resolve_format(ctx)
 
     async def handler(context: CatalogContext) -> CatalogBuildReport:
-        return await BuildCatalogUseCase(context.uow_factory, stop=context.stop).execute()
+        use_case = BuildCatalogUseCase(context.uow_factory, stop=context.stop)
+        return await use_case.execute(force=force)
 
     report = run_with_catalog(handler)
     render_output(report.as_dict(), fmt, text_render=lambda: render_build(report))

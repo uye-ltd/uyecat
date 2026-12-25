@@ -17,6 +17,7 @@ from uyemanager.app.catalog_content import (
 )
 from uyemanager.domain.catalog import (
     SOURCE_PRIORITY,
+    BuildState,
     CatalogKind,
     CatalogSource,
     ReleaseType,
@@ -33,6 +34,9 @@ from uyemanager.domain.track_matching import (
     TrackRecord,
     match_tracks,
 )
+from uyemanager.utils.timing import (
+    log_duration,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -41,14 +45,39 @@ TRACK_SOURCES = frozenset({CatalogSource.spotify, CatalogSource.bandcamp})
 _BATCH = 20_000
 
 
+def tracks_are_due(
+    state: BuildState,
+    previous: Mapping[CatalogKind, Mapping[SourceKey, int]],
+    numbered: Mapping[CatalogKind, Numbered],
+) -> bool:
+    """Whether anything has changed that the tracks are made of, given the same rules.
+
+    They come from the data of their sources, and from the ids ``track_releases`` and the artist of
+    a track refer to. Discogs data and decisions reach them only by moving such an id.
+    """
+    if state.changed & TRACK_SOURCES:
+        return True
+    return any(
+        _shown(previous[kind]) != _shown(numbered[kind].by_key)
+        for kind in (CatalogKind.artist, CatalogKind.group, CatalogKind.release)
+    )
+
+
+def _shown(ids: Mapping[SourceKey, int]) -> dict[SourceKey, int]:
+    return {key: catalog_id for key, catalog_id in ids.items() if key.source in TRACK_SOURCES}
+
+
 async def update_tracks(
     store: TrackStore,
     snapshot: SourceSnapshot,
     numbered: Mapping[CatalogKind, Numbered],
     check_stop: Callable[[], None],
+    *,
+    reuse_search: bool,
 ) -> dict[str, int]:
     """Bring the tracks of the catalog up to date and return counters.
 
+    *reuse_search* must be false when the way a text is indexed may have changed.
     *check_stop* is called between artists and raises when the build should end.
     """
     artist_ids = {
@@ -56,23 +85,27 @@ async def update_tracks(
         for key, artist_id in numbered[CatalogKind.artist].by_key.items()
         if key.source in TRACK_SOURCES
     }
-    await store.prepare(artist_ids, track_releases(snapshot, numbered))
+    with log_duration(log, "read tracks"):
+        await store.prepare(artist_ids, track_releases(snapshot, numbered))
     check_stop()
     clusters = 0
     batch: list[TrackAssignment] = []
-    async with aclosing(store.by_artist()) as artists:
-        async for tracks in artists:
-            found = place(tracks, clusters)
-            clusters = found[-1].cluster + 1
-            batch += found
-            if len(batch) >= _BATCH:
-                check_stop()
-                await store.assign(batch)
-                batch = []
-    await store.assign(batch)
+    with log_duration(log, "match tracks"):
+        async with aclosing(store.by_artist()) as artists:
+            async for tracks in artists:
+                found = place(tracks, clusters)
+                clusters = found[-1].cluster + 1
+                batch += found
+                if len(batch) >= _BATCH:
+                    check_stop()
+                    await store.assign(batch)
+                    batch = []
+        await store.assign(batch)
     log.info("catalog tracks matched", recordings=clusters)
     check_stop()
-    counters = await store.write(settle(await store.contested_ids()))
+    with log_duration(log, "number tracks"):
+        ids = settle(await store.contested_ids())
+    counters = await store.write(ids, reuse_search=reuse_search)
     check_stop()
     return counters
 

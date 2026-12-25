@@ -118,15 +118,20 @@ Build = Callable[[], Awaitable[dict[str, int]]]
 S, D, B = CatalogSource.spotify, CatalogSource.discogs, CatalogSource.bandcamp
 UPC = "5060003470021"
 SOURCES = [t for t in Base.metadata.sorted_tables if t.schema not in (CATALOG_SCHEMA, OPS_SCHEMA)]
-CATALOG = [t for t in Base.metadata.sorted_tables if t.schema == CATALOG_SCHEMA]
+# Without what the builds keep about themselves.
+CATALOG = [
+    t
+    for t in Base.metadata.sorted_tables
+    if t.schema == CATALOG_SCHEMA and t.name not in {"changes", "build_state"}
+]
 
 
 @pytest.fixture
 def build(session: AsyncSession, session_factory: Factory) -> Build:
     async def run() -> dict[str, int]:
-        await session.commit()  # an open read of the catalog would block its replacement
+        await session.commit()  # or the test would go on reading what was there before
         use_case = BuildCatalogUseCase(lambda: SqlAlchemyCatalogUnitOfWork(session_factory))
-        return (await use_case.execute()).counters
+        return (await use_case.execute(force=True)).counters
 
     return run
 
@@ -497,14 +502,14 @@ async def test_a_failed_build_leaves_the_previous_catalog(
     catalog = await dump(session_factory, CATALOG)
     await spotify_album(session, "new", "Newer Album", "z=Newcomer")
     await session.commit()
-    replace = SqlAlchemyCatalogStore.replace
+    write = SqlAlchemyCatalogStore.write
 
     async def fail_late(self: SqlAlchemyCatalogStore, content: CatalogContent) -> int:
-        await replace(self, content)
+        await write(self, content)
         raise RuntimeError("disk full")
 
     with monkeypatch.context() as patch:
-        patch.setattr(SqlAlchemyCatalogStore, "replace", fail_late)
+        patch.setattr(SqlAlchemyCatalogStore, "write", fail_late)
         with pytest.raises(RuntimeError, match="disk full"):
             await build()
     assert await dump(session_factory, CATALOG) == catalog
@@ -718,6 +723,10 @@ def test_the_command_prints_counters_only_and_stays_offline(
     for name in ("Burial", "Untrue", "Hyperdub", "HDBCD002"):
         assert name not in result.output
 
-    result = runner.invoke(app, ["--output-format", "json", "catalog", "build"])
+    result = runner.invoke(app, ["--output-format", "json", "catalog", "build", "--force"])
     assert result.exit_code == 0
     assert '"groups": 3' in result.output
+
+    result = runner.invoke(app, ["catalog", "build"])
+    assert result.exit_code == 0
+    assert "Nothing has changed" in result.output

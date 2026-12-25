@@ -610,16 +610,16 @@ async def test_catalog_builds_are_tasks_whether_they_succeed_or_not(
         provenance = SqlAlchemyRepositories(session).provenance
         assert await provenance.task_entity_counts(done.id, done.source) == {}
 
-    replace = SqlAlchemyCatalogStore.replace
+    write = SqlAlchemyCatalogStore.write
 
     async def fail_late(self: SqlAlchemyCatalogStore, content: CatalogContent) -> int:
-        await replace(self, content)
+        await write(self, content)
         raise RuntimeError("Secret Title")
 
     with monkeypatch.context() as patch:
-        patch.setattr(SqlAlchemyCatalogStore, "replace", fail_late)
+        patch.setattr(SqlAlchemyCatalogStore, "write", fail_late)
         with pytest.raises(RuntimeError, match="Secret Title"):
-            await build(session_factory).execute()
+            await build(session_factory).execute(force=True)
     failed = (await tasks(session_factory))[-1]
     assert (failed.status, failed.error) == (TaskStatus.failed, "unexpected RuntimeError")
     assert failed.counters == {}
@@ -627,7 +627,7 @@ async def test_catalog_builds_are_tasks_whether_they_succeed_or_not(
     stop = StopController()
     stop.request(StopReason.interrupted)
     with pytest.raises(CatalogBuildError, match="unchanged"):
-        await build(session_factory, stop).execute()
+        await build(session_factory, stop).execute(force=True)
     stopped = (await tasks(session_factory))[-1]
     assert stopped.status is TaskStatus.partial
     assert "unchanged" in (stopped.error or "")

@@ -1,26 +1,24 @@
 """SQL adapter of the consolidated tracks. Reads ``spotify`` and ``bandcamp`` only.
 
 **Discogs data must never get here**: these tables are for display. So nothing below may read
-``discogs`` or the rebuilt tables of ``catalog``, whose names and titles may come from it; only
-catalog ids are taken over, from the caller.
+``discogs`` or the tables of ``catalog`` without ``track`` in their name, whose names and titles
+may come from it; only catalog ids are taken over, from the caller.
 
-Everything is prepared in temporary tables, then compared with what is stored, and only rows that
-differ are written. A reader therefore never waits for a build and sees the previous state until
-it commits. The temporary tables are not indexed: they are read whole.
+Everything is prepared in temporary tables and written by ``differences.py``. The temporary tables
+are not indexed: they are read whole. The tracks are read with a cursor that stays open while the
+results are copied back on the same connection, which PostgreSQL allows.
 
-The tracks are read with a cursor that stays open while the results are copied back on the same
-connection. PostgreSQL allows that, but an open cursor blocks a TRUNCATE of the tables it reads,
-until the end of the transaction. Hence it reads a temporary table and nothing that
-``repository.py`` empties later.
+The search column is the most expensive to compute, and depends on nothing but three names. Where
+the stored row was made of the same ones, it is NULL in the temporary table: "as it is".
 """
 
 from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
+from datetime import datetime
 from itertools import groupby
 from typing import Any, Final
 
 import structlog
-from sqlalchemy import Table, and_, column, delete, exists, or_, select, table, text
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from uyecat.domain.bandcamp import (
@@ -40,10 +38,14 @@ from uyemanager.domain.track_matching import (
 from uyemanager.infra.db.bandcamp.models import (
     BandcampAccountRow,
     BandcampReleaseRow,
+    BandcampTaskEntityRow,
     BandcampTrackRow,
 )
 from uyemanager.infra.db.bulk import (
     copy_records,
+)
+from uyemanager.infra.db.catalog.differences import (
+    DifferenceWriter,
 )
 from uyemanager.infra.db.catalog.models import (
     CatalogTrackFacetRow,
@@ -58,12 +60,15 @@ from uyemanager.infra.db.catalog.sources import (
 from uyemanager.infra.db.models import (
     Base,
 )
+from uyemanager.utils.timing import (
+    log_duration,
+)
 
 log = structlog.get_logger(__name__)
 
 _PAGE = 5000
 
-# Parents come before the tables that refer to them.
+# Parents come before the tables that refer to them. None has a second unique constraint.
 _TABLES: Final[tuple[type[Base], ...]] = (
     CatalogTrackRow,
     CatalogTrackReleaseRow,
@@ -72,13 +77,10 @@ _TABLES: Final[tuple[type[Base], ...]] = (
     CatalogTrackFacetRow,
 )
 
-# Sorts and hashes over a million rows; the default would spill all of them to disk. The pending
-# list spares the GIN indexes a merge for every few thousand rows of the first build. It is
-# emptied at the end, since every search has to read it through.
-_SETTINGS = (
-    "SET LOCAL work_mem = '64MB'",
-    "SET LOCAL gin_pending_list_limit = '64MB'",
-)
+# The list spares the GIN indexes a merge for every few thousand rows of the first build. It is
+# emptied at the end, since every search has to read it through. Only the owner may do that, so
+# for any other role the list keeps its usual size, and autovacuum empties it.
+_LONG_PENDING_LIST = "SET LOCAL gin_pending_list_limit = '64MB'"
 _MERGE_PENDING = """
     SELECT gin_clean_pending_list(i.indexrelid)
     FROM pg_index i
@@ -93,19 +95,19 @@ _STAGES = (
     " ON COMMIT DROP",
     "CREATE TEMPORARY TABLE track_stage_releases (source text, source_key text, release_id bigint,"
     " group_id bigint, type text, year smallint, label text, label_key text) ON COMMIT DROP",
-    # One row per source track. `artist` is the first credit without its guests.
-    "CREATE TEMPORARY TABLE track_stage_tracks (source text, source_key text, artist_id bigint,"
-    " title text, artist text, artists text[], duration_ms integer, isrc text, explicit boolean)"
-    " ON COMMIT DROP",
+    # One row per source track. `id` is that of `spotify.tracks`, or negative for Bandcamp: a
+    # million rows are joined faster by a number than by a text key. `artist` is the first credit
+    # without its guests.
+    "CREATE TEMPORARY TABLE track_stage_tracks (id bigint, source text, source_key text,"
+    " artist_id bigint,"
+    " title text, artist text, artists text[], duration_ms integer, isrc text, explicit boolean,"
+    " first_seen timestamptz, fetched_at timestamptz) ON COMMIT DROP",
     "CREATE TEMPORARY TABLE track_stage_items (source text, release_key text, position integer,"
-    " disc_number integer, track_number integer, track_key text) ON COMMIT DROP",
-    "CREATE TEMPORARY TABLE track_stage_clusters (cluster integer, source text, source_key text,"
+    " disc_number integer, track_number integer, stage_id bigint) ON COMMIT DROP",
+    "CREATE TEMPORARY TABLE track_stage_placed (cluster integer, source text, source_key text,"
     " method text, isrc text) ON COMMIT DROP",
-)
-_NEXT = tuple(
-    f"CREATE TEMPORARY TABLE next_{model.__tablename__}"
-    f" (LIKE catalog.{model.__tablename__} INCLUDING DEFAULTS) ON COMMIT DROP"
-    for model in _TABLES
+    "CREATE TEMPORARY TABLE track_stage_clusters (cluster integer, stage_id bigint, method text,"
+    " isrc text) ON COMMIT DROP",
 )
 
 _SPOTIFY_TRACKS = """
@@ -121,12 +123,17 @@ _SPOTIFY_TRACKS = """
         GROUP BY c.track_id
     )
     INSERT INTO track_stage_tracks
-    SELECT 'spotify', x.external_id, s.artist_id, btrim(t.name), coalesce(c.first_name, ''),
-           coalesce(c.names, '{}'), nullif(t.duration_ms, 0), t.isrc, t.explicit
+    SELECT t.id, 'spotify', x.external_id, s.artist_id, btrim(t.name), coalesce(c.first_name, ''),
+           coalesce(c.names, '{}'), nullif(t.duration_ms, 0), t.isrc, t.explicit,
+           seen.first_seen, t.fetched_at
     FROM spotify.tracks t
     JOIN spotify.track_external_ids x ON x.track_id = t.id AND x.source = 'spotify'
     LEFT JOIN credit c ON c.track_id = t.id
     LEFT JOIN track_stage_artists s ON s.source = 'spotify' AND s.source_key = c.first_key
+    LEFT JOIN (
+        SELECT entity_id, min(first_seen_at) AS first_seen
+        FROM spotify.task_entities WHERE entity_type = 'track' GROUP BY entity_id
+    ) seen ON seen.entity_id = t.id
     WHERE btrim(t.name) <> ''
 """
 
@@ -136,18 +143,53 @@ _SPOTIFY_ITEMS = """
            row_number() OVER (
                PARTITION BY r.source_key
                ORDER BY l.disc_number, l.track_number, t.source_key COLLATE "C"),
-           l.disc_number, l.track_number, t.source_key
+           l.disc_number, l.track_number, t.id
     FROM track_stage_releases r
     JOIN spotify.album_external_ids ax ON ax.source = 'spotify' AND ax.external_id = r.source_key
     JOIN spotify.album_tracks l ON l.album_id = ax.album_id
-    JOIN spotify.track_external_ids tx ON tx.source = 'spotify' AND tx.track_id = l.track_id
-    JOIN track_stage_tracks t ON t.source = 'spotify' AND t.source_key = tx.external_id
+    JOIN track_stage_tracks t ON t.id = l.track_id
     WHERE r.source = 'spotify'
+"""
+
+# Two thirds of the tracks have nothing to be compared with, and are recordings of their own without
+# a look at their titles. It takes the same code or, inside Spotify, the same duration to be joined
+# (``domain/track_matching.py``); with Bandcamp a similar duration, so artists who are on both are
+# left out. So is a code in another form, which only Python knows how to read.
+_PLACE_ALONE = r"""
+    INSERT INTO track_stage_clusters
+    WITH candidate AS (
+        SELECT id, source, coalesce(artist_id, 0) AS artist_id, duration_ms, isrc,
+               upper(translate(isrc, ' -', '')) AS code
+        FROM track_stage_tracks
+    ), alike AS (
+        SELECT artist_id, duration_ms FROM candidate
+        WHERE duration_ms IS NOT NULL GROUP BY artist_id, duration_ms HAVING count(*) > 1
+    ), coded AS (
+        SELECT artist_id, code FROM candidate
+        WHERE code IS NOT NULL GROUP BY artist_id, code HAVING count(*) > 1
+    )
+    SELECT -row_number() OVER (), c.id, 'origin', c.isrc
+    FROM candidate c
+    WHERE c.source = 'spotify'
+      AND (c.isrc IS NULL OR c.isrc COLLATE "C" ~ '^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$')
+      AND NOT EXISTS (SELECT FROM alike a
+                      WHERE a.artist_id = c.artist_id AND a.duration_ms = c.duration_ms)
+      AND NOT EXISTS (SELECT FROM coded a WHERE a.artist_id = c.artist_id AND a.code = c.code)
+      AND c.artist_id NOT IN (SELECT artist_id FROM candidate WHERE source = 'bandcamp')
 """
 
 _READ_BY_ARTIST = """
     SELECT artist_id, source, source_key, title, artist, duration_ms, isrc, explicit
-    FROM track_stage_tracks ORDER BY artist_id
+    FROM track_stage_tracks t
+    WHERE NOT EXISTS (SELECT FROM track_stage_clusters c WHERE c.stage_id = t.id)
+    ORDER BY artist_id
+"""
+
+_COLLECT_PLACED = """
+    INSERT INTO track_stage_clusters
+    SELECT p.cluster, t.id, p.method, p.isrc
+    FROM track_stage_placed p
+    JOIN track_stage_tracks t ON t.source = p.source AND t.source_key = p.source_key
 """
 
 # A claim is an id some member of a recording had before. Nobody else wants an id that is claimed
@@ -161,7 +203,8 @@ _CLAIMS = (
     FROM (
         SELECT DISTINCT s.cluster, l.track_id
         FROM track_stage_clusters s
-        JOIN catalog.track_links l ON l.source = s.source AND l.source_key = s.source_key
+        JOIN track_stage_tracks t ON t.id = s.stage_id
+        JOIN catalog.track_links l ON l.source = t.source AND l.source_key = t.source_key
     ) claim
     """,
     """
@@ -170,9 +213,10 @@ _CLAIMS = (
     """,
 )
 _CONTESTED = """
-    SELECT s.cluster, s.source, s.source_key, l.track_id
+    SELECT s.cluster, t.source, t.source_key, l.track_id
     FROM track_stage_clusters s
-    LEFT JOIN catalog.track_links l ON l.source = s.source AND l.source_key = s.source_key
+    JOIN track_stage_tracks t ON t.id = s.stage_id
+    LEFT JOIN catalog.track_links l ON l.source = t.source AND l.source_key = t.source_key
     WHERE s.cluster IN (SELECT cluster FROM track_stage_claims WHERE contested)
 """
 _NEW_IDS = """
@@ -188,16 +232,19 @@ _NEW_IDS = """
 _FILL = (
     """
     CREATE TEMPORARY TABLE track_stage_members ON COMMIT DROP AS
-    SELECT s.source, s.source_key, i.track_id, s.method, s.isrc
-    FROM track_stage_clusters s JOIN track_stage_ids i ON i.cluster = s.cluster
+    SELECT s.stage_id, t.source, t.source_key, i.track_id, s.method, s.isrc, t.first_seen,
+           t.fetched_at
+    FROM track_stage_clusters s
+    JOIN track_stage_ids i ON i.cluster = s.cluster
+    JOIN track_stage_tracks t ON t.id = s.stage_id
     """,
     "ANALYZE track_stage_members",
     """
     INSERT INTO next_track_release_items
-    SELECT i.source, i.release_key, i.position, i.disc_number, i.track_number, i.track_key,
+    SELECT i.source, i.release_key, i.position, i.disc_number, i.track_number, m.source_key,
            m.track_id
     FROM track_stage_items i
-    JOIN track_stage_members m ON m.source = i.source AND m.source_key = i.track_key
+    JOIN track_stage_members m ON m.stage_id = i.stage_id
     """,
     "ANALYZE next_track_release_items",
     # `source_id` is the album id, to look its artists and images up.
@@ -258,8 +305,7 @@ _FILL = (
     CREATE TEMPORARY TABLE track_stage_tags ON COMMIT DROP AS
     SELECT m.track_id, g.key, g.name
     FROM track_stage_members m
-    JOIN spotify.track_external_ids x ON x.source = 'spotify' AND x.external_id = m.source_key
-    JOIN spotify.track_artists c ON c.track_id = x.track_id
+    JOIN spotify.track_artists c ON c.track_id = m.stage_id
     JOIN track_stage_genres g ON g.artist_id = c.artist_id
     WHERE m.source = 'spotify'
     UNION
@@ -284,9 +330,10 @@ _FILL = (
            CASE WHEN r.label_key <> '' THEN f.label END, nullif(r.label_key, ''),
            f.cover_url, f.url, coalesce(i.track_count, 0), f.total_tracks, i.duration_ms,
            coalesce(t.tags, '{}'),
-           setweight(to_tsvector('simple', published.search_words(f.title)), 'A')
+           CASE WHEN p.title = f.title AND p.artists = f.artists THEN NULL ELSE
+               setweight(to_tsvector('simple', published.search_words(f.title)), 'A')
                || setweight(to_tsvector('simple', published.search_words(
-                      array_to_string(f.artists, ' '))), 'B')
+                      array_to_string(f.artists, ' '))), 'B') END
     FROM track_stage_releases r
     JOIN track_stage_facts f ON f.source = r.source AND f.source_key = r.source_key
     LEFT JOIN (
@@ -294,22 +341,24 @@ _FILL = (
                CASE WHEN bool_and(t.duration_ms IS NOT NULL) THEN sum(t.duration_ms) END
                    AS duration_ms
         FROM track_stage_items i
-        JOIN track_stage_tracks t ON t.source = i.source AND t.source_key = i.track_key
+        JOIN track_stage_tracks t ON t.id = i.stage_id
         GROUP BY i.source, i.release_key
     ) i ON i.source = r.source AND i.release_key = r.source_key
     LEFT JOIN (
         SELECT source, source_key, array_agg(DISTINCT key ORDER BY key) AS tags
         FROM track_stage_release_tags GROUP BY source, source_key
     ) t ON t.source = r.source AND t.source_key = r.source_key
+    LEFT JOIN catalog.track_releases p
+           ON :reuse_search AND p.source = r.source AND p.source_key = r.source_key
     """,
     "ANALYZE next_track_releases",
     # The release a recording is shown with, and with it the source track that represents it.
     """
     CREATE TEMPORARY TABLE track_stage_origins ON COMMIT DROP AS
     SELECT DISTINCT ON (m.track_id)
-           m.track_id, m.source, m.source_key, r.source_key AS release_key, r.title AS release
+           m.track_id, m.stage_id, r.source_key AS release_key, r.title AS release
     FROM track_stage_members m
-    LEFT JOIN next_track_release_items i ON i.source = m.source AND i.track_key = m.source_key
+    LEFT JOIN track_stage_items i ON i.stage_id = m.stage_id
     LEFT JOIN next_track_releases r ON r.source = i.source AND r.source_key = i.release_key
     ORDER BY m.track_id, m.source = 'spotify' DESC, r.source_key IS NULL, r.type = 'compilation',
              r.released COLLATE "C" NULLS LAST, r.source_key COLLATE "C", m.source_key COLLATE "C"
@@ -318,20 +367,31 @@ _FILL = (
     """
     INSERT INTO next_tracks
         (id, source, source_key, title, artists, duration_ms, isrc, explicit, year,
-         release_source, release_key, tags, label_keys, search)
-    SELECT o.track_id, o.source, o.source_key, t.title, t.artists, t.duration_ms, c.isrc,
-           t.explicit, r.year, CASE WHEN o.release_key IS NOT NULL THEN o.source END,
+         release_source, release_key, tags, label_keys, search, added_at)
+    SELECT o.track_id, t.source, t.source_key, t.title, t.artists, t.duration_ms, c.isrc,
+           t.explicit, r.year, CASE WHEN o.release_key IS NOT NULL THEN t.source END,
            o.release_key, coalesce(g.tags, '{}'), coalesce(r.label_keys, '{}'),
-           setweight(to_tsvector('simple', published.search_words(t.title)), 'A')
+           CASE WHEN :reuse_search AND p.title = t.title AND p.artists = t.artists
+                     AND pr.title IS NOT DISTINCT FROM o.release THEN NULL ELSE
+               setweight(to_tsvector('simple', published.search_words(t.title)), 'A')
                || setweight(to_tsvector('simple', published.search_words(
                       array_to_string(t.artists, ' '))), 'B')
                || setweight(to_tsvector('simple', published.search_words(
-                      coalesce(o.release, ''))), 'C')
+                      coalesce(o.release, ''))), 'C') END,
+           -- As for the other tables, see `_DATE` in repository.py.
+           coalesce(c.first_seen,
+                    CASE WHEN EXISTS (SELECT FROM catalog.build_state) THEN p.added_at END,
+                    c.fetched_at, now())
     FROM track_stage_origins o
-    JOIN track_stage_tracks t ON t.source = o.source AND t.source_key = o.source_key
+    JOIN track_stage_tracks t ON t.id = o.stage_id
     JOIN (
-        SELECT track_id, max(isrc) AS isrc FROM track_stage_members GROUP BY track_id
+        SELECT track_id, max(isrc) AS isrc, min(first_seen) AS first_seen,
+               min(fetched_at) AS fetched_at
+        FROM track_stage_members GROUP BY track_id
     ) c ON c.track_id = o.track_id
+    LEFT JOIN catalog.tracks p ON p.id = o.track_id
+    LEFT JOIN catalog.track_releases pr
+           ON pr.source = p.release_source AND pr.source_key = p.release_key
     LEFT JOIN (
         SELECT i.track_id, min(r.year) AS year,
                array_agg(DISTINCT r.label_key ORDER BY r.label_key)
@@ -350,33 +410,35 @@ _FILL = (
     SELECT m.source, m.source_key, m.track_id, CASE WHEN o.track_id IS NULL THEN m.method
                                                     ELSE 'origin' END
     FROM track_stage_members m
-    LEFT JOIN track_stage_origins o
-           ON o.track_id = m.track_id AND o.source = m.source AND o.source_key = m.source_key
+    LEFT JOIN track_stage_origins o ON o.stage_id = m.stage_id
     """,
     """
     INSERT INTO next_track_facets
-    SELECT 'tag', key, mode() WITHIN GROUP (ORDER BY name COLLATE "C"), count(DISTINCT track_id)
-    FROM track_stage_tags GROUP BY key
-    UNION ALL
-    SELECT 'label', spelling.key, spelling.name, used.tracks
-    FROM (
-        SELECT label_key AS key, mode() WITHIN GROUP (ORDER BY label COLLATE "C") AS name
-        FROM next_track_releases WHERE label_key IS NOT NULL GROUP BY label_key
-    ) spelling
-    JOIN (
-        SELECT key, count(*) AS tracks FROM next_tracks, unnest(label_keys) key GROUP BY key
-    ) used ON used.key = spelling.key
+    WITH spelling AS (
+        SELECT 'tag' AS kind, key, name, count(*) AS uses FROM track_stage_tags GROUP BY key, name
+        UNION ALL
+        SELECT 'label', label_key, label, count(*)
+        FROM next_track_releases WHERE label_key IS NOT NULL GROUP BY label_key, label
+    ), used AS (
+        SELECT 'tag' AS kind, key, count(*) AS tracks
+        FROM next_tracks, unnest(tags) key GROUP BY key
+        UNION ALL
+        SELECT 'label', key, count(*) FROM next_tracks, unnest(label_keys) key GROUP BY key
+    )
+    SELECT DISTINCT ON (kind, key) kind, key, spelling.name, used.tracks
+    FROM spelling JOIN used USING (kind, key)
+    ORDER BY kind, key, spelling.uses DESC, spelling.name COLLATE "C"
     """,
 )
 
 _COUNTERS = """
-    SELECT (SELECT count(*) FROM next_tracks) AS tracks,
-           (SELECT count(*) FROM next_track_releases) AS track_releases,
+    SELECT (SELECT count(*) FROM catalog.tracks) AS tracks,
+           (SELECT count(*) FROM catalog.track_releases) AS track_releases,
            count(*) AS track_sources,
            count(*) FILTER (WHERE method = 'isrc') AS tracks_linked_by_isrc,
            count(*) FILTER (WHERE method = 'artist_title_duration')
                AS tracks_linked_by_artist_title_duration
-    FROM next_track_links
+    FROM catalog.track_links
 """
 
 
@@ -384,14 +446,17 @@ class SqlAlchemyTrackStore:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def _run(self, statements: Iterable[str]) -> None:
+        self._writer = DifferenceWriter(session)
+
+    async def _run(self, statements: Iterable[str], **values: bool) -> None:
         for statement in statements:
-            await self._session.execute(text(statement))
+            used = {name: value for name, value in values.items() if f":{name}" in statement}
+            await self._session.execute(text(statement), used)
 
     async def prepare(
         self, artist_ids: Mapping[SourceKey, int], releases: Iterable[TrackRelease]
     ) -> None:
-        await self._run((*_SETTINGS, *_STAGES))
+        await self._run(_STAGES)
         await copy_records(
             self._session,
             "track_stage_artists",
@@ -428,11 +493,19 @@ class SqlAlchemyTrackStore:
         await self._run(("ANALYZE track_stage_artists", "ANALYZE track_stage_releases"))
         await self._run((_SPOTIFY_TRACKS,))
         await self._bandcamp_tracks(artist_ids)
-        await self._run(("ANALYZE track_stage_tracks", _SPOTIFY_ITEMS))
+        await self._run(("ANALYZE track_stage_tracks", _SPOTIFY_ITEMS, _PLACE_ALONE))
+        await self._run(("ANALYZE track_stage_clusters",))
 
     async def _bandcamp_tracks(self, artist_ids: Mapping[SourceKey, int]) -> None:
         """Stage Bandcamp tracks. In Python, since an artist's key is a normalized name."""
         track, release, account = BandcampTrackRow, BandcampReleaseRow, BandcampAccountRow
+        entity = BandcampTaskEntityRow
+        # A track has no history of its own, only its release has.
+        first_seen = (
+            select(func.min(entity.first_seen_at))
+            .where(entity.entity_type == release.item_type, entity.entity_id == release.id)
+            .scalar_subquery()
+        )
         rows = await self._session.stream(
             select(
                 track.item_type,
@@ -448,6 +521,8 @@ class SqlAlchemyTrackStore:
                 release.artist.label("release_artist"),
                 account.name.label("account_name"),
                 account.is_label,
+                first_seen.label("first_seen"),
+                release.fetched_at,
             )
             .join(
                 release,
@@ -460,6 +535,7 @@ class SqlAlchemyTrackStore:
             .execution_options(yield_per=_PAGE)
         )
         tracks: dict[str, tuple[object, ...]] = {}
+        seen: dict[str, tuple[datetime | None, datetime | None]] = {}
         items: list[tuple[object, ...]] = []
         source = CatalogSource.bandcamp.value
         positions: dict[str, int] = {}
@@ -473,13 +549,15 @@ class SqlAlchemyTrackStore:
             release_key = f"{row.item_type}:{row.release_id}"
             positions[release_key] = position = positions.get(release_key, 0) + 1
             number = row.number or position
-            items.append((source, release_key, position, 1, number, key))
+            known = seen.get(key, (None, None))
+            seen[key] = _earlier(known[0], row.first_seen), _earlier(known[1], row.fetched_at)
             own_name = "" if row.is_label else row.account_name
             credit = row.artist.strip() or row.release_artist.strip() or own_name.strip()
             name, artist_key = bandcamp_artist(row.account_id, credit) or ("", None)
             tracks.setdefault(
                 key,
                 (
+                    -1 - len(tracks),
                     source,
                     key,
                     artist_ids.get(artist_key) if artist_key else None,
@@ -491,10 +569,12 @@ class SqlAlchemyTrackStore:
                     None,
                 ),
             )
+            items.append((source, release_key, position, 1, number, tracks[key][0]))
         await copy_records(
             self._session,
             "track_stage_tracks",
             (
+                "id",
                 "source",
                 "source_key",
                 "artist_id",
@@ -504,13 +584,15 @@ class SqlAlchemyTrackStore:
                 "duration_ms",
                 "isrc",
                 "explicit",
+                "first_seen",
+                "fetched_at",
             ),
-            tracks.values(),
+            ((*track, *seen[key]) for key, track in tracks.items()),
         )
         await copy_records(
             self._session,
             "track_stage_items",
-            ("source", "release_key", "position", "disc_number", "track_number", "track_key"),
+            ("source", "release_key", "position", "disc_number", "track_number", "stage_id"),
             items,
         )
 
@@ -534,7 +616,7 @@ class SqlAlchemyTrackStore:
     async def assign(self, assignments: Sequence[TrackAssignment]) -> None:
         await copy_records(
             self._session,
-            "track_stage_clusters",
+            "track_stage_placed",
             ("cluster", "source", "source_key", "method", "isrc"),
             (
                 (
@@ -549,71 +631,44 @@ class SqlAlchemyTrackStore:
         )
 
     async def contested_ids(self) -> Sequence[TrackClaim]:
-        await self._run(("ANALYZE track_stage_clusters", *_CLAIMS))
+        await self._run((_COLLECT_PLACED, "ANALYZE track_stage_clusters", *_CLAIMS))
         rows = await self._session.execute(text(_CONTESTED))
         return [
             TrackClaim(cluster, SourceKey(CatalogSource(source), key), previous_id)
             for cluster, source, key, previous_id in rows
         ]
 
-    async def write(self, ids: Mapping[int, int]) -> dict[str, int]:
-        await copy_records(
-            self._session, "track_stage_ids", ("cluster", "track_id"), list(ids.items())
-        )
-        await self._run((_NEW_IDS, "ANALYZE track_stage_ids", *_NEXT, *_FILL))
-        written = {model.__tablename__: await self._upsert(model) for model in _TABLES}
-        deleted = {
-            model.__tablename__: await self._delete_missing(model) for model in reversed(_TABLES)
-        }
-        log.info("catalog tracks written", written=written, deleted=deleted)
-        for name in (n for n in written if written[n] or deleted[n]):
-            await self._session.execute(text(f"ANALYZE catalog.{name}"))
-        await self._run((_MERGE_PENDING,))
+    async def write(self, ids: Mapping[int, int], *, reuse_search: bool) -> dict[str, int]:
+        with log_duration(log, "describe tracks"):
+            await copy_records(
+                self._session, "track_stage_ids", ("cluster", "track_id"), list(ids.items())
+            )
+            await self._run((_NEW_IDS, "ANALYZE track_stage_ids"))
+            for model in _TABLES:
+                await self._writer.create_next(model)
+            await self._run(_FILL, reuse_search=reuse_search)
+        with log_duration(log, "write tracks"):
+            owner = await self._writer.owns(CatalogTrackRow)
+            if owner:
+                await self._run((_LONG_PENDING_LIST,))
+            written = {
+                model: await self._writer.upsert(model, kept=("search",)) for model in _TABLES
+            }
+            deleted = {
+                model: await self._writer.delete_missing(model) for model in reversed(_TABLES)
+            }
+            await self._writer.finish(written, deleted)
+            if owner:
+                await self._run((_MERGE_PENDING,))
+        return await self.count()
+
+    async def count(self) -> dict[str, int]:
         counters = (await self._session.execute(text(_COUNTERS))).mappings().one()
         return {name: int(count) for name, count in counters.items()}
 
-    async def _upsert(self, model: type[Base]) -> int:
-        """Insert the rows that are new and update those that differ; return how many.
 
-        The comparison is in the query and not in ``DO UPDATE ... WHERE``, which would lock,
-        and so rewrite in part, every row that stays as it is.
-        """
-        target = _table(model)
-        keys = [c.name for c in target.primary_key]
-        rest = [c.name for c in target.c if c.name not in keys]
-        fresh = table(f"next_{target.name}", *(column(c.name) for c in target.c))
-        changed = (
-            select(fresh)
-            .outerjoin(target, and_(*(target.c[name] == fresh.c[name] for name in keys)))
-            .where(
-                or_(
-                    target.c[keys[0]].is_(None),
-                    *(target.c[name].is_distinct_from(fresh.c[name]) for name in rest),
-                )
-            )
-        )
-        statement = insert(target).from_select([c.name for c in fresh.c], changed)
-        statement = statement.on_conflict_do_update(
-            index_elements=keys, set_={name: statement.excluded[name] for name in rest}
-        )
-        return _count(await self._session.execute(statement))
-
-    async def _delete_missing(self, model: type[Base]) -> int:
-        target = _table(model)
-        keys = [c.name for c in target.primary_key]
-        fresh = table(f"next_{target.name}", *(column(name) for name in keys))
-        kept = exists().where(*(fresh.c[name] == target.c[name] for name in keys))
-        return _count(await self._session.execute(delete(target).where(~kept)))
-
-
-def _table(model: type[Base]) -> Table:
-    found = model.__table__
-    assert isinstance(found, Table)
-    return found
-
-
-def _count(result: Any) -> int:  # noqa: ANN401
-    return int(getattr(result, "rowcount", 0))
+def _earlier(first: datetime | None, second: datetime | None) -> datetime | None:
+    return min(filter(None, (first, second)), default=None)
 
 
 def _record(row: Any) -> TrackRecord:  # noqa: ANN401
