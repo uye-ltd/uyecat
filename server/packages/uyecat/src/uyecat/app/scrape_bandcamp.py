@@ -399,7 +399,7 @@ class ScrapeBandcampUseCase:
             await work(run)
         except QuotaExhaustedError as exc:
             # Not a failure: the source asks to be left alone; committed work is good.
-            self._stop.request(StopReason.quota)
+            self._stop.request(StopReason.quota, resets_at=exc.resets_at)
             self._cut = StopReason.quota
             report.error = str(exc)
         except ScraperError as exc:

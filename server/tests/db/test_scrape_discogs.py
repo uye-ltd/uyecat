@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import replace
+from datetime import UTC, datetime
 from types import TracebackType
 from typing import Self
 
@@ -651,14 +652,15 @@ async def test_quota_stops_cleanly_as_partial(
     gateway: FakeDiscogsGateway,
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
-    gateway.failures["release:20"] = QuotaExhaustedError("spent")
+    resets_at = datetime(2026, 12, 19, tzinfo=UTC)
+    gateway.failures["release:20"] = QuotaExhaustedError("spent", resets_at=resets_at)
 
     report, stop = await run()  # type: ignore[misc]
 
     assert report.status is TaskStatus.partial
     assert report.stop_reason is StopReason.quota
     assert report.error == "spent"
-    assert stop.check() is StopReason.quota
+    assert (stop.check(), stop.resets_at) == (StopReason.quota, resets_at)
     assert (await stored(session_factory))["fetched"] == [10, 12]
 
 

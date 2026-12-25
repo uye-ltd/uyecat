@@ -193,7 +193,7 @@ class ScrapeLabelUseCase:
                     fresh_since=fresh_since(existing_task) if existing_task else None,
                 )
             except QuotaExhaustedError as exc:
-                self._stop.request(StopReason.quota)
+                self._stop.request(StopReason.quota, resets_at=exc.resets_at)
                 log.warning("label scrape stopped on quota", label=request.label)
                 await remember(self._uow_factory, exc)
                 return await self._finish(task, TaskStatus.partial, counters, seen, error=str(exc))

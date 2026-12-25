@@ -11,6 +11,7 @@ it at the next safe boundary, and finishes the task with ``partial``.
 """
 
 from dataclasses import dataclass
+from datetime import datetime
 from enum import StrEnum
 
 import structlog
@@ -77,9 +78,14 @@ class StopController:
         self._meter = meter
         self._reason: StopReason | None = None
         self._units = 0
+        self._resets_at: datetime | None = None
 
-    def request(self, reason: StopReason) -> None:
-        """Ask the run to stop. The first reason wins: it is the one that actually applies."""
+    def request(self, reason: StopReason, *, resets_at: datetime | None = None) -> None:
+        """Ask the run to stop. The first reason wins: it is the one that actually applies.
+
+        *resets_at* is when a source that refused will answer again, whoever asked first.
+        """
+        self._resets_at = resets_at or self._resets_at
         if self._reason is not None:
             return
         self._reason = reason
@@ -103,6 +109,11 @@ class StopController:
         pass is not recorded as the reason, or it would hide a signal that comes after it.
         """
         return self.check() if progressed else self._reason
+
+    @property
+    def resets_at(self) -> datetime | None:
+        """When to go on after a quota refusal, if there was one."""
+        return self._resets_at
 
     @property
     def units(self) -> int:

@@ -110,7 +110,7 @@ class ScrapeArtistUseCase:
             except QuotaExhaustedError as exc:
                 if request.dry_run:
                     raise
-                self._stop.request(StopReason.quota)
+                self._stop.request(StopReason.quota, resets_at=exc.resets_at)
                 await remember(self._uow_factory, exc)
                 report = self._report(task, artist, TaskStatus.partial, counters, error=str(exc))
                 await self._persist_finish(task)
@@ -202,7 +202,7 @@ class ScrapeArtistUseCase:
             # into a failed report would tell a caller the artist was the problem, and
             # `deepen` would grind through every remaining artist against a spent quota.
             log.warning("artist scrape stopped on quota", artist=task.target)
-            self._stop.request(StopReason.quota)
+            self._stop.request(StopReason.quota, resets_at=exc.resets_at)
             await remember(self._uow_factory, exc)
             await self._persist_finish(_stopped(task, counters, self._clock()))
             if nested:

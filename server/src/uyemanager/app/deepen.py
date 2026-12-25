@@ -289,7 +289,7 @@ class DeepenUseCase:
                         children=children,
                     )
                 except QuotaExhaustedError as exc:
-                    self._stop.request(StopReason.quota)
+                    self._stop.request(StopReason.quota, resets_at=exc.resets_at)
                     log.warning("deepen stopped on quota", artist=source_id.value)
                     return TaskStatus.partial, str(exc)
                 except NotAuthorizedError as exc:

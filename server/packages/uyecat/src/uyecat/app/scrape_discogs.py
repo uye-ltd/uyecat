@@ -176,7 +176,7 @@ class ScrapeDiscogsUseCase:
                 await self._run(request, run)
             except QuotaExhaustedError as exc:
                 # Not a failure: the allowance is spent, committed work is good.
-                self._stop.request(StopReason.quota)
+                self._stop.request(StopReason.quota, resets_at=exc.resets_at)
                 self._cut = StopReason.quota
                 error = str(exc)
             except ScraperError as exc:

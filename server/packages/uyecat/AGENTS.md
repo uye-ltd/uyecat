@@ -145,7 +145,8 @@ the manager's `cli/runner.py`, an exhausted quota, or a spent `RunLimits` budget
 **between** units of work, never inside one. A stopped run closes its task as `partial` with its
 counters; `failed` exits 1, `partial` exits 0, because committed work plus a repeatable command
 is not an error. `QuotaExhaustedError` (domain) is what lets the application layer tell "the
-allowance is spent" from "the request was wrong" without importing infrastructure.
+allowance is spent" from "the request was wrong" without importing infrastructure. Pass its `resets_at` along with
+`StopReason.quota`: `StopController.resets_at` tells whoever runs the scrape when to go on.
 
 Budgets are checked here rather than raised from the client so they can never truncate an item;
 the request count comes through the narrow `RequestMeter` port, which `SpotifyHttpClient`

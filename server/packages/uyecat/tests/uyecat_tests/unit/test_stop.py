@@ -1,6 +1,7 @@
 """Cooperative stopping: who wins, and when a budget bites."""
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from uyecat.app.stop import (
     RunLimits,
@@ -115,3 +116,14 @@ def test_a_budget_that_was_let_pass_does_not_hide_a_later_signal() -> None:
     stop.request(StopReason.interrupted)
 
     assert stop.check_after(progressed=False) is StopReason.interrupted
+
+
+def test_the_end_of_a_quota_is_kept_whoever_asked_first() -> None:
+    until = datetime(2026, 9, 21, tzinfo=UTC)
+    stop = StopController()
+    stop.request(StopReason.interrupted)
+
+    stop.request(StopReason.quota, resets_at=until)
+    stop.request(StopReason.interrupted)
+
+    assert (stop.check(), stop.resets_at) == (StopReason.interrupted, until)

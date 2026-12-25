@@ -241,7 +241,7 @@ class ScanLibraryUseCase:
                         break
             except QuotaExhaustedError as exc:
                 # Not a failure: the allowance is spent and everything committed is good.
-                self._stop.request(StopReason.quota)
+                self._stop.request(StopReason.quota, resets_at=exc.resets_at)
                 log.warning("library scan stopped on quota", source=request.source.value)
                 await remember(self._uow_factory, exc)
                 return await self._finish(
