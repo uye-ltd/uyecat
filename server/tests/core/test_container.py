@@ -36,12 +36,14 @@ from uyecat_tests.helpers import (
 )
 from uyemanager.core.container import (
     AuthMode,
+    api_context,
     app_context,
     discogs_context,
     jobs_context,
     preview_context,
 )
 from uyemanager.core.settings import (
+    KeycloakSettings,
     Settings,
 )
 from uyemanager.infra.db.discogs.uow import (
@@ -144,3 +146,17 @@ async def test_previews_open_without_a_login_or_a_token() -> None:
     settings = make_settings(discogs=make_discogs_settings(token=SecretStr("")))
     async with preview_context(settings) as preview:
         assert isinstance(preview, PreviewJobUseCase)
+
+
+async def test_the_api_context_reaches_for_nothing_before_a_request() -> None:
+    realm = KeycloakSettings(
+        _env_file=None,  # type: ignore[call-arg]
+        issuer="https://auth.invalid/realms/uye",
+        internal_url="http://keycloak.invalid/realms/uye",
+    )
+    settings = make_settings(client_id="client").model_copy(update={"keycloak": realm})
+
+    async with api_context(settings) as context:
+        assert context.identities is not None
+    async with api_context(make_settings()) as context:
+        assert context.identities is None

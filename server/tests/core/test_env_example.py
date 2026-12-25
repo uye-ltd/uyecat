@@ -14,7 +14,9 @@ from uyecat.settings import (
 )
 from uyemanager.core.settings import (
     DbSettings,
+    KeycloakSettings,
     ScrapeSettings,
+    ServerSettings,
     WorkerSettings,
 )
 from uyemanager.utils.console import (
@@ -40,7 +42,16 @@ def load(settings: type[BaseSettings], env_file: Path | None) -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     "settings",
-    [ApiSettings, BandcampSettings, DiscogsSettings, LogConfig, ScrapeSettings, WorkerSettings],
+    [
+        ApiSettings,
+        BandcampSettings,
+        DiscogsSettings,
+        KeycloakSettings,
+        LogConfig,
+        ScrapeSettings,
+        ServerSettings,
+        WorkerSettings,
+    ],
 )
 def test_the_example_states_the_defaults(settings: type[BaseSettings]) -> None:
     assert load(settings, ENV_EXAMPLE) == load(settings, None)
@@ -54,8 +65,10 @@ def test_the_example_states_the_defaults(settings: type[BaseSettings]) -> None:
         BandcampSettings,
         DbSettings,
         DiscogsSettings,
+        KeycloakSettings,
         LogConfig,
         ScrapeSettings,
+        ServerSettings,
         WorkerSettings,
     ],
 )

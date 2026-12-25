@@ -29,11 +29,15 @@ requires-python = ">=3.14"
 dependencies = [
     "alembic>=1.16.5",
     "asyncpg>=0.30.0",
+    "fastapi>=0.143",
     "httpx>=0.28.1",
+    "prometheus-client>=0.26",
     "pydantic-settings>=2.16.1",
+    "pyjwt[crypto]>=2.10.1",
     "sqlalchemy[asyncio]>=2.0.44",
     "structlog>=26.1.0",
     "typer>=0.27.3",
+    "uvicorn>=0.54",
     "uyecat",
 ]
 
@@ -288,7 +292,7 @@ containers = ["uyemanager"]
 layers = [
     "main",
     "cli",
-    "worker",
+    "api | worker",
     "core.container",
     "infra",
     "jobs",
@@ -301,7 +305,14 @@ layers = [
 name = "Domain and use cases do not depend on adapters or configuration"
 type = "forbidden"
 source_modules = ["uyemanager.domain", "uyemanager.app", "uyemanager.jobs"]
-forbidden_modules = ["uyemanager.infra", "uyemanager.cli", "uyemanager.core"]
+forbidden_modules = [
+    "uyemanager.infra",
+    "uyemanager.api",
+    "uyemanager.cli",
+    "uyemanager.core",
+    "fastapi",
+    "starlette",
+]
 
 [[tool.importlinter.contracts]]
 name = "Storage of other sources does not import Spotify infrastructure"
@@ -325,6 +336,7 @@ test-lib = "uv run --isolated --locked --no-default-groups --package uyecat --gr
 # Production runs Postgres 18, and so do the tests; the local database is still 17.
 test-migrations-17 = { cmd = "pytest --no-cov tests/db/test_migrations.py tests/db/test_album_tracks_migration.py tests/db/test_task_journal_migration.py tests/db/test_db_reset.py", env = { UYECAT_TEST_DB_IMAGE = "postgres:17-alpine" } }
 migrate = "alembic upgrade head"
+openapi = "python -m uyemanager.api.openapi ../client/openapi/openapi.json"
 makemigration = "alembic revision --autogenerate -m"
 # `-f` makes the repository root the project directory, so compose reads the root `.env`; found by
 # searching upwards, it would read `server/.env` and could recreate the database container.

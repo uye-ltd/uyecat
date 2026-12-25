@@ -2,9 +2,9 @@ from collections.abc import Iterable
 from functools import cache
 from pathlib import Path
 from tempfile import gettempdir
-from typing import Annotated
+from typing import Annotated, Final, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -19,6 +19,8 @@ from uyecat.settings import (
 
 DEFAULT_INCLUDE_GROUPS = ("album", "single", "compilation", "appears_on")
 DEFAULT_ALBUM_GROUPS = (AlbumGroup.album, AlbumGroup.single)
+_REALM_URL: Final = r"^https?://[^\s?#]+[^\s?#/]$"
+_USERNAME: Final = r"^[A-Za-z0-9][A-Za-z0-9_-]{1,31}$"
 
 
 class DbSettings(BaseSettings):
@@ -142,6 +144,72 @@ class WorkerSettings(BaseSettings):
     )
 
 
+class ServerSettings(BaseSettings):
+    """Settings of ``uyecat serve``, the HTTP API (``UYECAT_API_*``)."""
+
+    # Production unless said otherwise, so that nothing made for development is on by accident.
+    environment: Literal["development", "production", "test"] = "production"
+    host: str = "127.0.0.1"
+    port: int = Field(default=8040, ge=1, le=65535)
+    # NoDecode: a comma-separated list. localhost and 127.0.0.1 are always accepted, for probes.
+    allowed_hosts: Annotated[tuple[str, ...], NoDecode] = ("localhost", "127.0.0.1")
+    # The demo user of the local `/auth/` routes, who needs no password.
+    dev_user: str | None = Field(default=None, pattern=_USERNAME)
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="UYECAT_API_",
+        env_ignore_empty=True,
+        extra="ignore",
+        case_sensitive=False,
+        hide_input_in_errors=True,
+    )
+
+    @field_validator("allowed_hosts", mode="before")
+    @classmethod
+    def _split_hosts(cls, value: str | tuple[str, ...]) -> tuple[str, ...]:
+        parts = value.split(",") if isinstance(value, str) else value
+        return tuple(host.strip() for host in parts if host.strip())
+
+    @model_validator(mode="after")
+    def _refuse_dev_user_in_production(self) -> Self:
+        """Never serve the passwordless demo login to the public."""
+        if self.environment == "production" and self.dev_user is not None:
+            raise ValueError("UYECAT_API_DEV_USER must not be set in production")
+        return self
+
+
+class KeycloakSettings(BaseSettings):
+    """The realm whose access tokens open the API (``UYECAT_KEYCLOAK_*``).
+
+    Without one no access token is accepted.
+    """
+
+    # Public URL of the realm, equal to the `iss` claim.
+    issuer: str | None = Field(default=None, pattern=_REALM_URL)
+    # URL of the realm on the container network, for the signing keys.
+    internal_url: str | None = Field(default=None, pattern=_REALM_URL)
+    audience: str = Field(default="uyecat-api", min_length=1)
+    client_id: str = Field(default="uyecat", min_length=1)
+    timeout: float = Field(default=3.0, gt=0)
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="UYECAT_KEYCLOAK_",
+        env_ignore_empty=True,
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    @model_validator(mode="after")
+    def _both_addresses_or_neither(self) -> Self:
+        if (self.issuer is None) is not (self.internal_url is None):
+            raise ValueError(
+                "set both UYECAT_KEYCLOAK_ISSUER and UYECAT_KEYCLOAK_INTERNAL_URL, or neither"
+            )
+        return self
+
+
 class Settings(BaseSettings):
     """Root application settings composed of the per-domain sections."""
 
@@ -151,6 +219,8 @@ class Settings(BaseSettings):
     discogs: DiscogsSettings = Field(default_factory=DiscogsSettings)
     bandcamp: BandcampSettings = Field(default_factory=BandcampSettings)
     worker: WorkerSettings = Field(default_factory=WorkerSettings)
+    server: ServerSettings = Field(default_factory=ServerSettings)
+    keycloak: KeycloakSettings = Field(default_factory=KeycloakSettings)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

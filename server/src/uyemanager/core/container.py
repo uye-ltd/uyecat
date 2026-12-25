@@ -1,10 +1,17 @@
 """Composition root: wires infrastructure adapters for the CLI commands."""
 
-from collections.abc import AsyncIterator, Callable, Sequence
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import timedelta
 from enum import StrEnum
+from typing import Final
 from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from uyecat.app.dto import (
     ScrapeRequest,
@@ -31,8 +38,12 @@ from uyecat.domain.discogs_ports import (
     DiscogsPayloadDecoder,
     DiscogsUnitOfWorkFactory,
 )
+from uyecat.domain.errors import (
+    DatabaseUnavailableError,
+)
 from uyecat.domain.models import (
     ArtistReference,
+    RateLimit,
     TaskSource,
 )
 from uyecat.domain.ports import (
@@ -85,6 +96,7 @@ from uyecat.infra.spotify.user_auth import (
     UserTokenProvider,
 )
 from uyemanager.core.settings import (
+    KeycloakSettings,
     Settings,
 )
 from uyemanager.domain.catalog_ports import (
@@ -109,6 +121,9 @@ from uyemanager.infra.db.engine import (
 from uyemanager.infra.db.jobs.uow import (
     SqlAlchemyJobUnitOfWork,
 )
+from uyemanager.infra.db.migrations import (
+    upgrade_database,
+)
 from uyemanager.infra.db.reset_stash import (
     SqlAlchemyResetStash,
 )
@@ -117,6 +132,10 @@ from uyemanager.infra.db.token_store import (
 )
 from uyemanager.infra.db.uow import (
     SqlAlchemyUnitOfWork,
+)
+from uyemanager.infra.keycloak import (
+    IdentityVerifier,
+    open_keycloak,
 )
 from uyemanager.jobs.build_queue import (
     BuildQueue,
@@ -136,17 +155,22 @@ from uyemanager.jobs.preview_sources import (
     DiscogsPreview,
     SpotifyPreview,
 )
+from uyemanager.jobs.status import (
+    StatusUseCase,
+)
 from uyemanager.jobs.work_queue import (
     WorkQueue,
 )
 
 __all__ = [
+    "ApiContext",
     "AppContext",
     "AuthMode",
     "BandcampContext",
     "CatalogContext",
     "DiscogsContext",
     "JobsContext",
+    "api_context",
     "app_context",
     "bandcamp_context",
     "catalog_context",
@@ -156,6 +180,8 @@ __all__ = [
     "scrape_defaults",
 ]
 
+
+_PING_TIMEOUT: Final = 3.0
 
 DISCOGS_NEEDS_CONFIG = (
     "Discogs commands need a token: set UYECAT_DISCOGS_TOKEN "
@@ -425,17 +451,34 @@ async def jobs_context(settings: Settings) -> AsyncIterator[JobsContext]:
 
 # To name a playlist and the user who is logged in.
 _PREVIEW_SCOPES = (*LibrarySource.playlist.scopes, OWNED_ONLY_SCOPE)
+# All that the goals about the library may need.
+_GOAL_SCOPES = (
+    *(scope for source in LibrarySource for scope in source.scopes),
+    OWNED_ONLY_SCOPE,
+)
+# How long the API keeps an answer to whether the catalog is behind.
+_BUILD_STATUS_AGE = timedelta(seconds=30)
 
 
 @asynccontextmanager
 async def preview_context(settings: Settings) -> AsyncIterator[PreviewJobUseCase]:
     """Open every source for previews. What one lacks, as a login, shows in its answers."""
     engine = create_engine(settings.db)
+    try:
+        async with _preview(settings, create_session_factory(engine)) as preview:
+            yield preview
+    finally:
+        await engine.dispose()
+
+
+@asynccontextmanager
+async def _preview(
+    settings: Settings, session_factory: async_sessionmaker[AsyncSession]
+) -> AsyncIterator[PreviewJobUseCase]:
     spotify_http = build_http_client(settings.api)
     discogs_http = build_discogs_http_client(settings.discogs)
     try:
         async with open_bandcamp(settings.bandcamp) as (fetcher, parser):
-            session_factory = create_session_factory(engine)
 
             def uow_factory(task_id: UUID | None = None) -> UnitOfWork:
                 return SqlAlchemyUnitOfWork(session_factory, task_id=task_id)
@@ -479,4 +522,95 @@ async def preview_context(settings: Settings) -> AsyncIterator[PreviewJobUseCase
     finally:
         await spotify_http.aclose()
         await discogs_http.aclose()
+
+
+@dataclass(frozen=True, slots=True)
+class ApiContext:
+    """What the HTTP API needs, open for as long as the server runs.
+
+    Requests share one database pool and one HTTP client, with its rate limit, for each source.
+    """
+
+    manage: ManageJobsUseCase
+    builds: CatalogBuildsUseCase
+    preview: PreviewJobUseCase
+    status: StatusUseCase
+    # None without Keycloak: no access token is accepted.
+    identities: IdentityVerifier | None
+    database_answers: Callable[[], Awaitable[bool]]
+
+
+@asynccontextmanager
+async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
+    """Open the resources of the API. No source and no Keycloak is asked before it has to be.
+
+    The schema is brought up to date first, but only with ``UYECAT_DB_MIGRATION_URL`` set.
+    """
+    if settings.db.migration_url:
+        await upgrade_database(settings.db.migration_url.get_secret_value())
+    engine = create_engine(settings.db)
+    try:
+        session_factory = create_session_factory(engine)
+
+        def uow_factory() -> SqlAlchemyJobUnitOfWork:
+            return SqlAlchemyJobUnitOfWork(session_factory)
+
+        def catalog_uow_factory() -> SqlAlchemyCatalogUnitOfWork:
+            return SqlAlchemyCatalogUnitOfWork(session_factory)
+
+        token_store = SqlAlchemyTokenStore(session_factory)
+
+        async def scopes() -> Sequence[str] | None:
+            token = await token_store.load(settings.api.client_id)
+            return token.scopes if token else None
+
+        async def rate_limits() -> Sequence[RateLimit]:
+            async with SqlAlchemyUnitOfWork(session_factory) as uow:
+                return await uow.quotas.rate_limits()
+
+        async def database_answers() -> bool:
+            try:
+                async with asyncio.timeout(_PING_TIMEOUT), engine.connect() as connection:
+                    await connection.execute(text("SELECT 1"))
+            except DatabaseUnavailableError, SQLAlchemyError, OSError, TimeoutError:
+                return False
+            return True
+
+        builds = CatalogBuildsUseCase(
+            uow_factory, catalog_uow_factory, status_age=_BUILD_STATUS_AGE
+        )
+        status = StatusUseCase(
+            uow_factory,
+            builds,
+            configured={
+                TaskSource.spotify: settings.api.has_credentials,
+                TaskSource.discogs: settings.discogs.has_token,
+                TaskSource.bandcamp: True,
+            },
+            scopes=scopes,
+            needed_scopes=_GOAL_SCOPES,
+            rate_limits=rate_limits,
+        )
+        async with (
+            _preview(settings, session_factory) as preview,
+            _identities(settings.keycloak) as identities,
+        ):
+            yield ApiContext(
+                manage=ManageJobsUseCase(uow_factory, defaults=scrape_defaults(settings)),
+                builds=builds,
+                preview=preview,
+                status=status,
+                identities=identities,
+                database_answers=database_answers,
+            )
+    finally:
         await engine.dispose()
+
+
+@asynccontextmanager
+async def _identities(settings: KeycloakSettings) -> AsyncIterator[IdentityVerifier | None]:
+    if settings.issuer is None:
+        yield None
+        return
+    async with open_keycloak(settings) as verifier:
+        yield verifier

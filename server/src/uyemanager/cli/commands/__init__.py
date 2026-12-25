@@ -8,6 +8,7 @@ from .discogs import app as discogs_app
 from .library import app as library_app
 from .scrape import app as scrape_app
 from .search import app as search_app
+from .serve import serve
 from .show import app as show_app
 from .task import app as task_app
 from .worker import worker
@@ -23,6 +24,7 @@ __all__ = [
     "library_app",
     "scrape_app",
     "search_app",
+    "serve",
     "show_app",
     "task_app",
     "worker",
