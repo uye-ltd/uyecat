@@ -38,6 +38,8 @@ from uyemanager.core.container import (
     AuthMode,
     app_context,
     discogs_context,
+    jobs_context,
+    preview_context,
 )
 from uyemanager.core.settings import (
     Settings,
@@ -45,8 +47,17 @@ from uyemanager.core.settings import (
 from uyemanager.infra.db.discogs.uow import (
     SqlAlchemyDiscogsUnitOfWork,
 )
+from uyemanager.infra.db.jobs.uow import (
+    SqlAlchemyJobUnitOfWork,
+)
 from uyemanager.infra.db.uow import (
     SqlAlchemyUnitOfWork,
+)
+from uyemanager.jobs.preview import (
+    PreviewJobUseCase,
+)
+from uyemanager.jobs.work_queue import (
+    WorkQueue,
 )
 
 
@@ -119,3 +130,17 @@ async def test_the_discogs_context_needs_a_token_unless_told_otherwise(token: st
 
     async with discogs_context(settings, needs_token=False) as context:
         assert context.settings is settings
+
+
+async def test_the_job_queue_needs_no_credentials(settings: Settings) -> None:
+    async with jobs_context(settings) as context:
+        assert isinstance(context.uow_factory(), SqlAlchemyJobUnitOfWork)
+        assert isinstance(context.work_queue("w"), WorkQueue)
+        assert context.defaults.market == settings.scrape.market
+
+
+async def test_previews_open_without_a_login_or_a_token() -> None:
+    """What a source lacks is said in its answer, so the others can still be asked."""
+    settings = make_settings(discogs=make_discogs_settings(token=SecretStr("")))
+    async with preview_context(settings) as preview:
+        assert isinstance(preview, PreviewJobUseCase)

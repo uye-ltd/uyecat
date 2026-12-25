@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from uyemanager.infra.db.bandcamp import models as _bandcamp_models  # noqa: F401
 from uyemanager.infra.db.catalog import models as _catalog_models  # noqa: F401
 from uyemanager.infra.db.discogs import models as _discogs_models  # noqa: F401
+from uyemanager.infra.db.jobs import models as _job_models  # noqa: F401
 from uyemanager.infra.db.models import (
     Base,
 )

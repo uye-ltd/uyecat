@@ -1,6 +1,6 @@
-"""Carrying logins and match decisions across ``db reset``.
+"""Carrying logins, match decisions and scan settings across ``db reset``.
 
-A reset drops every schema of ours, and both tables hold what no source can give back. So they
+A reset drops every schema of ours, and these tables hold what no source can give back. So they
 are first copied, and committed, to a schema of their own that no migration knows about. It is
 dropped in the transaction that puts the rows back. Whatever breaks in between, a failed
 migration or a killed process, the copy stays in the database, and the next reset finds it.
@@ -16,6 +16,9 @@ from uyemanager.domain.ports import (
 )
 from uyemanager.infra.db.catalog.models import (
     CatalogMatchDecisionRow,
+)
+from uyemanager.infra.db.jobs.models import (
+    SettingRow,
 )
 from uyemanager.infra.db.models import (
     Base,
@@ -33,10 +36,12 @@ def _table(model: type[Base]) -> Table:
 
 _TOKENS = _table(OAuthTokenRow)
 _DECISIONS = _table(CatalogMatchDecisionRow)
+_SETTINGS = _table(SettingRow)
 _STASH = {
-    table: table.to_metadata(MetaData(), schema=STASH_SCHEMA) for table in (_TOKENS, _DECISIONS)
+    table: table.to_metadata(MetaData(), schema=STASH_SCHEMA)
+    for table in (_TOKENS, _DECISIONS, _SETTINGS)
 }
-# Where the tables are in a database at an older revision. Decisions have never moved.
+# Where the tables are in a database at an older revision. The others have never moved.
 _FORMER = {_TOKENS: _TOKENS.to_metadata(MetaData(), schema="public")}
 
 
@@ -85,7 +90,11 @@ def _restore(connection: Connection) -> Kept:
             .on_conflict_do_nothing()
         )
     connection.execute(text(f"DROP SCHEMA IF EXISTS {STASH_SCHEMA} CASCADE"))
-    return Kept(logins=kept.get(_TOKENS, 0), decisions=kept.get(_DECISIONS, 0))
+    return Kept(
+        logins=kept.get(_TOKENS, 0),
+        decisions=kept.get(_DECISIONS, 0),
+        settings=kept.get(_SETTINGS, 0),
+    )
 
 
 class SqlAlchemyResetStash:

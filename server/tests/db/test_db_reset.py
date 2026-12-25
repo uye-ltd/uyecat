@@ -107,7 +107,7 @@ def reset() -> Callable[..., str]:
     return run
 
 
-def test_decisions_and_logins_survive_and_the_rest_does_not(
+def test_decisions_logins_and_settings_survive_and_the_rest_does_not(
     scratch: str, reset: Callable[..., str]
 ) -> None:
     command.upgrade(alembic_config(scratch), "head")
@@ -116,6 +116,10 @@ def test_decisions_and_logins_survive_and_the_rest_does_not(
         TOKEN.format(schema="spotify"),
         DECISION.format(key="a", decision="confirm"),
         DECISION.format(key="b", decision="reject"),
+        "INSERT INTO ops.settings"
+        " VALUES ('slice_requests', '50'), ('spotify_daily_ceiling', 'null')",
+        "INSERT INTO ops.jobs (id, goal, request, created_at)"
+        " VALUES (gen_random_uuid(), 'saved_albums', '{}', now())",
         "INSERT INTO spotify.artists (name) VALUES ('Gone')",
         "INSERT INTO catalog.artists (name, added_at) VALUES ('Gone', now())",
     )
@@ -124,6 +128,10 @@ def test_decisions_and_logins_survive_and_the_rest_does_not(
 
     assert "Kept 1 stored login(s)" in output
     assert "Kept 2 match decision(s)" in output
+    assert "Kept 2 scan setting(s)" in output
+    settings = "SELECT key, value::text FROM ops.settings ORDER BY key"
+    assert sql(scratch, settings) == [("slice_requests", "50"), ("spotify_daily_ceiling", "null")]
+    assert sql(scratch, "SELECT id FROM ops.jobs") == []
     assert decisions(scratch) == [KEPT_DECISION, ("b", "reject", "my note", "2026-01-02")]
     assert logins(scratch) == [KEPT_LOGIN]
     leftovers = "SELECT name FROM spotify.artists UNION ALL SELECT name FROM catalog.artists"

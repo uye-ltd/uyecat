@@ -10,13 +10,14 @@ class Kept:
 
     logins: int = 0
     decisions: int = 0
+    settings: int = 0
 
 
 class ResetStash(Protocol):
     """Keeps what cannot be collected again while the schemas are dropped and recreated."""
 
     async def stash(self) -> None:
-        """Copy logins and match decisions to a safe place. Tables may not exist yet."""
+        """Copy logins, match decisions and settings to a safe place. Tables may not exist yet."""
         ...
 
     async def restore(self) -> Kept:

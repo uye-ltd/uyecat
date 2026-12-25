@@ -9,9 +9,6 @@ from rich.markup import escape
 from rich.table import Table
 from typer import Argument, Context, Option, Typer
 
-from uyecat.app.dto import (
-    ScrapeRequest,
-)
 from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
     BandcampArtistRequest,
@@ -65,6 +62,7 @@ from uyemanager.core.container import (
     AuthMode,
     BandcampContext,
     DiscogsContext,
+    scrape_defaults,
 )
 from uyemanager.core.settings import (
     settings_for_market,
@@ -167,20 +165,8 @@ def resume_task(
     fmt = resolve_format(ctx)
 
     async def prepare(context: AppContext) -> AnyResumeSpec:
-        scrape = context.settings.scrape
-        return await prepare_resume(
-            context.uow_factory,
-            task_id,
-            force,
-            ScrapeRequest(
-                reference="",
-                market=scrape.market,
-                include_groups=scrape.album_groups,
-                fetch_tracks=scrape.fetch_tracks,
-                fetch_full_tracks=scrape.fetch_full_tracks,
-                store_raw_payloads=scrape.store_raw_payloads,
-            ),
-        )
+        defaults = scrape_defaults(context.settings)
+        return await prepare_resume(context.uow_factory, task_id, force, defaults)
 
     spec = run_with_context(prepare)
     report = _resume(spec, fmt)

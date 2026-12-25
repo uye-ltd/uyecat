@@ -6,8 +6,15 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from uuid import UUID
 
+from uyecat.app.dto import (
+    ScrapeRequest,
+)
 from uyecat.app.estimates import (
     ReadRates,
+)
+from uyecat.app.scan_library import (
+    OWNED_ONLY_SCOPE,
+    LibrarySource,
 )
 from uyecat.app.stop import (
     NO_LIMITS,
@@ -26,6 +33,7 @@ from uyecat.domain.discogs_ports import (
 )
 from uyecat.domain.models import (
     ArtistReference,
+    TaskSource,
 )
 from uyecat.domain.ports import (
     CatalogGateway,
@@ -69,6 +77,7 @@ from uyecat.infra.spotify.library_gateway import (
 )
 from uyecat.infra.spotify.refs import (
     parse_artist_ref,
+    parse_playlist_ref,
 )
 from uyecat.infra.spotify.user_auth import (
     TokenStore,
@@ -97,6 +106,9 @@ from uyemanager.infra.db.engine import (
     create_engine,
     create_session_factory,
 )
+from uyemanager.infra.db.jobs.uow import (
+    SqlAlchemyJobUnitOfWork,
+)
 from uyemanager.infra.db.reset_stash import (
     SqlAlchemyResetStash,
 )
@@ -106,6 +118,23 @@ from uyemanager.infra.db.token_store import (
 from uyemanager.infra.db.uow import (
     SqlAlchemyUnitOfWork,
 )
+from uyemanager.jobs.manage import (
+    ManageJobsUseCase,
+)
+from uyemanager.jobs.ports import (
+    JobUnitOfWorkFactory,
+)
+from uyemanager.jobs.preview import (
+    PreviewJobUseCase,
+)
+from uyemanager.jobs.preview_sources import (
+    BandcampPreview,
+    DiscogsPreview,
+    SpotifyPreview,
+)
+from uyemanager.jobs.work_queue import (
+    WorkQueue,
+)
 
 __all__ = [
     "AppContext",
@@ -113,10 +142,14 @@ __all__ = [
     "BandcampContext",
     "CatalogContext",
     "DiscogsContext",
+    "JobsContext",
     "app_context",
     "bandcamp_context",
     "catalog_context",
     "discogs_context",
+    "jobs_context",
+    "preview_context",
+    "scrape_defaults",
 ]
 
 
@@ -153,11 +186,39 @@ class AppContext:
 
     @property
     def read_rates(self) -> ReadRates:
-        """What the gateway is set up to read with one request, for cost estimates."""
-        return ReadRates(
-            album_page_size=self.settings.scrape.album_page_size,
-            batched=self.settings.api.allow_deprecated,
-        )
+        return _read_rates(self.settings)
+
+
+def _read_rates(settings: Settings) -> ReadRates:
+    """Say what the gateway is set up to read with one request, for cost estimates."""
+    return ReadRates(
+        album_page_size=settings.scrape.album_page_size,
+        batched=settings.api.allow_deprecated,
+    )
+
+
+def _spotify_gateway(client: SpotifyHttpClient, settings: Settings) -> SpotifyCatalogGateway:
+    return SpotifyCatalogGateway(
+        client,
+        market=settings.scrape.market,
+        album_page_size=settings.scrape.album_page_size,
+        track_page_size=settings.scrape.track_page_size,
+        allow_deprecated=settings.api.allow_deprecated,
+        allow_undocumented=settings.api.allow_undocumented,
+    )
+
+
+def scrape_defaults(settings: Settings) -> ScrapeRequest:
+    """Return what a stored task or a planned step takes from the configuration."""
+    scrape = settings.scrape
+    return ScrapeRequest(
+        reference="",
+        market=scrape.market,
+        include_groups=scrape.album_groups,
+        fetch_tracks=scrape.fetch_tracks,
+        fetch_full_tracks=scrape.fetch_full_tracks,
+        store_raw_payloads=scrape.store_raw_payloads,
+    )
 
 
 @asynccontextmanager
@@ -191,14 +252,7 @@ async def app_context(
 
         yield AppContext(
             settings=settings,
-            gateway=SpotifyCatalogGateway(
-                client,
-                market=settings.scrape.market,
-                album_page_size=settings.scrape.album_page_size,
-                track_page_size=settings.scrape.track_page_size,
-                allow_deprecated=settings.api.allow_deprecated,
-                allow_undocumented=settings.api.allow_undocumented,
-            ),
+            gateway=_spotify_gateway(client, settings),
             library=SpotifyLibraryGateway(client, market=settings.scrape.market),
             uow_factory=uow_factory,
             token_store=token_store,
@@ -319,4 +373,93 @@ async def catalog_context(settings: Settings) -> AsyncIterator[CatalogContext]:
 
         yield CatalogContext(uow_factory=uow_factory, stop=StopController())
     finally:
+        await engine.dispose()
+
+
+@dataclass(frozen=True, slots=True)
+class JobsContext:
+    """The job queue: what the user does with it, and what a worker does."""
+
+    manage: ManageJobsUseCase
+    uow_factory: JobUnitOfWorkFactory
+    defaults: ScrapeRequest
+
+    def work_queue(self, worker: str) -> WorkQueue:
+        """Open the queue for a worker, whose name shows on the steps it runs."""
+        return WorkQueue(self.uow_factory, worker, defaults=self.defaults)
+
+
+@asynccontextmanager
+async def jobs_context(settings: Settings) -> AsyncIterator[JobsContext]:
+    """Open the job queue; no HTTP client is ever created."""
+    engine = create_engine(settings.db)
+    try:
+        session_factory = create_session_factory(engine)
+
+        def uow_factory() -> SqlAlchemyJobUnitOfWork:
+            return SqlAlchemyJobUnitOfWork(session_factory)
+
+        defaults = scrape_defaults(settings)
+        manage = ManageJobsUseCase(uow_factory, defaults=defaults)
+        yield JobsContext(manage, uow_factory, defaults)
+    finally:
+        await engine.dispose()
+
+
+# To name a playlist and the user who is logged in.
+_PREVIEW_SCOPES = (*LibrarySource.playlist.scopes, OWNED_ONLY_SCOPE)
+
+
+@asynccontextmanager
+async def preview_context(settings: Settings) -> AsyncIterator[PreviewJobUseCase]:
+    """Open every source for previews. What one lacks, as a login, shows in its answers."""
+    engine = create_engine(settings.db)
+    spotify_http = build_http_client(settings.api)
+    discogs_http = build_discogs_http_client(settings.discogs)
+    try:
+        async with open_bandcamp(settings.bandcamp) as (fetcher, parser):
+            session_factory = create_session_factory(engine)
+
+            def uow_factory(task_id: UUID | None = None) -> UnitOfWork:
+                return SqlAlchemyUnitOfWork(session_factory, task_id=task_id)
+
+            user_tokens = UserTokenProvider(
+                spotify_http,
+                settings.api,
+                SqlAlchemyTokenStore(session_factory),
+                required_scopes=_PREVIEW_SCOPES,
+            )
+            app_tokens = ClientCredentialsTokenProvider(spotify_http, settings.api)
+            as_app = SpotifyHttpClient(spotify_http, app_tokens, settings.api)
+            as_user = SpotifyHttpClient(spotify_http, user_tokens, settings.api)
+            discogs = DiscogsHttpClient(discogs_http, settings.discogs)
+            yield PreviewJobUseCase(
+                {
+                    TaskSource.spotify: SpotifyPreview(
+                        _spotify_gateway(as_app, settings),
+                        SpotifyLibraryGateway(as_user, market=settings.scrape.market),
+                        uow_factory,
+                        meters=(as_app, as_user),
+                        parse_artist=parse_artist_ref,
+                        parse_playlist=parse_playlist_ref,
+                        defaults=scrape_defaults(settings),
+                        rates=_read_rates(settings),
+                    ),
+                    TaskSource.discogs: DiscogsPreview(
+                        DiscogsApiGateway(discogs),
+                        meter=discogs,
+                        problem="" if settings.discogs.has_token else DISCOGS_NEEDS_CONFIG,
+                    ),
+                    TaskSource.bandcamp: BandcampPreview(fetcher, parser),
+                },
+                lambda: SqlAlchemyJobUnitOfWork(session_factory),
+                rates={
+                    TaskSource.spotify: settings.api.requests_per_second,
+                    TaskSource.discogs: settings.discogs.requests_per_minute / 60,
+                    TaskSource.bandcamp: settings.bandcamp.requests_per_second,
+                },
+            )
+    finally:
+        await spotify_http.aclose()
+        await discogs_http.aclose()
         await engine.dispose()

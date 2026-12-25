@@ -83,16 +83,16 @@ def current() -> None:
 
 RESET_WARNING = (
     "This drops all tables: everything collected from Spotify, Discogs and Bandcamp, the"
-    " catalog built from it, and the task history. Only your Spotify login and your match"
-    " decisions are kept. Continue?"
+    " catalog built from it, the queue of jobs and the task history. Only your Spotify login, your"
+    " match decisions and your scan settings are kept. Continue?"
 )
 # Read by migrations ab1200000011 and ab1200000016: without it a downgrade refuses to lose the
 # tasks the older schema cannot store.
 ERASE_TASKS = "erase_tasks_of_other_sources"
 RESET_FAILED = (
-    "[danger]The reset failed after dropping the tables. Your logins and match decisions are"
-    " safe in the database schema db_reset_stash: fix the cause and run `db reset` again to get"
-    " them back.[/danger]"
+    "[danger]The reset failed after dropping the tables. Your logins, match decisions and"
+    " settings are safe in the database schema db_reset_stash: fix the cause and run `db reset`"
+    " again to get them back.[/danger]"
 )
 
 
@@ -105,8 +105,8 @@ def reset(
     This deletes all data collected from Spotify, Discogs and Bandcamp, the catalog, and the
     history of tasks.
 
-    Your Spotify login and your match decisions (`catalog link`, `catalog reject`) are carried
-    across. Use `auth logout` to unlink the account.
+    Your Spotify login, your match decisions (`catalog link`, `catalog reject`) and your scan
+    settings are carried across. Use `auth logout` to unlink the account.
     """
     if not yes:
         typer.confirm(RESET_WARNING, abort=True)
@@ -133,4 +133,6 @@ def reset(
         console.print(f"[info]Kept {kept.logins} stored login(s).[/info]")
     if kept.decisions:
         console.print(f"[info]Kept {kept.decisions} match decision(s).[/info]")
+    if kept.settings:
+        console.print(f"[info]Kept {kept.settings} scan setting(s).[/info]")
     console.print("[info]Schema reset to head.[/info]")

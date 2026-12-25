@@ -31,6 +31,7 @@ from uyemanager.infra.db.discogs import models as _discogs_models  # noqa: F401
 from uyemanager.infra.db.engine import (
     create_session_factory,
 )
+from uyemanager.infra.db.jobs import models as _job_models  # noqa: F401
 from uyemanager.infra.db.models import (
     Base,
 )

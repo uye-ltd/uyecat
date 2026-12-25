@@ -15,6 +15,7 @@ from uyemanager.infra.db.discogs import models as discogs_models  # noqa: F401  
 from uyemanager.infra.db.engine import (
     report_unavailable,
 )
+from uyemanager.infra.db.jobs import models as job_models  # noqa: F401  (registers tables)
 from uyemanager.infra.db.models import (
     Base,
 )
