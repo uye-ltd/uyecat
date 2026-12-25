@@ -31,12 +31,13 @@ and the one-shot `migrate` and `app` services, both the image `uyecat:local` bui
   Conventional Commits.
 - The Claude Code hooks in `.claude/` format and lint an edited server Python file and, at Stop,
   run `poe quick` when server Python files changed; they do not replace `poe check`.
-- `.github/workflows/server-ci.yml` runs on push and pull request to `main` and `dev`, in three jobs.
+- `.github/workflows/server-ci.yml` runs on push and pull request to `main` and `dev` and on `workflow_call`,
+  in three parallel jobs.
   `static`: format check, lint, import contracts, mypy, pip-audit. `test`: pytest, the library on its
   own, migrations on Postgres 17. `image`: `docker compose config` and build, and two trivy scans
   (CRITICAL/HIGH) of the repository and the image.
 - Database tests start a throwaway Postgres container via testcontainers, so they need Docker
-  (present on `ubuntu-latest`). `UYECAT_TEST_DB_URL` reuses an existing database instead.
+  (present on `ubuntu-latest`). `UYECAT_TEST_DB_URL` reuses an existing database instead; `UYECAT_TEST_DB_IMAGE` picks the image.
 - Dependabot opens weekly PRs for uv, Docker, Compose and GitHub Actions (`.github/dependabot.yml`).
 - There is no release workflow and nothing is published to PyPI. `CHANGELOG.md` is history only.
 - Lint Dockerfiles with `hadolint`, workflows with `actionlint`.
