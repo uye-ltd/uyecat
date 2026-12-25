@@ -99,6 +99,22 @@ class SqlAlchemyJobRepository(SqlWriteBase):
         total = await self._session.scalar(select(func.count()).select_from(JobRow).where(over))
         return await self._jobs(page), total or 0
 
+    async def failed(self, since: datetime, *, limit: int) -> list[Job]:
+        def with_step(state: JobState) -> ColumnElement[bool]:
+            return exists().where(JobStepRow.job_id == JobRow.id, JobStepRow.state == state)
+
+        stmt = (
+            select(JobRow)
+            .where(
+                JobRow.finished_at >= since,
+                with_step(JobState.failed),
+                ~with_step(JobState.cancelled),
+            )
+            .order_by(JobRow.finished_at.desc(), JobRow.id)
+            .limit(limit)
+        )
+        return await self._jobs(stmt)
+
     async def repeated(self) -> list[Job]:
         stmt = select(JobRow).where(JobRow.repeat_every.is_not(None))
         return await self._jobs(stmt.order_by(JobRow.next_run_at.nulls_first(), JobRow.id))
@@ -300,3 +316,13 @@ class SqlAlchemyUsageRepository(SqlWriteBase):
             stmt = stmt.where(RequestUsageRow.large == large)
         rows = await self._session.execute(stmt.group_by(RequestUsageRow.hour))
         return {hour: int(requests) for hour, requests in rows}
+
+    async def totals(self, since: datetime) -> dict[tuple[TaskSource, bool], int]:
+        keys = (RequestUsageRow.source, RequestUsageRow.large)
+        stmt = (
+            select(*keys, func.sum(RequestUsageRow.requests))
+            .where(RequestUsageRow.hour >= since)
+            .group_by(*keys)
+        )
+        rows = await self._session.execute(stmt)
+        return {(TaskSource(source), large): int(total) for source, large, total in rows}

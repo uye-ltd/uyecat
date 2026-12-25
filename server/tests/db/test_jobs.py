@@ -482,6 +482,25 @@ async def test_the_queue_has_work_while_a_step_runs_or_may_run(
 # -- What the database itself refuses -------------------------------------------------------------
 
 
+async def test_failures_and_usage_are_summed_up_for_the_overview(
+    manage: ManageJobsUseCase, worker: Callable[[str], WorkQueue], uows: Uows
+) -> None:
+    failed = await manage.create(artist_job())
+    await end(worker("w"), await take(worker("w")), Outcome(Result.failed, "no"))
+    cancelled = await manage.create(artist_job())
+    await manage.cancel(cancelled.id)
+    async with uows() as uow:
+        await uow.usage.add(SPOTIFY, NOW.replace(minute=0), large=True, requests=2)
+        await uow.commit()
+
+    async with uows() as uow:
+        assert [job.id for job in await uow.jobs.failed(NOW, limit=5)] == [failed.id]
+        assert await uow.jobs.failed(NOW + timedelta(seconds=1), limit=5) == []
+        totals = await uow.usage.totals(NOW - timedelta(days=1))
+
+    assert totals == {(DISCOGS, False): 1, (SPOTIFY, True): 2}
+
+
 @pytest.mark.parametrize(
     ("change", "constraint"),
     [

@@ -117,6 +117,13 @@ class FakeUsage:
         key = (source, hour, large)
         self._usage[key] = self._usage.get(key, 0) + requests
 
+    async def totals(self, since: datetime) -> dict[tuple[TaskSource, bool], int]:
+        totals: dict[tuple[TaskSource, bool], int] = {}
+        for (source, hour, large), requests in self._usage.items():
+            if hour >= since:
+                totals[source, large] = totals.get((source, large), 0) + requests
+        return totals
+
     async def by_hour(
         self, source: TaskSource, since: datetime, *, large: bool | None = None
     ) -> dict[datetime, int]:
@@ -157,6 +164,17 @@ class FakeJobs:
         over = [(job.finished_at, job) for job in self._state.jobs.values() if job.finished_at]
         jobs = [job for _, job in sorted(over, key=lambda pair: pair[0], reverse=True)]
         return jobs[offset : offset + limit], len(jobs)
+
+    async def failed(self, since: datetime, *, limit: int) -> list[Job]:
+        jobs = [
+            job
+            for job in self._state.jobs.values()
+            if job.finished_at
+            and job.finished_at >= since
+            and any(step.state is JobState.failed for step in job.steps)
+            and all(step.state is not JobState.cancelled for step in job.steps)
+        ]
+        return sorted(jobs, key=lambda job: job.finished_at or since, reverse=True)[:limit]
 
     async def repeated(self) -> list[Job]:
         return [job for job in self._state.jobs.values() if job.repeat]

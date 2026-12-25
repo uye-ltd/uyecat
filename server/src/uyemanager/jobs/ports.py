@@ -46,6 +46,13 @@ class JobRepository(Protocol):
         """Return a page of the jobs that are over, newest first, and how many there are."""
         ...
 
+    async def failed(self, since: datetime, *, limit: int) -> list[Job]:
+        """Return the jobs that ended since then with a failed step, newest first.
+
+        Jobs the user has cancelled are not among them.
+        """
+        ...
+
     async def repeated(self) -> list[Job]:
         """Return the jobs that carry a repeat: the last of each series."""
         ...
@@ -118,6 +125,10 @@ class UsageRepository(Protocol):
         self, source: TaskSource, since: datetime, *, large: bool | None = None
     ) -> dict[datetime, int]:
         """Sum the requests of each hour from *since* on; ``None`` counts large and other ones."""
+        ...
+
+    async def totals(self, since: datetime) -> dict[tuple[TaskSource, bool], int]:
+        """Sum the requests of the hours from *since* on, by source and whether large."""
         ...
 
 

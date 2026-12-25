@@ -9,6 +9,7 @@ import structlog
 
 from uyemanager.app.build_catalog import (
     BuildReason,
+    BuildStatus,
     BuildStatusUseCase,
 )
 from uyemanager.domain.catalog_ports import (
@@ -61,7 +62,12 @@ class BuildOverview:
 
 
 class CatalogBuildsUseCase:
-    """What the user does with builds: ask for one, and see how it goes."""
+    """What the user does with builds: ask for one, and see how it goes.
+
+    To see whether a build is due takes a look through all the changes noted since the last one.
+    For an interface that asks every few seconds the answer is kept for *status_age*, and no
+    longer than until a worker ends another build.
+    """
 
     def __init__(
         self,
@@ -69,10 +75,14 @@ class CatalogBuildsUseCase:
         catalog_uow_factory: CatalogUnitOfWorkFactory,
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        status_age: timedelta = timedelta(),
     ) -> None:
         self._uow_factory = uow_factory
         self._status = BuildStatusUseCase(catalog_uow_factory)
         self._clock = clock
+        self._status_age = status_age
+        # The status seen last, when, and the end of the build it was seen after.
+        self._seen: tuple[BuildStatus, datetime, datetime | None] | None = None
 
     async def request(self) -> BuildOverview:
         """Ask the worker to build now. It does nothing if nothing has changed."""
@@ -85,7 +95,7 @@ class CatalogBuildsUseCase:
     async def show(self) -> BuildOverview:
         async with self._uow_factory() as uow:
             record = await uow.builds.read()
-        status = await self._status.execute()
+        status = await self._status_after(record.finished_at)
         return BuildOverview(
             built_at=status.built_at,
             reasons=status.reasons,
@@ -95,6 +105,16 @@ class CatalogBuildsUseCase:
             error=record.error,
             next_at=record.next_at,
         )
+
+    async def _status_after(self, finished_at: datetime | None) -> BuildStatus:
+        now = self._clock()
+        if self._seen:
+            status, seen_at, seen_after = self._seen
+            if seen_after == finished_at and now - seen_at < self._status_age:
+                return status
+        status = await self._status.execute()
+        self._seen = status, now, finished_at
+        return status
 
 
 class BuildQueue:
