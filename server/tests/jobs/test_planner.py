@@ -329,6 +329,14 @@ def test_the_configuration_goes_into_the_steps() -> None:
         (request(Goal.saved_albums), "choose a depth"),
         (request(Goal.artist_releases), "nothing chosen in spotify"),
         (request(Goal.artist_releases, subject=Subject(" ", "x")), "no key"),
+        (
+            JobRequest(Goal.artist_releases, (DISCOGS,), subjects={DISCOGS: Subject("x", "x")}),
+            "known by its number",
+        ),
+        (
+            JobRequest(Goal.artist_releases, (BANDCAMP,), subjects={BANDCAMP: Subject("x", "x")}),
+            "known by its address",
+        ),
         (request(Goal.artist_releases, subject=ARTIST, exact=True), "no such option here: exact"),
         (request(Goal.artist_releases, subject=ARTIST, full_tracks="yes"), "full_tracks cannot"),
         (request(Goal.artist_releases, subject=ARTIST, include_groups=()), "include_groups"),
@@ -375,6 +383,7 @@ def test_the_goals_describe_a_form_that_can_be_filled_in() -> None:
                 or (option.choices[-1:] if option.type is OptionType.choices else option.choices[0])
                 for option in options
             }
-            subject = Subject("k", "n") if spec.subject else None
+            key = "https://x.bandcamp.com" if source is TaskSource.bandcamp else "1"
+            subject = Subject(key, "n") if spec.subject else None
             asked = request(goal, source, subject, depth=next(iter(spec.depths), None), **filled)
             assert complete(asked).options[source] == filled

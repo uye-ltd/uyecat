@@ -203,8 +203,8 @@ def complete(request: JobRequest) -> JobRequest:
     if spec.subject:
         if missing := [s.value for s in request.sources if s not in request.subjects]:
             raise InvalidJobError(f"nothing chosen in {', '.join(missing)}")
-        if any(not request.subjects[source].key.strip() for source in request.sources):
-            raise InvalidJobError("the subject has no key")
+        for source in request.sources:
+            _check_key(source, request.subjects[source].key)
     sources = tuple(source for source in spec.sources if source in request.sources)
     options = {
         source: _complete_options(spec.sources[source], request.options.get(source, {}))
@@ -217,6 +217,16 @@ def complete(request: JobRequest) -> JobRequest:
         depth=request.depth if spec.depths else None,
         options=options,
     )
+
+
+def _check_key(source: TaskSource, key: str) -> None:
+    """Refuse a key that no step could run with."""
+    if not key.strip():
+        raise InvalidJobError("the subject has no key")
+    if source is TaskSource.discogs and not key.isdecimal():
+        raise InvalidJobError("a Discogs subject is known by its number")
+    if source is TaskSource.bandcamp and not key.startswith(("http://", "https://")):
+        raise InvalidJobError("a Bandcamp subject is known by its address")
 
 
 def _complete_options(
