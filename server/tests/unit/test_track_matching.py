@@ -1,4 +1,5 @@
 import itertools
+import random
 from collections.abc import Sequence
 
 import pytest
@@ -239,3 +240,31 @@ def test_bandcamp_does_not_bridge_two_spotify_recordings() -> None:
     assert recordings([*placed, track("s2")]) == ["b1 s1"]
     pair = [track("b1", isrc=CODE), track("b2", duration_ms=243_000, isrc=CODE)]
     assert recordings([*pair, track("s1"), track("s2", duration_ms=243_000)]) == ["b1 b2"]
+
+
+def test_without_a_code_or_a_duration_in_common_nothing_is_joined() -> None:
+    """The build relies on it: such Spotify tracks are never read (``_PLACE_ALONE``)."""
+    rng = random.Random(1)  # noqa: S311  (not a secret)
+    joined = 0
+    for _ in range(300):
+        tracks = [
+            track(
+                f"s{number}",
+                rng.choice(("Archangel", "Archangel (Remix)", "Raver")),
+                rng.choice((None, 238_000, 238_500, 239_000, 240_000)),
+                rng.choice((None, None, CODE, "GB-AYE-97-00001", OTHER_CODE)),
+                explicit=rng.random() < 0.2,
+            )
+            for number in range(6)
+        ]
+        found = {key for cluster in match_tracks(tracks).joined() for key in cluster}
+        joined += len(found)
+        for one in tracks:
+            others = [other for other in tracks if other is not one]
+            in_common = any(
+                (one.isrc and one.isrc == other.isrc)
+                or (one.duration_ms and one.duration_ms == other.duration_ms)
+                for other in others
+            )
+            assert in_common or one.key not in found
+    assert joined
