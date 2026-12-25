@@ -328,7 +328,7 @@ responses, the albums that lost a track to another one. See
 [the data model](data_model.md#a-track-can-be-on-several-albums).
 
 `db reset` deletes everything collected from Spotify, Discogs and Bandcamp, and the catalog. Only
-your login and your match decisions are [carried across](data_model.md#what-db-reset-keeps).
+your login, your match decisions and your scan settings are [carried across](data_model.md#what-db-reset-keeps).
 
 New migrations are generated with Alembic directly:
 

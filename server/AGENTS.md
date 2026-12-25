@@ -12,6 +12,7 @@ Distribution name: `uyemanager` | Python package: `uyemanager` | Entry point: `u
 | Anything in `packages/uyecat/`, a source client, a scrape, stopping and quotas | [library guide](packages/uyecat/AGENTS.md) |
 | `infra/db/`, `migrations/`, identity, persistence, tasks and provenance, the catalog build | [storage guide](docs/agents/storage.md) |
 | `deepen`, `library status`, their cost estimate | [sweeps guide](docs/agents/sweeps.md) |
+| `jobs/`, `infra/db/jobs/`, the queue, scan settings | [Jobs](docs/jobs.md) and [the rules below](#jobs) |
 | Compose, env files, hooks, CI | [local development](../docs/agents/local-dev.md) |
 
 ## Commands
@@ -48,7 +49,7 @@ docker compose run --rm migrate                  # alembic upgrade head only
 
 ## Architecture
 
-Clean architecture. Dependencies point inwards: `domain` ← `app` ← `infra` / `cli`; the composition
+Clean architecture. Dependencies point inwards: `domain` ← `app` ← `jobs` ← `infra` / `cli`; the composition
 root sits above the adapters it wires and the settings below them (contracts in `pyproject.toml`).
 `domain` imports nothing from the rest of the project, and nothing in the library imports this package.
 
@@ -83,6 +84,15 @@ src/uyemanager/
     versions.py                  Title versions (live, remix, reissue)
     source_keys.py               `source:key` as the user types it; page URLs built from a key
     ports.py                     Ports of the application alone
+  jobs/
+    models.py, transitions.py    Jobs and steps; every change of state, and what follows from it
+    goals.py, planner.py         What a goal takes, as data; a request -> the tasks of each source
+    schedule.py, usage.py        When a repeat runs next; what the daily ceiling leaves
+    settings.py                  ScanSettings — changed by the user while the worker runs
+    ports.py                     Repositories and the unit of work of the queue
+    manage.py                    ManageJobsUseCase — what the user does with jobs and settings
+    work_queue.py                WorkQueue — what a worker does: claim, heartbeat, settle, recover
+    preview.py, preview_sources.py  Candidates and prices, asked of each source live
   infra/
     db/                          engine, models, identity, mappers, per-capability repositories,
                                  repository_set, uow_base, uow, token_store, chunks and bulk
@@ -92,14 +102,16 @@ src/uyemanager/
     db/catalog/                  models (schema `catalog`), sources (reader), repository and
                                  tracks (build), differences (writes only what differs),
                                  decisions (review, match_decisions), uow
+    db/jobs/                     models (schema `ops`), mappers, repository, uow
     db/source_provenance.py      task_entities of the sources keyed by their own ids
-    db/reset_stash.py            What `db reset` carries across: logins and match decisions
+    db/reset_stash.py            What `db reset` carries across: logins, match decisions, settings
   core/
     settings.py                  DbSettings | ScrapeSettings, and Settings with the library's
-    container.py                 Composition root: app_context(), discogs_/bandcamp_/catalog_context()
+    container.py                 Composition root: app_context(), discogs_/bandcamp_/catalog_/jobs_/
+                                 preview_context()
   utils/                         console, log, output, meta, format, emoji, progress, timing, misc
 migrations/                      Alembic (async env.py)
-docs/                            Data model, catalog, published views, the sources
+docs/                            Data model, jobs, catalog, published views, the sources
 Dockerfile                       Image of the `migrate` and `app` services
 ```
 
@@ -141,8 +153,8 @@ Scopes are declared per command and checked **eagerly in `app_context`**, before
 exists — a missing consent is not a failed scrape. So is the login itself, for `deepen` and its
 resume, which need no scope. The token lives in `oauth_tokens` in the same database, which is why
 containers need no extra plumbing, and `db reset` carries it across, together with
-`catalog.match_decisions`: both are copied to the schema `db_reset_stash` first and restored from it,
-so a failed reset loses neither (`infra/db/reset_stash.py`).
+`catalog.match_decisions` and `ops.settings`: they are copied to the schema `db_reset_stash` first and
+restored from it, so a failed reset loses none (`infra/db/reset_stash.py`).
 See [Authorization](docs/auth.md) before touching `user_auth.py`, `pkce.py` or `callback.py`
 in the library.
 
@@ -180,6 +192,21 @@ names may come from Discogs. It matches one artist at a time (`app/catalog_track
 `tests/db/test_published.py` checks both. `published` is a contract with other projects: only add to
 it, in a new migration (see [Published tracks](docs/published.md)).
 
+### Jobs
+
+[Jobs](docs/jobs.md) describes the model. What to keep when changing it:
+
+- A step has the `kind`, `target` and `params` of a task, spelled as the use case's own `_new_task`, and
+  is run by resuming that task. A param one of them gains must be planned too
+  (`tests/jobs/test_planner.py` reads every step back).
+- States change only through `jobs/transitions.py`. The state of a job is derived, never stored.
+- Who changes a job locks the job, then its steps. A claim locks one step only. No session locks and no
+  `LISTEN`: connections are shared between transactions.
+- A new goal is an entry in `GOALS`, a branch in the planner and a migration of the CHECK on `ops.jobs`.
+- An error stored on a step is shown, so it must not quote stored Discogs content (`describe_safely`).
+  The name of a Discogs candidate comes from a live search and may be kept as the subject of the job.
+- Costs come from measurements. Where there are none the answer is `None`.
+
 ### Logging
 
 `setup_logging()` bridges structlog through stdlib via `ProcessorFormatter`. Console output uses
@@ -192,10 +219,11 @@ File output is always JSON. Use `structlog.contextvars.bind_contextvars(...)` fo
 tests/                                      the application
   unit/             Pure logic: matching, clustering, barcodes, versions, layer dependencies
   app/              Use cases and the provenance decorator against in-memory fakes (fakes.py)
+  jobs/             Planner, states, repeats, queue and previews against in-memory fakes
   db/               Real Postgres via testcontainers: repositories, identity, multisource,
                     task links, token store, migrations, end-to-end scrape, the use cases,
                     Discogs and Bandcamp walks, backfill, lock order, catalog build,
-                    views and decisions, db reset
+                    views and decisions, db reset, the job queue
   cli/              CliRunner with the composition root patched to the fakes
   core/             Settings, .env.example, container wiring, logging under migrations
   utils/            Console, logging and output helpers

@@ -57,7 +57,7 @@ repository root.
 | `catalog review` | Suggested matches awaiting your word (`--kind`, `--limit`); Discogs as ids and links only |
 | `catalog link\|reject <kind> <source:key> <source:key>` | Say that two records are the same, or are not; applied by the next build |
 | `catalog undecide <kind> <source:key> <source:key>` | Forget such a decision |
-| `db upgrade` / `downgrade` / `current` / `reset` | Alembic wrappers; `reset` keeps your login and match decisions |
+| `db upgrade` / `downgrade` / `current` / `reset` | Alembic wrappers; `reset` keeps your login, match decisions and scan settings |
 | `completion install` / `show` | Shell completion |
 
 Sweeps are incremental and interruptible. A playlist whose `snapshot_id` has not changed

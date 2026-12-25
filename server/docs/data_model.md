@@ -7,7 +7,7 @@ history of runs:
 
 | Schema | Contents | Filled by |
 |---|---|---|
-| `ops` | `tasks`: every run of every source, and every catalog build | all of them |
+| `ops` | `tasks`: every run of every source, and every catalog build; the [job queue](jobs.md) and its settings | all of them |
 | `spotify` | Everything from Spotify, its provenance and your login | `scrape`, `library`, `auth` |
 | `discogs` | Discogs artists, labels, masters and releases | `discogs` |
 | `bandcamp` | Bandcamp accounts and releases | `bandcamp` |
@@ -410,11 +410,12 @@ order by year, catno;
 
 ## What `db reset` keeps
 
-`db reset` drops all six schemas and recreates them empty, the task history included. Two tables come back with their rows:
-`spotify.oauth_tokens` and `catalog.match_decisions`. They are first copied to the schema
+`db reset` drops all six schemas and recreates them empty, the queue of jobs and the task history included. Three
+tables come back with their rows: `spotify.oauth_tokens`, `catalog.match_decisions` and `ops.settings`. They are first copied to the schema
 `db_reset_stash`, which no migration touches and which is dropped once the rows are restored. If
 the reset fails after dropping the tables, the copy stays and the next `db reset` restores it.
-`db downgrade` has no such protection: going below `ab1200000009` drops the decisions.
+`db downgrade` has no such protection: going below `ab1200000009` drops the decisions,
+and below `ab1200000023` the job queue with its settings.
 Going below `ab1200000011` is refused, and changes nothing, while `ops.tasks` holds tasks of a source
 other than Spotify: the older schema has no place for them. Going below `ab1200000016` is refused the
 same way while it holds `bandcamp artist` or `label` tasks. `db reset` erases them on purpose.
