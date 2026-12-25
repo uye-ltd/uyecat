@@ -17,7 +17,7 @@ x-app: &app
 
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: ${UYECAT_DB_USER:-spotify}
       POSTGRES_PASSWORD: ${UYECAT_DB_PASSWORD:-spotify}
