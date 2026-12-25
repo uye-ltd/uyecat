@@ -556,6 +556,25 @@ async def test_a_resumed_scrape_advances_on_any_budget(
     assert sorted(value for batch in gateway.album_batches for value in batch) == ids
 
 
+async def test_a_walk_that_has_ended_is_not_reported_as_cut_short(
+    gateway: FakeGateway, uow_factory: UnitOfWorkFactory
+) -> None:
+    """Or whoever goes on after a budget would do so for ever, for an album that is gone."""
+    *_, last = discography(gateway, 3)
+    del gateway.albums[last]
+    use_case = ScrapeArtistUseCase(
+        gateway,
+        uow_factory,
+        stop=StopController(RunLimits(max_requests=1), meter=Meter()),
+        parse_reference=parse_artist_ref,
+    )
+
+    report = await use_case.execute(request_for())
+
+    assert report.attempt_counters["albums_missing"] == 1
+    assert (report.status, report.stop_reason) == (TaskStatus.partial, None)
+
+
 async def test_a_new_scrape_fetches_everything_again(
     gateway: FakeGateway, uow_factory: UnitOfWorkFactory
 ) -> None:

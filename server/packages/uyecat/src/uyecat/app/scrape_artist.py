@@ -131,7 +131,7 @@ class ScrapeArtistUseCase:
                 status = TaskStatus.partial
             # Releases that are gone do not matter: asking again changes nothing. A failed read may.
             walked = finished and not counters["albums_failed"]
-            report = self._report(task, artist, status, counters, error=error)
+            report = self._report(task, artist, status, counters, error=error, ended=finished)
             async with self._uow_factory(task.id) as uow:
                 if walked:
                     await uow.catalog.mark_catalog_completed(
@@ -346,7 +346,10 @@ class ScrapeArtistUseCase:
         *,
         error: str | None = None,
         dry_run: bool = False,
+        ended: bool = False,
     ) -> ScrapeReport:
+        """Close the task. A walk that has *ended* was not cut short, whatever was asked since."""
+        cut = status is TaskStatus.partial and not ended
         finish(task, status, self._clock(), error)
         task.attempt_counters = dict(counters)
         return ScrapeReport(
@@ -357,7 +360,7 @@ class ScrapeArtistUseCase:
             finished_at=task.finished_at,
             counters=dict(task.counters),
             attempt_counters=dict(counters),
-            stop_reason=self._stop.check() if status is TaskStatus.partial else None,
+            stop_reason=self._stop.check() if cut else None,
             error=error,
             dry_run=dry_run,
         )

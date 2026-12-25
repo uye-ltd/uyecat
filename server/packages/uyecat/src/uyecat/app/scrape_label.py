@@ -203,7 +203,7 @@ class ScrapeLabelUseCase:
 
             complete = finished and not incomplete(counters)
             status = TaskStatus.succeeded if complete else TaskStatus.partial
-            return await self._finish(task, status, counters, seen)
+            return await self._finish(task, status, counters, seen, ended=finished)
 
     # --- walking ------------------------------------------------------------
 
@@ -357,13 +357,14 @@ class ScrapeLabelUseCase:
         seen: _Progress,
         *,
         error: str | None = None,
+        ended: bool = False,
     ) -> LabelReport:
         finish(task, status, self._clock(), error)
         task.attempt_counters = dict(counters)
         async with self._uow_factory(task.id) as uow:
             await uow.tasks.save_task(task)
             await uow.commit()
-        return self._report(task, status, counters, seen, error=error)
+        return self._report(task, status, counters, seen, error=error, ended=ended)
 
     def _report(
         self,
@@ -373,7 +374,10 @@ class ScrapeLabelUseCase:
         seen: _Progress,
         *,
         error: str | None = None,
+        ended: bool = False,
     ) -> LabelReport:
+        """Describe the run. One that has *ended* was not cut short, whatever was asked since."""
+        cut = status is TaskStatus.partial and not ended
         return LabelReport(
             task_id=task.id,
             label=str(task.params["label"]),
@@ -384,7 +388,7 @@ class ScrapeLabelUseCase:
             counters=dict(task.counters),
             attempt_counters=dict(counters),
             truncated=seen.truncated,
-            stop_reason=self._stop.check() if status is TaskStatus.partial else None,
+            stop_reason=self._stop.check() if cut else None,
             error=error,
             dry_run=bool(task.params.get("dry_run")),
         )

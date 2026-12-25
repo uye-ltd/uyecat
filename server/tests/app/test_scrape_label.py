@@ -266,7 +266,9 @@ async def test_a_candidate_that_is_gone_leaves_the_run_partial(
     gateway.albums = {ALBUM_ID: make_album(label="Warp")}
     offer(gateway, ALBUM_ID, "gone")
 
-    report = await make_use_case().execute(LabelRequest(label=LABEL))
+    # A budget spent on the last batch has cut nothing short.
+    stop = StopController(RunLimits(max_units=1))
+    report = await make_use_case(stop).execute(LabelRequest(label=LABEL))
 
     assert report.attempt_counters["albums_missing"] == 1
     assert (report.status, report.stop_reason) == (TaskStatus.partial, None)
