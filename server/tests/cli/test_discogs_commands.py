@@ -10,20 +10,53 @@ import pytest
 from rich.console import Console
 from typer.testing import CliRunner
 
-from tests.app.fakes_discogs import FakeDiscogsGateway
-from tests.conftest import make_settings
-from uyecat.app.backfill import BackfillReport
-from uyecat.app.scrape_discogs import DiscogsReport, DiscogsRequest
-from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
-from uyecat.cli.app import app
-from uyecat.cli.presentation.discogs import render_report
-from uyecat.core.container import DiscogsContext
-from uyecat.core.settings import Settings
-from uyecat.domain.discogs import DiscogsSearchHit, DiscogsTarget
-from uyecat.domain.discogs_ports import DiscogsUnitOfWork
-from uyecat.domain.errors import ScraperError
-from uyecat.domain.models import TaskStatus
-from uyecat.infra.discogs.gateway import DiscogsPayloadReader
+from tests.app.fakes_discogs import (
+    FakeDiscogsGateway,
+)
+from tests.conftest import (
+    make_settings,
+)
+from uyecat.app.scrape_discogs import (
+    DiscogsReport,
+    DiscogsRequest,
+)
+from uyecat.app.stop import (
+    NO_LIMITS,
+    RunLimits,
+    StopController,
+    StopReason,
+)
+from uyecat.domain.discogs import (
+    DiscogsSearchHit,
+    DiscogsTarget,
+)
+from uyecat.domain.discogs_ports import (
+    DiscogsUnitOfWork,
+)
+from uyecat.domain.errors import (
+    ScraperError,
+)
+from uyecat.domain.models import (
+    TaskStatus,
+)
+from uyecat.infra.discogs.gateway import (
+    DiscogsPayloadReader,
+)
+from uyemanager.app.backfill import (
+    BackfillReport,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.cli.presentation.discogs import (
+    render_report,
+)
+from uyemanager.core.container import (
+    DiscogsContext,
+)
+from uyemanager.core.settings import (
+    Settings,
+)
 
 SECRET_TITLE = "Some Stored Discogs Title"
 
@@ -97,9 +130,9 @@ def patched(monkeypatch: pytest.MonkeyPatch, gateway: FakeDiscogsGateway, seen: 
             seen.dry_run = dry_run
             return BackfillReport(2, 1, {"releases": 1}, dry_run)
 
-    monkeypatch.setattr("uyecat.cli.runner.discogs_context", fake_context)
-    monkeypatch.setattr("uyecat.cli.commands.backfill.DiscogsBackfillUseCase", FakeBackfill)
-    monkeypatch.setattr("uyecat.cli.commands.discogs.ScrapeDiscogsUseCase", FakeUseCase)
+    monkeypatch.setattr("uyemanager.cli.runner.discogs_context", fake_context)
+    monkeypatch.setattr("uyemanager.cli.commands.backfill.DiscogsBackfillUseCase", FakeBackfill)
+    monkeypatch.setattr("uyemanager.cli.commands.discogs.ScrapeDiscogsUseCase", FakeUseCase)
     return settings
 
 
@@ -196,7 +229,7 @@ def test_a_stopped_run_is_continued_through_its_task(
 ) -> None:
     """Running a --force or --refresh command again would start it over."""
     console = Console(width=300, record=True)
-    monkeypatch.setattr("uyecat.cli.presentation.discogs.console", console)
+    monkeypatch.setattr("uyemanager.cli.presentation.discogs.console", console)
     task_id = uuid4()
     stopped = replace(seen.report, status=TaskStatus.partial, task_id=task_id)
 

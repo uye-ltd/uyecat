@@ -10,10 +10,21 @@ from typer.testing import CliRunner
 from tests.app.fakes import (
     FakeCatalogRepository,
     FakeLibraryGateway,
-    FakeTokenStore,
     FakeUnitOfWork,
 )
-from tests.db.factories import (
+from uyecat.domain.models import (
+    EntityLink,
+    EntityType,
+    Playlist,
+    RateLimit,
+    TaskEntityRole,
+    TaskKind,
+    TaskStatus,
+)
+from uyecat.infra.spotify.user_auth import (
+    UserToken,
+)
+from uyecat_tests.factories import (
     ALBUM_ID,
     ARTIST_ID,
     GUEST_ID,
@@ -26,20 +37,21 @@ from tests.db.factories import (
     make_track,
     sid,
 )
-from uyecat.app.deepen import DeepenRequest
-from uyecat.app.library_status import LibraryStatusUseCase
-from uyecat.cli.app import app
-from uyecat.core.settings import Settings
-from uyecat.domain.models import (
-    EntityLink,
-    EntityType,
-    Playlist,
-    RateLimit,
-    TaskEntityRole,
-    TaskKind,
-    TaskStatus,
+from uyecat_tests.fakes import (
+    FakeTokenStore,
 )
-from uyecat.infra.spotify.user_auth import UserToken
+from uyemanager.app.deepen import (
+    DeepenRequest,
+)
+from uyemanager.app.library_status import (
+    LibraryStatusUseCase,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.core.settings import (
+    Settings,
+)
 
 pytestmark = pytest.mark.usefixtures("context")
 ADDED = datetime(2026, 3, 1, tzinfo=UTC)
@@ -320,7 +332,7 @@ def test_auth_login_needs_no_login(
     async def code(*_: object, **__: object) -> str:
         return "code"
 
-    monkeypatch.setattr("uyecat.cli.commands.auth.wait_for_code", code)
+    monkeypatch.setattr("uyemanager.cli.commands.auth.wait_for_code", code)
 
     result = runner.invoke(app, ["auth", "login", "--no-browser", "--scope", "user-library-read"])
 

@@ -5,10 +5,22 @@ from collections import Counter
 
 import pytest
 
-from uyecat.app.catalog_content import assign_ids
-from uyecat.app.catalog_tracks import place, settle
-from uyecat.domain.catalog import CatalogSource, MatchMethod, SourceKey, TrackClaim
-from uyecat.domain.track_matching import TrackRecord
+from uyemanager.app.catalog_content import (
+    assign_ids,
+)
+from uyemanager.app.catalog_tracks import (
+    place,
+    settle,
+)
+from uyemanager.domain.catalog import (
+    CatalogSource,
+    MatchMethod,
+    SourceKey,
+    TrackClaim,
+)
+from uyemanager.domain.track_matching import (
+    TrackRecord,
+)
 
 S, B = CatalogSource.spotify, CatalogSource.bandcamp
 

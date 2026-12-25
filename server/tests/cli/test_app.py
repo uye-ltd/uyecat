@@ -3,8 +3,12 @@ import logging
 import pytest
 from typer.testing import CliRunner
 
-from uyecat.cli.app import app
-from uyecat.utils.log import show_http_logs
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.utils.log import (
+    show_http_logs,
+)
 
 
 def test_version_output_contains_app_name(runner: CliRunner) -> None:

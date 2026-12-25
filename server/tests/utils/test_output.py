@@ -2,7 +2,11 @@ import json
 
 import pytest
 
-from uyecat.utils.output import OutputFormat, echo_json, render_output
+from uyemanager.utils.output import (
+    OutputFormat,
+    echo_json,
+    render_output,
+)
 
 
 def test_output_format_values() -> None:

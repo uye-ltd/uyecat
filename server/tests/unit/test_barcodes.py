@@ -1,6 +1,8 @@
 import pytest
 
-from uyecat.domain.barcodes import normalize_barcode
+from uyemanager.domain.barcodes import (
+    normalize_barcode,
+)
 
 
 @pytest.mark.parametrize(

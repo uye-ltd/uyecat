@@ -5,7 +5,10 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from uyecat.utils.log import LogConfig, setup_logging
+from uyemanager.utils.log import (
+    LogConfig,
+    setup_logging,
+)
 
 _FILE_BACKUP_COUNT = 5
 _LOG_DIR_MAX_BYTES = 4 * 1024 * 1024

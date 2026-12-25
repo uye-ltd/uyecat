@@ -7,18 +7,34 @@ from contextlib import asynccontextmanager
 import pytest
 import typer
 
-from tests.app.fakes import FakeResetStash, FakeTokenStore
+from tests.app.fakes import (
+    FakeResetStash,
+)
 from uyecat.app.stop import (
     NO_LIMITS,
     RunLimits,
     StopController,
     StopReason,
 )
-from uyecat.cli import runner as runner_module
-from uyecat.core.container import AppContext, AuthMode
-from uyecat.core.settings import Settings
-from uyecat.domain.errors import ArtistNotFoundError
-from uyecat.utils.output import OutputFormat
+from uyecat.domain.errors import (
+    ArtistNotFoundError,
+)
+from uyecat_tests.fakes import (
+    FakeTokenStore,
+)
+from uyemanager.cli import (
+    runner as runner_module,
+)
+from uyemanager.core.container import (
+    AppContext,
+    AuthMode,
+)
+from uyemanager.core.settings import (
+    Settings,
+)
+from uyemanager.utils.output import (
+    OutputFormat,
+)
 
 
 class FakeContext:

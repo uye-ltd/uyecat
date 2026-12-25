@@ -8,11 +8,36 @@ import pytest
 
 from tests.app.fakes import (
     FakeCatalogRepository,
-    FakeGateway,
     FakeUnitOfWork,
     RecordingProgress,
 )
-from tests.db.factories import (
+from uyecat.app.estimates import (
+    ReadRates,
+)
+from uyecat.app.scrape_label import (
+    LabelRequest,
+    ScrapeLabelUseCase,
+)
+from uyecat.app.stop import (
+    RunLimits,
+    StopController,
+    StopReason,
+)
+from uyecat.domain.errors import (
+    CatalogUnavailableError,
+)
+from uyecat.domain.models import (
+    EntityType,
+    SearchPage,
+    TaskEntityRole,
+    TaskKind,
+    TaskStatus,
+)
+from uyecat.domain.ports import (
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
+from uyecat_tests.factories import (
     ALBUM_ID,
     GUEST_ID,
     QUOTA_RESETS_AT,
@@ -21,18 +46,9 @@ from tests.db.factories import (
     make_track,
     sid,
 )
-from uyecat.app.queries import ReadRates
-from uyecat.app.scrape_label import LabelRequest, ScrapeLabelUseCase
-from uyecat.app.stop import RunLimits, StopController, StopReason
-from uyecat.domain.errors import CatalogUnavailableError
-from uyecat.domain.models import (
-    EntityType,
-    SearchPage,
-    TaskEntityRole,
-    TaskKind,
-    TaskStatus,
+from uyecat_tests.fakes import (
+    FakeGateway,
 )
-from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
 
 NOW = datetime(2026, 9, 20, tzinfo=UTC)
 LABEL = "Warp"

@@ -4,8 +4,39 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.app.fakes import FakeGateway, FakeLibraryGateway
-from tests.db.factories import (
+from tests.app.fakes import (
+    FakeLibraryGateway,
+)
+from uyecat.app.dto import (
+    ScrapeRequest,
+)
+from uyecat.app.scan_library import (
+    LibrarySource,
+    ScanLibraryUseCase,
+    ScanRequest,
+)
+from uyecat.app.scrape_artist import (
+    ScrapeArtistUseCase,
+)
+from uyecat.app.scrape_label import (
+    LabelRequest,
+    ScrapeLabelUseCase,
+)
+from uyecat.domain.models import (
+    AlbumGroup,
+    EntityType,
+    SearchPage,
+    TaskEntityRole,
+    TaskKind,
+    TaskStatus,
+)
+from uyecat.domain.ports import (
+    UnitOfWorkFactory,
+)
+from uyecat.infra.spotify.refs import (
+    parse_artist_ref,
+)
+from uyecat_tests.factories import (
     ALBUM_ID,
     ARTIST_ID,
     PLAYLIST_ID,
@@ -18,21 +49,14 @@ from tests.db.factories import (
     make_track,
     sid,
 )
-from uyecat.app.deepen import DeepenRequest, DeepenUseCase
-from uyecat.app.dto import ScrapeRequest
-from uyecat.app.scan_library import LibrarySource, ScanLibraryUseCase, ScanRequest
-from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.app.scrape_label import LabelRequest, ScrapeLabelUseCase
-from uyecat.domain.models import (
-    AlbumGroup,
-    EntityType,
-    SearchPage,
-    TaskEntityRole,
-    TaskKind,
-    TaskStatus,
+from uyecat_tests.fakes import (
+    FakeGateway,
 )
-from uyecat.domain.ports import UnitOfWorkFactory
-from uyecat.infra.db.models import (
+from uyemanager.app.deepen import (
+    DeepenRequest,
+    DeepenUseCase,
+)
+from uyemanager.infra.db.models import (
     AlbumRow,
     PlaylistRow,
     PlaylistTrackRow,
@@ -40,7 +64,6 @@ from uyecat.infra.db.models import (
     TaskRow,
     TrackRow,
 )
-from uyecat.infra.spotify.refs import parse_artist_ref
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

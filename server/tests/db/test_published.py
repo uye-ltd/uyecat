@@ -7,7 +7,11 @@ from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
-from tests.db.test_catalog_build import UPC, discogs_release, spotify_album
+from tests.db.test_catalog_build import (
+    UPC,
+    discogs_release,
+    spotify_album,
+)
 from tests.db.test_catalog_tracks import (
     BURIAL,
     VIEWS,
@@ -21,14 +25,18 @@ from tests.db.test_migrations import (
     run_alembic,
     scratch_dsn,  # noqa: F401  (a fixture)
 )
-from uyecat.domain.bandcamp import BandcampTrack
+from uyecat.domain.bandcamp import (
+    BandcampTrack,
+)
 from uyecat.domain.discogs import (
     DiscogsMaster,
     ReleaseArtist,
     ReleaseFormat,
     ReleaseLabel,
 )
-from uyecat.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
+from uyemanager.infra.db.discogs.repository import (
+    SqlAlchemyDiscogsRepository,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

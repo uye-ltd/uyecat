@@ -5,7 +5,12 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.db.factories import (
+from uyecat.domain.models import (
+    EntityLink,
+    EntityType,
+    TaskEntityRole,
+)
+from uyecat_tests.factories import (
     ALBUM_ID,
     ARTIST_ID,
     make_album,
@@ -15,9 +20,13 @@ from tests.db.factories import (
     make_track,
     sid,
 )
-from uyecat.domain.models import EntityLink, EntityType, TaskEntityRole
-from uyecat.infra.db.models import TaskEntityRow, TaskRow
-from uyecat.infra.db.repository_set import SqlAlchemyRepositories
+from uyemanager.infra.db.models import (
+    TaskEntityRow,
+    TaskRow,
+)
+from uyemanager.infra.db.repository_set import (
+    SqlAlchemyRepositories,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

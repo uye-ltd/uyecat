@@ -1,4 +1,6 @@
-from uyecat.utils.format import get_theme
+from uyemanager.utils.format import (
+    get_theme,
+)
 
 
 def test_get_theme_has_expected_styles() -> None:

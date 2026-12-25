@@ -9,21 +9,46 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from tests.db.factories import make_artist, make_track, sid
-from tests.db.test_catalog_build import UPC, seed_three_sources, spotify_album
-from uyecat.app.build_catalog import BuildCatalogUseCase
+from tests.db.test_catalog_build import (
+    UPC,
+    seed_three_sources,
+    spotify_album,
+)
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampItemType,
     BandcampRelease,
     BandcampTrack,
 )
-from uyecat.domain.catalog import CatalogContent
-from uyecat.domain.models import AlbumType, ArtistCredit, ExternalIds, Image
-from uyecat.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
-from uyecat.infra.db.catalog.repository import SqlAlchemyCatalogStore
-from uyecat.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
-from uyecat.infra.db.repository_set import SqlAlchemyRepositories
+from uyecat.domain.models import (
+    AlbumType,
+    ArtistCredit,
+    ExternalIds,
+    Image,
+)
+from uyecat_tests.factories import (
+    make_artist,
+    make_track,
+    sid,
+)
+from uyemanager.app.build_catalog import (
+    BuildCatalogUseCase,
+)
+from uyemanager.domain.catalog import (
+    CatalogContent,
+)
+from uyemanager.infra.db.bandcamp.repository import (
+    SqlAlchemyBandcampRepository,
+)
+from uyemanager.infra.db.catalog.repository import (
+    SqlAlchemyCatalogStore,
+)
+from uyemanager.infra.db.catalog.uow import (
+    SqlAlchemyCatalogUnitOfWork,
+)
+from uyemanager.infra.db.repository_set import (
+    SqlAlchemyRepositories,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -417,8 +442,8 @@ async def test_results_are_copied_back_while_the_tracks_are_read(
     ids = await track_ids(session)
     assert (expected["tracks"], expected["track_sources"]) == (3, 9)
 
-    monkeypatch.setattr("uyecat.app.catalog_tracks._BATCH", 1)
-    monkeypatch.setattr("uyecat.infra.db.catalog.tracks._PAGE", 2)
+    monkeypatch.setattr("uyemanager.app.catalog_tracks._BATCH", 1)
+    monkeypatch.setattr("uyemanager.infra.db.catalog.tracks._PAGE", 2)
 
     assert await build() == expected
     assert await track_ids(session) == ids

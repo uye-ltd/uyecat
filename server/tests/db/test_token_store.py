@@ -5,8 +5,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from uyecat.infra.db.token_store import SqlAlchemyTokenStore
-from uyecat.infra.spotify.user_auth import UserToken
+from uyecat.infra.spotify.user_auth import (
+    UserToken,
+)
+from uyemanager.infra.db.token_store import (
+    SqlAlchemyTokenStore,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

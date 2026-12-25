@@ -4,10 +4,20 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.db.factories import ARTIST_ID, sid
-from uyecat.domain.models import DataSource, EntityType, SourceId
-from uyecat.infra.db.identity import REGISTRY, IdentityResolver
-from uyecat.infra.db.models import (
+from uyecat.domain.models import (
+    DataSource,
+    EntityType,
+    SourceId,
+)
+from uyecat_tests.factories import (
+    ARTIST_ID,
+    sid,
+)
+from uyemanager.infra.db.identity import (
+    REGISTRY,
+    IdentityResolver,
+)
+from uyemanager.infra.db.models import (
     ArtistExternalIdRow,
     ArtistRow,
     TrackExternalIdRow,

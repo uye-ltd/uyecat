@@ -5,7 +5,14 @@ from typing import Any
 
 import pytest
 
-from uyecat.domain.catalog import (
+from uyecat.domain.labels import (
+    normalize_label,
+)
+from uyecat.domain.normalization import (
+    normalize_artist,
+    strip_disambiguation,
+)
+from uyemanager.domain.catalog import (
     CatalogKind,
     CatalogSource,
     Credit,
@@ -21,9 +28,10 @@ from uyecat.domain.catalog import (
     SourceMaster,
     SourceSnapshot,
 )
-from uyecat.domain.labels import normalize_label
-from uyecat.domain.normalization import normalize_artist, strip_disambiguation
-from uyecat.domain.resolution import Resolution, resolve
+from uyemanager.domain.resolution import (
+    Resolution,
+    resolve,
+)
 
 S, D, B = CatalogSource.spotify, CatalogSource.discogs, CatalogSource.bandcamp
 T = ReleaseType
@@ -100,7 +108,7 @@ class World:
     def resolve(self, *decisions: MatchDecision) -> Resolution:
         return resolve(self.snapshot, decisions)
 
-    def linked_burial(self) -> "World":
+    def linked_burial(self) -> World:
         """Spotify and Discogs know one Burial, proven by a barcode."""
         self.spotify("s-proof", "Burial Proof", "b1=Burial", barcodes=("111",))
         self.discogs("900", "Burial Proof", "77=Burial", barcodes=("111",))

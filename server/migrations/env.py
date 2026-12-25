@@ -6,18 +6,18 @@ from alembic import context
 from sqlalchemy import Connection, pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
-from uyecat.core.settings import get_settings
-from uyecat.infra.db.bandcamp import (
-    models as bandcamp_models,  # noqa: F401  (registers tables)
+from uyemanager.core.settings import (
+    get_settings,
 )
-from uyecat.infra.db.catalog import (
-    models as catalog_models,  # noqa: F401  (registers tables)
+from uyemanager.infra.db.bandcamp import models as bandcamp_models  # noqa: F401  (registers tables)
+from uyemanager.infra.db.catalog import models as catalog_models  # noqa: F401  (registers tables)
+from uyemanager.infra.db.discogs import models as discogs_models  # noqa: F401  (registers tables)
+from uyemanager.infra.db.engine import (
+    report_unavailable,
 )
-from uyecat.infra.db.discogs import (
-    models as discogs_models,  # noqa: F401  (registers tables)
+from uyemanager.infra.db.models import (
+    Base,
 )
-from uyecat.infra.db.engine import report_unavailable
-from uyecat.infra.db.models import Base
 
 config = context.config
 # alembic.ini sets up logging for the `alembic` command. Inside the CLI it is already set up, and

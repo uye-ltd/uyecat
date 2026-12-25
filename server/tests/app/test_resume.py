@@ -7,11 +7,56 @@ import pytest
 
 from tests.app.fakes import (
     FakeCatalogRepository,
-    FakeGateway,
     FakeLibraryGateway,
     FakeUnitOfWork,
 )
-from tests.db.factories import (
+from uyecat.app.dto import (
+    ScrapeRequest,
+)
+from uyecat.app.progress import (
+    NullProgressReporter,
+)
+from uyecat.app.scan_library import (
+    LibrarySource,
+    ScanLibraryUseCase,
+    ScanReport,
+    ScanRequest,
+)
+from uyecat.app.scrape_artist import (
+    ScrapeArtistUseCase,
+)
+from uyecat.app.scrape_bandcamp import (
+    BandcampAccountRequest,
+    BandcampArtistRequest,
+    BandcampLabelRequest,
+    BandcampReleaseRequest,
+)
+from uyecat.app.scrape_label import (
+    LabelReport,
+    LabelRequest,
+    ScrapeLabelUseCase,
+)
+from uyecat.app.stop import (
+    RunLimits,
+    StopController,
+)
+from uyecat.app.task_requests import (
+    TaskResumeError,
+)
+from uyecat.domain.models import (
+    SearchPage,
+    TaskKind,
+    TaskSource,
+    TaskStatus,
+)
+from uyecat.domain.ports import (
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
+from uyecat.infra.spotify.refs import (
+    parse_artist_ref,
+)
+from uyecat_tests.factories import (
     ARTIST_ID,
     GUEST_ID,
     make_album,
@@ -23,35 +68,21 @@ from tests.db.factories import (
     make_track,
     sid,
 )
-from uyecat.app.deepen import DeepenReport, DeepenRequest, DeepenUseCase
-from uyecat.app.dto import ScrapeRequest
-from uyecat.app.progress import NullProgressReporter
-from uyecat.app.resume import (
+from uyecat_tests.fakes import (
+    FakeGateway,
+)
+from uyemanager.app.deepen import (
+    DeepenReport,
+    DeepenRequest,
+    DeepenUseCase,
+)
+from uyemanager.app.resume import (
     BandcampResumeSpec,
     ResumeSpec,
     ResumeTaskUseCase,
     SpotifyResumeReport,
-    TaskResumeError,
     prepare_resume,
 )
-from uyecat.app.scan_library import (
-    LibrarySource,
-    ScanLibraryUseCase,
-    ScanReport,
-    ScanRequest,
-)
-from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.app.scrape_bandcamp import (
-    BandcampAccountRequest,
-    BandcampArtistRequest,
-    BandcampLabelRequest,
-    BandcampReleaseRequest,
-)
-from uyecat.app.scrape_label import LabelReport, LabelRequest, ScrapeLabelUseCase
-from uyecat.app.stop import RunLimits, StopController
-from uyecat.domain.models import SearchPage, TaskKind, TaskSource, TaskStatus
-from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
-from uyecat.infra.spotify.refs import parse_artist_ref
 
 
 @pytest.mark.parametrize(

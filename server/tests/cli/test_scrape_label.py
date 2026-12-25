@@ -5,12 +5,30 @@ import json
 import pytest
 from typer.testing import CliRunner
 
-from tests.app.fakes import FakeCatalogRepository, FakeGateway
-from tests.db.factories import ALBUM_ID, make_album, sid
-from uyecat.cli.app import app
-from uyecat.core.settings import Settings
-from uyecat.domain.models import SearchPage, TaskStatus
-from uyecat.infra.spotify.errors import SpotifyUndocumentedError
+from tests.app.fakes import (
+    FakeCatalogRepository,
+)
+from uyecat.domain.models import (
+    SearchPage,
+    TaskStatus,
+)
+from uyecat.infra.spotify.errors import (
+    SpotifyUndocumentedError,
+)
+from uyecat_tests.factories import (
+    ALBUM_ID,
+    make_album,
+    sid,
+)
+from uyecat_tests.fakes import (
+    FakeGateway,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.core.settings import (
+    Settings,
+)
 
 pytestmark = pytest.mark.usefixtures("context")
 

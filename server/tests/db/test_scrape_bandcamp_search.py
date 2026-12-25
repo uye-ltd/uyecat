@@ -19,9 +19,12 @@ from tests.app.fakes_bandcamp import (
     listed,
     release_url,
 )
-from tests.db import test_scrape_bandcamp as account_case
-from uyecat.app.dto import ScrapeRequest
-from uyecat.app.resume import BandcampResumeSpec, prepare_resume
+from tests.db import (
+    test_scrape_bandcamp as account_case,
+)
+from uyecat.app.dto import (
+    ScrapeRequest,
+)
 from uyecat.app.scrape_bandcamp import (
     SEARCH_RESULT_CAPS,
     BandcampAccountRequest,
@@ -30,7 +33,12 @@ from uyecat.app.scrape_bandcamp import (
     BandcampReport,
     ScrapeBandcampUseCase,
 )
-from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
+from uyecat.app.stop import (
+    NO_LIMITS,
+    RunLimits,
+    StopController,
+    StopReason,
+)
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampEntityType,
@@ -44,15 +52,29 @@ from uyecat.domain.errors import (
     BandcampParseError,
     QuotaExhaustedError,
 )
-from uyecat.domain.models import TaskEntityRole, TaskKind, TaskStatus
-from uyecat.infra.db.bandcamp.models import (
+from uyecat.domain.models import (
+    TaskEntityRole,
+    TaskKind,
+    TaskStatus,
+)
+from uyemanager.app.resume import (
+    BandcampResumeSpec,
+    prepare_resume,
+)
+from uyemanager.infra.db.bandcamp.models import (
     BandcampAccountRow,
     BandcampReleaseRow,
     BandcampTaskEntityRow,
 )
-from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
-from uyecat.infra.db.models import TaskRow
-from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
+from uyemanager.infra.db.bandcamp.uow import (
+    SqlAlchemyBandcampUnitOfWork,
+)
+from uyemanager.infra.db.models import (
+    TaskRow,
+)
+from uyemanager.infra.db.uow import (
+    SqlAlchemyUnitOfWork,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -465,7 +487,7 @@ async def test_an_unknown_name_fails_its_task(
     run_artist: Callable[..., object],
     run_label: Callable[..., object],
     session_factory: async_sessionmaker[AsyncSession],
-    request_factory: type[BandcampArtistRequest] | type[BandcampLabelRequest],
+    request_factory: type[BandcampArtistRequest | BandcampLabelRequest],
     message: str,
 ) -> None:
     world = FakeBandcamp()
@@ -930,7 +952,7 @@ def replace_hits(world: FakeBandcamp, query: str) -> FakeBandcamp:
 @pytest.mark.parametrize("request_type", [BandcampArtistRequest, BandcampLabelRequest])
 async def test_an_unusable_account_url_is_refused_before_a_task_exists(
     session_factory: async_sessionmaker[AsyncSession],
-    request_type: type[BandcampArtistRequest] | type[BandcampLabelRequest],
+    request_type: type[BandcampArtistRequest | BandcampLabelRequest],
 ) -> None:
     world = artist_world()
     request = request_type("Artist Name", account_url="not a url")

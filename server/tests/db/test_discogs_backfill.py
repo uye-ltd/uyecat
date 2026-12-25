@@ -2,15 +2,16 @@
 
 import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any
 
 import pytest
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from uyecat.app.backfill import BackfillReport, DiscogsBackfillUseCase
-from uyecat.app.stop import StopController, StopReason
+from uyecat.app.stop import (
+    StopController,
+    StopReason,
+)
 from uyecat.domain.discogs import (
     DiscogsArtist,
     DiscogsEntityType,
@@ -18,7 +19,15 @@ from uyecat.domain.discogs import (
     DiscogsRawPayload,
     DiscogsRelease,
 )
-from uyecat.infra.db.discogs.models import (
+from uyecat.infra.discogs.gateway import (
+    DiscogsPayloadReader,
+)
+from uyecat_tests.helpers import FIXTURES as RECORDED
+from uyemanager.app.backfill import (
+    BackfillReport,
+    DiscogsBackfillUseCase,
+)
+from uyemanager.infra.db.discogs.models import (
     DiscogsArtistRow,
     DiscogsLabelRow,
     DiscogsRawPayloadRow,
@@ -26,13 +35,16 @@ from uyecat.infra.db.discogs.models import (
     DiscogsReleaseTrackRow,
     DiscogsTaskEntityRow,
 )
-from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from uyecat.infra.db.models import TaskRow
-from uyecat.infra.discogs.gateway import DiscogsPayloadReader
+from uyemanager.infra.db.discogs.uow import (
+    SqlAlchemyDiscogsUnitOfWork,
+)
+from uyemanager.infra.db.models import (
+    TaskRow,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
-FIXTURES = Path(__file__).parents[1] / "fixtures" / "discogs"
+FIXTURES = RECORDED / "discogs"
 RELEASE = 4950798
 FETCHED = datetime(2026, 1, 1, tzinfo=UTC)
 LATER = FETCHED + timedelta(days=1)

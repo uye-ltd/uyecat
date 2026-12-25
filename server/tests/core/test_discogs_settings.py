@@ -1,8 +1,15 @@
 import pytest
 from pydantic import SecretStr
 
-from tests.conftest import make_discogs_settings, make_settings
-from uyecat.core.settings import DiscogsSettings
+from tests.conftest import (
+    make_settings,
+)
+from uyecat.settings import (
+    DiscogsSettings,
+)
+from uyecat_tests.helpers import (
+    make_discogs_settings,
+)
 
 
 def test_defaults() -> None:

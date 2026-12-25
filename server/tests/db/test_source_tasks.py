@@ -17,13 +17,18 @@ from tests.app.fakes_bandcamp import (
     FakeBandcamp,
     release_url,
 )
-from tests.app.fakes_discogs import FakeDiscogsGateway
-from tests.db import test_scrape_bandcamp as bandcamp_case
-from tests.db import test_scrape_discogs as discogs_case
-from tests.db.factories import make_artist, make_task
-from uyecat.app.build_catalog import BuildCatalogUseCase
-from uyecat.app.dto import ScrapeRequest
-from uyecat.app.resume import BandcampResumeSpec, DiscogsResumeSpec, prepare_resume
+from tests.app.fakes_discogs import (
+    FakeDiscogsGateway,
+)
+from tests.db import (
+    test_scrape_bandcamp as bandcamp_case,
+)
+from tests.db import (
+    test_scrape_discogs as discogs_case,
+)
+from uyecat.app.dto import (
+    ScrapeRequest,
+)
 from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
     BandcampArtistRequest,
@@ -32,11 +37,24 @@ from uyecat.app.scrape_bandcamp import (
     BandcampReport,
     ScrapeBandcampUseCase,
 )
-from uyecat.app.scrape_discogs import DiscogsReport, DiscogsRequest, ScrapeDiscogsUseCase
-from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
-from uyecat.app.tasks import RESTARTED
-from uyecat.domain.catalog import CatalogContent
-from uyecat.domain.discogs import DiscogsEntityType, DiscogsTarget
+from uyecat.app.scrape_discogs import (
+    DiscogsReport,
+    DiscogsRequest,
+    ScrapeDiscogsUseCase,
+)
+from uyecat.app.stop import (
+    NO_LIMITS,
+    RunLimits,
+    StopController,
+    StopReason,
+)
+from uyecat.app.tasks import (
+    RESTARTED,
+)
+from uyecat.domain.discogs import (
+    DiscogsEntityType,
+    DiscogsTarget,
+)
 from uyecat.domain.errors import (
     BandcampBlockedError,
     BandcampError,
@@ -55,17 +73,56 @@ from uyecat.domain.models import (
     TaskSource,
     TaskStatus,
 )
-from uyecat.infra.db.bandcamp.models import BandcampTaskEntityRow
-from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
-from uyecat.infra.db.catalog.repository import SqlAlchemyCatalogStore
-from uyecat.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
-from uyecat.infra.db.discogs.models import DiscogsReleaseRow, DiscogsTaskEntityRow
-from uyecat.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
-from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from uyecat.infra.db.models import TaskEntityRow, TaskRow
-from uyecat.infra.db.repository_set import SqlAlchemyRepositories
-from uyecat.infra.db.source_provenance import SqlSourceProvenance
-from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
+from uyecat_tests.factories import (
+    make_artist,
+    make_task,
+)
+from uyemanager.app.build_catalog import (
+    BuildCatalogUseCase,
+)
+from uyemanager.app.resume import (
+    BandcampResumeSpec,
+    DiscogsResumeSpec,
+    prepare_resume,
+)
+from uyemanager.domain.catalog import (
+    CatalogContent,
+)
+from uyemanager.infra.db.bandcamp.models import (
+    BandcampTaskEntityRow,
+)
+from uyemanager.infra.db.bandcamp.uow import (
+    SqlAlchemyBandcampUnitOfWork,
+)
+from uyemanager.infra.db.catalog.repository import (
+    SqlAlchemyCatalogStore,
+)
+from uyemanager.infra.db.catalog.uow import (
+    SqlAlchemyCatalogUnitOfWork,
+)
+from uyemanager.infra.db.discogs.models import (
+    DiscogsReleaseRow,
+    DiscogsTaskEntityRow,
+)
+from uyemanager.infra.db.discogs.repository import (
+    SqlAlchemyDiscogsRepository,
+)
+from uyemanager.infra.db.discogs.uow import (
+    SqlAlchemyDiscogsUnitOfWork,
+)
+from uyemanager.infra.db.models import (
+    TaskEntityRow,
+    TaskRow,
+)
+from uyemanager.infra.db.repository_set import (
+    SqlAlchemyRepositories,
+)
+from uyemanager.infra.db.source_provenance import (
+    SqlSourceProvenance,
+)
+from uyemanager.infra.db.uow import (
+    SqlAlchemyUnitOfWork,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

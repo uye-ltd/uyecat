@@ -6,9 +6,10 @@ import pytest
 from sqlalchemy import event, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from tests.bandcamp.conftest import FROZEN_NOW, document
-from uyecat.app.backfill import BandcampBackfillUseCase
-from uyecat.app.stop import StopController, StopReason
+from uyecat.app.stop import (
+    StopController,
+    StopReason,
+)
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampDocument,
@@ -17,17 +18,32 @@ from uyecat.domain.bandcamp import (
     BandcampRawPayload,
     BandcampRelease,
 )
-from uyecat.infra.bandcamp.parser import HtmlBandcampParser
-from uyecat.infra.db.bandcamp.models import (
+from uyecat.infra.bandcamp.parser import (
+    HtmlBandcampParser,
+)
+from uyecat_tests.bandcamp.conftest import (
+    FROZEN_NOW,
+    document,
+)
+from uyemanager.app.backfill import (
+    BandcampBackfillUseCase,
+)
+from uyemanager.infra.db.bandcamp.models import (
     BandcampAccountRow,
     BandcampRawPayloadRow,
     BandcampReleaseRow,
     BandcampTaskEntityRow,
     BandcampTrackRow,
 )
-from uyecat.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
-from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
-from uyecat.infra.db.models import TaskRow
+from uyemanager.infra.db.bandcamp.repository import (
+    SqlAlchemyBandcampRepository,
+)
+from uyemanager.infra.db.bandcamp.uow import (
+    SqlAlchemyBandcampUnitOfWork,
+)
+from uyemanager.infra.db.models import (
+    TaskRow,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

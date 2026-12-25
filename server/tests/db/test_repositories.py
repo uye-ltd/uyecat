@@ -7,24 +7,9 @@ import pytest
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.db.factories import (
-    ALBUM_ID,
-    ARTIST_ID,
-    GUEST_ID,
-    PLAYLIST_ID,
-    TRACK_ID,
-    make_album,
-    make_artist,
-    make_artist_credit,
-    make_link,
-    make_playlist,
-    make_playlist_track,
-    make_raw_payload,
-    make_task,
-    make_track,
-    sid,
+from uyecat.app.tasks import (
+    commit_progress,
 )
-from uyecat.app.tasks import commit_progress
 from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     Album,
@@ -44,8 +29,34 @@ from uyecat.domain.models import (
     TaskListFilter,
     TaskStatus,
 )
-from uyecat.domain.ports import UnitOfWorkFactory
-from uyecat.infra.db.models import (
+from uyecat.domain.ports import (
+    UnitOfWorkFactory,
+)
+from uyecat.infra.spotify.mappers import (
+    to_track,
+)
+from uyecat.infra.spotify.schemas import (
+    SimplifiedTrackSchema,
+    TrackSchema,
+)
+from uyecat_tests.factories import (
+    ALBUM_ID,
+    ARTIST_ID,
+    GUEST_ID,
+    PLAYLIST_ID,
+    TRACK_ID,
+    make_album,
+    make_artist,
+    make_artist_credit,
+    make_link,
+    make_playlist,
+    make_playlist_track,
+    make_raw_payload,
+    make_task,
+    make_track,
+    sid,
+)
+from uyemanager.infra.db.models import (
     AlbumArtistRow,
     AlbumCopyrightRow,
     AlbumExternalIdRow,
@@ -62,10 +73,12 @@ from uyecat.infra.db.models import (
     TrackExternalIdRow,
     TrackRow,
 )
-from uyecat.infra.db.repository_set import SqlAlchemyRepositories
-from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
-from uyecat.infra.spotify.mappers import to_track
-from uyecat.infra.spotify.schemas import SimplifiedTrackSchema, TrackSchema
+from uyemanager.infra.db.repository_set import (
+    SqlAlchemyRepositories,
+)
+from uyemanager.infra.db.uow import (
+    SqlAlchemyUnitOfWork,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

@@ -1,8 +1,15 @@
 import pytest
 from pydantic import ValidationError
 
-from tests.conftest import make_bandcamp_settings, make_settings
-from uyecat.core.settings import BandcampSettings
+from tests.conftest import (
+    make_settings,
+)
+from uyecat.settings import (
+    BandcampSettings,
+)
+from uyecat_tests.helpers import (
+    make_bandcamp_settings,
+)
 
 
 def test_defaults() -> None:

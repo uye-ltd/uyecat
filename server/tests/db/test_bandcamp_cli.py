@@ -13,11 +13,25 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import create_async_engine
 from typer.testing import CliRunner
 
-from tests.bandcamp.conftest import load
-from tests.conftest import make_bandcamp_settings, make_settings
-from uyecat.cli.app import app
-from uyecat.core.settings import DbSettings, Settings
-from uyecat.infra.db.models import Base
+from tests.conftest import (
+    make_settings,
+)
+from uyecat_tests.bandcamp.conftest import (
+    load,
+)
+from uyecat_tests.helpers import (
+    make_bandcamp_settings,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.core.settings import (
+    DbSettings,
+    Settings,
+)
+from uyemanager.infra.db.models import (
+    Base,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -164,7 +178,7 @@ def database(migrated_database: str, monkeypatch: pytest.MonkeyPatch) -> str:
         discogs=settings.discogs,
         bandcamp=make_bandcamp_settings(requests_per_second=1000.0, timeout=5.0),
     )
-    monkeypatch.setattr("uyecat.cli.runner.get_settings", lambda: patched)
+    monkeypatch.setattr("uyemanager.cli.runner.get_settings", lambda: patched)
     return migrated_database
 
 

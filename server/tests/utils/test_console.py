@@ -1,7 +1,11 @@
 import pytest
 from rich.console import Console
 
-from uyecat.utils.console import ConsoleConfig, get_console, get_error_console
+from uyemanager.utils.console import (
+    ConsoleConfig,
+    get_console,
+    get_error_console,
+)
 
 _DEFAULT_TAB_SIZE = 8
 _CONSOLE_WIDTH = 120

@@ -8,10 +8,19 @@ from sqlalchemy import make_url, text
 from sqlalchemy.exc import DBAPIError
 from typer.testing import CliRunner
 
-from uyecat.cli.app import app
-from uyecat.core.settings import DbSettings, get_settings
-from uyecat.domain.errors import DatabaseUnavailableError
-from uyecat.infra.db.engine import create_engine
+from uyecat.domain.errors import (
+    DatabaseUnavailableError,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.core.settings import (
+    DbSettings,
+    get_settings,
+)
+from uyemanager.infra.db.engine import (
+    create_engine,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

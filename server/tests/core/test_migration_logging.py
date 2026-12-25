@@ -6,7 +6,9 @@ import logging
 from alembic import command
 from alembic.config import Config
 
-from uyecat.utils.misc import find_project_root
+from uyemanager.utils.misc import (
+    find_project_root,
+)
 
 
 def test_a_migration_leaves_the_applications_logging_alone(

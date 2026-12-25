@@ -14,8 +14,13 @@ from urllib.parse import urlsplit
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from tests.conftest import load_fixture
-from tests.db.factories import ALBUM_ID, ARTIST_ID
+from uyecat_tests.factories import (
+    ALBUM_ID,
+    ARTIST_ID,
+)
+from uyecat_tests.helpers import (
+    load_fixture,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -83,7 +88,7 @@ async def test_cli_scrape_resume_and_backfill(
         process = await asyncio.create_subprocess_exec(
             sys.executable,
             "-c",
-            "from uyecat.main import main; main()",
+            "from uyemanager.main import main; main()",
             "--output-format",
             "json",
             *args,

@@ -9,14 +9,36 @@ import pytest
 from sqlalchemy import Table, event, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from tests.db.conftest import TABLES
-from tests.db.factories import make_album, make_artist, make_raw_payload, make_track, sid
-from uyecat.app.backfill import BackfillUseCase
-from uyecat.domain.models import EntityType, RawPayload
-from uyecat.domain.ports import UnitOfWorkFactory
-from uyecat.infra.db.identity import REGISTRY
-from uyecat.infra.db.models import Base, GenreRow
-from uyecat.infra.spotify.decoder import SpotifyPayloadDecoder
+from tests.db.conftest import (
+    TABLES,
+)
+from uyecat.domain.models import (
+    EntityType,
+    RawPayload,
+)
+from uyecat.domain.ports import (
+    UnitOfWorkFactory,
+)
+from uyecat.infra.spotify.decoder import (
+    SpotifyPayloadDecoder,
+)
+from uyecat_tests.factories import (
+    make_album,
+    make_artist,
+    make_raw_payload,
+    make_track,
+    sid,
+)
+from uyemanager.app.backfill import (
+    BackfillUseCase,
+)
+from uyemanager.infra.db.identity import (
+    REGISTRY,
+)
+from uyemanager.infra.db.models import (
+    Base,
+    GenreRow,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

@@ -1,4 +1,6 @@
-from uyecat.utils.emoji import Emoji
+from uyemanager.utils.emoji import (
+    Emoji,
+)
 
 
 def test_emoji_values() -> None:

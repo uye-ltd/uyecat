@@ -2,18 +2,24 @@ import pytest
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import make_url
 
-from tests.conftest import make_api_settings
-from uyecat.core.settings import (
+from uyecat.domain.models import (
+    AlbumGroup,
+)
+from uyecat.settings import (
+    ApiSettings,
+)
+from uyecat_tests.helpers import (
+    make_api_settings,
+)
+from uyemanager.core.settings import (
     DEFAULT_ALBUM_GROUPS,
     DEFAULT_INCLUDE_GROUPS,
-    ApiSettings,
     DbSettings,
     ScrapeSettings,
     get_settings,
     parse_album_groups,
     settings_for_market,
 )
-from uyecat.domain.models import AlbumGroup
 
 
 def db_settings(**overrides: object) -> DbSettings:

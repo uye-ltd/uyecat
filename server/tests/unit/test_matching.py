@@ -1,7 +1,11 @@
 import pytest
 
-from uyecat.domain.catalog import CatalogSource, ReleaseType, SourceKey
-from uyecat.domain.matching import (
+from uyemanager.domain.catalog import (
+    CatalogSource,
+    ReleaseType,
+    SourceKey,
+)
+from uyemanager.domain.matching import (
     Verdict,
     Work,
     YearFit,
@@ -14,7 +18,9 @@ from uyecat.domain.matching import (
     year_of,
     years_agree,
 )
-from uyecat.domain.versions import parse_title
+from uyemanager.domain.versions import (
+    parse_title,
+)
 
 T = ReleaseType
 

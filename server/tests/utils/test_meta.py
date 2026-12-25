@@ -1,6 +1,10 @@
 import re
 
-from uyecat.utils.meta import Meta, MetaDict, get_project_meta
+from uyemanager.utils.meta import (
+    Meta,
+    MetaDict,
+    get_project_meta,
+)
 
 
 def test_fallback_meta() -> None:

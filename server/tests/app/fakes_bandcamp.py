@@ -23,7 +23,10 @@ from uyecat.domain.bandcamp import (
     BandcampTrack,
     ListedRelease,
 )
-from uyecat.domain.errors import BandcampNotFoundError, BandcampParseError
+from uyecat.domain.errors import (
+    BandcampNotFoundError,
+    BandcampParseError,
+)
 
 ALBUM = BandcampItemType.album
 TRACK = BandcampItemType.track

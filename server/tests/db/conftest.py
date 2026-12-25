@@ -21,15 +21,28 @@ from sqlalchemy.ext.asyncio import (
 )
 from testcontainers.community.postgres import PostgresContainer
 
-from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
-from uyecat.infra.db.bandcamp import models as _bandcamp_models  # noqa: F401
-from uyecat.infra.db.catalog import models as _catalog_models  # noqa: F401
-from uyecat.infra.db.discogs import models as _discogs_models  # noqa: F401
-from uyecat.infra.db.engine import create_session_factory
-from uyecat.infra.db.models import Base
-from uyecat.infra.db.repository_set import SqlAlchemyRepositories
-from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
-from uyecat.utils.misc import find_project_root
+from uyecat.domain.ports import (
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
+from uyemanager.infra.db.bandcamp import models as _bandcamp_models  # noqa: F401
+from uyemanager.infra.db.catalog import models as _catalog_models  # noqa: F401
+from uyemanager.infra.db.discogs import models as _discogs_models  # noqa: F401
+from uyemanager.infra.db.engine import (
+    create_session_factory,
+)
+from uyemanager.infra.db.models import (
+    Base,
+)
+from uyemanager.infra.db.repository_set import (
+    SqlAlchemyRepositories,
+)
+from uyemanager.infra.db.uow import (
+    SqlAlchemyUnitOfWork,
+)
+from uyemanager.utils.misc import (
+    find_project_root,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -42,7 +55,9 @@ def postgres_dsn() -> Iterator[str]:
     if external:
         yield external
         return
-    with PostgresContainer("postgres:17-alpine") as container:
+    with PostgresContainer(
+        os.environ.get("UYECAT_TEST_DB_IMAGE", "postgres:18-alpine")
+    ) as container:
         host = container.get_container_host_ip()
         port = container.get_exposed_port(5432)
         yield (

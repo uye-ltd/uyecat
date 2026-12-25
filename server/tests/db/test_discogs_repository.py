@@ -24,7 +24,7 @@ from uyecat.domain.discogs import (
     ReleaseLabel,
     ReleaseTrack,
 )
-from uyecat.infra.db.discogs.models import (
+from uyemanager.infra.db.discogs.models import (
     DiscogsArtistRow,
     DiscogsRawPayloadRow,
     DiscogsReleaseArtistRow,
@@ -32,9 +32,15 @@ from uyecat.infra.db.discogs.models import (
     DiscogsReleaseLabelRow,
     DiscogsReleaseRow,
 )
-from uyecat.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
-from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from uyecat.infra.db.models import ArtistRow
+from uyemanager.infra.db.discogs.repository import (
+    SqlAlchemyDiscogsRepository,
+)
+from uyemanager.infra.db.discogs.uow import (
+    SqlAlchemyDiscogsUnitOfWork,
+)
+from uyemanager.infra.db.models import (
+    ArtistRow,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

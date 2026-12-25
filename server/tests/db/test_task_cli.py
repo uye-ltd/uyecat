@@ -13,25 +13,73 @@ import structlog
 from sqlalchemy.ext.asyncio import create_async_engine
 from typer.testing import CliRunner
 
-from tests.app.fakes_bandcamp import ACCOUNT_URL, FakeBandcamp
-from tests.app.fakes_discogs import FakeDiscogsGateway
-from tests.conftest import make_discogs_settings, make_settings
-from tests.db import test_scrape_bandcamp as bandcamp_case
-from tests.db import test_scrape_discogs as discogs_case
-from tests.db.factories import make_task
-from tests.db.test_bandcamp_cli import _reset
-from uyecat.app.stop import NO_LIMITS, RunLimits, StopController
-from uyecat.cli.app import app
-from uyecat.core.container import BandcampContext, DiscogsContext
-from uyecat.core.container import discogs_context as real_discogs_context
-from uyecat.core.settings import DbSettings, Settings
-from uyecat.domain.errors import ScraperError
-from uyecat.domain.models import TaskKind, TaskSource, TaskStatus
-from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
-from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from uyecat.infra.db.engine import create_session_factory
-from uyecat.infra.db.repository_set import SqlAlchemyRepositories
-from uyecat.infra.discogs.gateway import DiscogsPayloadReader
+from tests.app.fakes_bandcamp import (
+    ACCOUNT_URL,
+    FakeBandcamp,
+)
+from tests.app.fakes_discogs import (
+    FakeDiscogsGateway,
+)
+from tests.conftest import (
+    make_settings,
+)
+from tests.db import (
+    test_scrape_bandcamp as bandcamp_case,
+)
+from tests.db import (
+    test_scrape_discogs as discogs_case,
+)
+from tests.db.test_bandcamp_cli import (
+    _reset,
+)
+from uyecat.app.stop import (
+    NO_LIMITS,
+    RunLimits,
+    StopController,
+)
+from uyecat.domain.errors import (
+    ScraperError,
+)
+from uyecat.domain.models import (
+    TaskKind,
+    TaskSource,
+    TaskStatus,
+)
+from uyecat.infra.discogs.gateway import (
+    DiscogsPayloadReader,
+)
+from uyecat_tests.factories import (
+    make_task,
+)
+from uyecat_tests.helpers import (
+    make_discogs_settings,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.core.container import (
+    BandcampContext,
+    DiscogsContext,
+)
+from uyemanager.core.container import (
+    discogs_context as real_discogs_context,
+)
+from uyemanager.core.settings import (
+    DbSettings,
+    Settings,
+)
+from uyemanager.infra.db.bandcamp.uow import (
+    SqlAlchemyBandcampUnitOfWork,
+)
+from uyemanager.infra.db.discogs.uow import (
+    SqlAlchemyDiscogsUnitOfWork,
+)
+from uyemanager.infra.db.engine import (
+    create_session_factory,
+)
+from uyemanager.infra.db.repository_set import (
+    SqlAlchemyRepositories,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -104,9 +152,9 @@ def database(
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("a command tried to send an HTTP request")
 
-    monkeypatch.setattr("uyecat.cli.runner.get_settings", lambda: settings)
-    monkeypatch.setattr("uyecat.cli.runner.discogs_context", discogs_context)
-    monkeypatch.setattr("uyecat.cli.runner.bandcamp_context", bandcamp_context)
+    monkeypatch.setattr("uyemanager.cli.runner.get_settings", lambda: settings)
+    monkeypatch.setattr("uyemanager.cli.runner.discogs_context", discogs_context)
+    monkeypatch.setattr("uyemanager.cli.runner.bandcamp_context", bandcamp_context)
     monkeypatch.setattr(httpx.AsyncClient, "send", refuse)
     return migrated_database
 
@@ -179,8 +227,8 @@ def test_without_a_token_no_discogs_task_is_created_or_reopened(
         discogs=base.discogs,
         bandcamp=base.bandcamp,
     )
-    monkeypatch.setattr("uyecat.cli.runner.get_settings", lambda: settings)
-    monkeypatch.setattr("uyecat.cli.runner.discogs_context", real_discogs_context)
+    monkeypatch.setattr("uyemanager.cli.runner.get_settings", lambda: settings)
+    monkeypatch.setattr("uyemanager.cli.runner.discogs_context", real_discogs_context)
 
     for command in (["discogs", "artist", "1"], ["task", "resume", str(task_id)]):
         assert "UYECAT_DISCOGS_TOKEN" in cli(*command, code=1)

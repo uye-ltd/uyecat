@@ -12,26 +12,19 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from typer.testing import CliRunner
 
-from tests.conftest import make_settings
-from tests.db.factories import make_album, make_artist, make_link, make_track, sid
-from uyecat.app.build_catalog import BuildCatalogUseCase
-from uyecat.app.stop import StopController, StopReason
-from uyecat.cli.app import app
-from uyecat.core.settings import DbSettings, Settings
+from tests.conftest import (
+    make_settings,
+)
+from uyecat.app.stop import (
+    StopController,
+    StopReason,
+)
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampItemType,
     BandcampRelease,
     BandcampTrack,
     ListedRelease,
-)
-from uyecat.domain.catalog import (
-    CatalogContent,
-    CatalogKind,
-    CatalogSource,
-    Decision,
-    MatchDecision,
-    SourceKey,
 )
 from uyecat.domain.discogs import (
     DiscogsArtist,
@@ -44,11 +37,49 @@ from uyecat.domain.discogs import (
     ReleaseIdentifier,
     ReleaseLabel,
 )
-from uyecat.domain.discogs import ListedRelease as DiscogsListed
-from uyecat.domain.errors import CatalogBuildError, CatalogBusyError
-from uyecat.domain.models import AlbumGroup, AlbumType, ArtistCredit, ExternalIds, Image
-from uyecat.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
-from uyecat.infra.db.catalog.models import (
+from uyecat.domain.discogs import (
+    ListedRelease as DiscogsListed,
+)
+from uyecat.domain.errors import (
+    CatalogBuildError,
+    CatalogBusyError,
+)
+from uyecat.domain.models import (
+    AlbumGroup,
+    AlbumType,
+    ArtistCredit,
+    ExternalIds,
+    Image,
+)
+from uyecat_tests.factories import (
+    make_album,
+    make_artist,
+    make_link,
+    make_track,
+    sid,
+)
+from uyemanager.app.build_catalog import (
+    BuildCatalogUseCase,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.core.settings import (
+    DbSettings,
+    Settings,
+)
+from uyemanager.domain.catalog import (
+    CatalogContent,
+    CatalogKind,
+    CatalogSource,
+    Decision,
+    MatchDecision,
+    SourceKey,
+)
+from uyemanager.infra.db.bandcamp.repository import (
+    SqlAlchemyBandcampRepository,
+)
+from uyemanager.infra.db.catalog.models import (
     CATALOG_SCHEMA,
     CatalogArtistLinkRow,
     CatalogArtistRow,
@@ -62,11 +93,22 @@ from uyecat.infra.db.catalog.models import (
     CatalogReleaseLinkRow,
     CatalogReleaseRow,
 )
-from uyecat.infra.db.catalog.repository import SqlAlchemyCatalogStore
-from uyecat.infra.db.catalog.uow import SqlAlchemyCatalogUnitOfWork
-from uyecat.infra.db.discogs.repository import SqlAlchemyDiscogsRepository
-from uyecat.infra.db.models import OPS_SCHEMA, Base
-from uyecat.infra.db.repository_set import SqlAlchemyRepositories
+from uyemanager.infra.db.catalog.repository import (
+    SqlAlchemyCatalogStore,
+)
+from uyemanager.infra.db.catalog.uow import (
+    SqlAlchemyCatalogUnitOfWork,
+)
+from uyemanager.infra.db.discogs.repository import (
+    SqlAlchemyDiscogsRepository,
+)
+from uyemanager.infra.db.models import (
+    OPS_SCHEMA,
+    Base,
+)
+from uyemanager.infra.db.repository_set import (
+    SqlAlchemyRepositories,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -662,7 +704,7 @@ def test_the_command_prints_counters_only_and_stays_offline(
         discogs=settings.discogs,
         bandcamp=settings.bandcamp,
     )
-    monkeypatch.setattr("uyecat.cli.runner.get_settings", lambda: patched)
+    monkeypatch.setattr("uyemanager.cli.runner.get_settings", lambda: patched)
 
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("catalog build tried to send an HTTP request")

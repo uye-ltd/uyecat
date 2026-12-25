@@ -1,8 +1,14 @@
 import pytest
 
-from uyecat.domain.catalog import CatalogKind, CatalogSource, SourceKey
-from uyecat.domain.errors import InvalidSourceKeyError
-from uyecat.domain.source_keys import (
+from uyecat.domain.errors import (
+    InvalidSourceKeyError,
+)
+from uyemanager.domain.catalog import (
+    CatalogKind,
+    CatalogSource,
+    SourceKey,
+)
+from uyemanager.domain.source_keys import (
     format_source_key,
     parse_source_key,
     source_url,

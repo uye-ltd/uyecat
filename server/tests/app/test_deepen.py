@@ -8,33 +8,26 @@ import pytest
 
 from tests.app.fakes import (
     FakeCatalogRepository,
-    FakeGateway,
     FakeUnitOfWork,
 )
-from tests.db.factories import (
-    ALBUM_ID,
-    ARTIST_ID,
-    GUEST_ID,
-    QUOTA_RESETS_AT,
-    TRACK_ID,
-    make_album,
-    make_artist,
-    make_link,
-    make_quota_error,
-    make_track,
-    sid,
+from uyecat.app.estimates import (
+    DEFAULT_READ_RATES,
+    ReadRates,
 )
-from uyecat.app.deepen import (
-    ALL_SOURCES,
-    DeepenRequest,
-    DeepenSource,
-    DeepenUseCase,
-    kinds_for,
+from uyecat.app.scrape_artist import (
+    ScrapeArtistUseCase,
 )
-from uyecat.app.queries import DEFAULT_READ_RATES, ReadRates
-from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, RunLimits, StopController, StopReason
-from uyecat.domain.errors import ArtistNotFoundError, CatalogUnavailableError, NotAuthorizedError
+from uyecat.app.stop import (
+    MAX_CONSECUTIVE_FAILURES,
+    RunLimits,
+    StopController,
+    StopReason,
+)
+from uyecat.domain.errors import (
+    ArtistNotFoundError,
+    CatalogUnavailableError,
+    NotAuthorizedError,
+)
 from uyecat.domain.models import (
     DEFAULT_CATALOG_PROFILE,
     AlbumGroup,
@@ -48,8 +41,36 @@ from uyecat.domain.models import (
     TaskKind,
     TaskStatus,
 )
-from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
-from uyecat.infra.spotify.refs import parse_artist_ref
+from uyecat.domain.ports import (
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
+from uyecat.infra.spotify.refs import (
+    parse_artist_ref,
+)
+from uyecat_tests.factories import (
+    ALBUM_ID,
+    ARTIST_ID,
+    GUEST_ID,
+    QUOTA_RESETS_AT,
+    TRACK_ID,
+    make_album,
+    make_artist,
+    make_link,
+    make_quota_error,
+    make_track,
+    sid,
+)
+from uyecat_tests.fakes import (
+    FakeGateway,
+)
+from uyemanager.app.deepen import (
+    ALL_SOURCES,
+    DeepenRequest,
+    DeepenSource,
+    DeepenUseCase,
+    kinds_for,
+)
 
 NOW = datetime(2026, 9, 20, tzinfo=UTC)
 

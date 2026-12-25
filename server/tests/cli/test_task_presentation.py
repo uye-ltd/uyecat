@@ -2,9 +2,18 @@
 
 import pytest
 
-from tests.db.factories import make_task
-from uyecat.cli.presentation.show import render_task, task_payload
-from uyecat.domain.models import TaskKind, TaskSource, TaskSummary
+from uyecat.domain.models import (
+    TaskKind,
+    TaskSource,
+    TaskSummary,
+)
+from uyecat_tests.factories import (
+    make_task,
+)
+from uyemanager.cli.presentation.show import (
+    render_task,
+    task_payload,
+)
 
 
 def test_the_stored_search_results_are_shown_as_a_count(

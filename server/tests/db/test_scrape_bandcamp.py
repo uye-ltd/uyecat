@@ -19,15 +19,21 @@ from tests.app.fakes_bandcamp import (
     listed,
     release_url,
 )
-from uyecat.app.dto import ScrapeRequest
-from uyecat.app.resume import BandcampResumeSpec, prepare_resume
+from uyecat.app.dto import (
+    ScrapeRequest,
+)
 from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
     BandcampReleaseRequest,
     BandcampReport,
     ScrapeBandcampUseCase,
 )
-from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
+from uyecat.app.stop import (
+    NO_LIMITS,
+    RunLimits,
+    StopController,
+    StopReason,
+)
 from uyecat.domain.bandcamp import (
     BandcampAccount,
     BandcampDocument,
@@ -41,8 +47,14 @@ from uyecat.domain.errors import (
     BandcampRedirectError,
     QuotaExhaustedError,
 )
-from uyecat.domain.models import TaskStatus
-from uyecat.infra.db.bandcamp.models import (
+from uyecat.domain.models import (
+    TaskStatus,
+)
+from uyemanager.app.resume import (
+    BandcampResumeSpec,
+    prepare_resume,
+)
+from uyemanager.infra.db.bandcamp.models import (
     BandcampAccountRow,
     BandcampListingRow,
     BandcampRawPayloadRow,
@@ -50,9 +62,15 @@ from uyecat.infra.db.bandcamp.models import (
     BandcampReleaseTagRow,
     BandcampTrackRow,
 )
-from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
-from uyecat.infra.db.models import Base
-from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
+from uyemanager.infra.db.bandcamp.uow import (
+    SqlAlchemyBandcampUnitOfWork,
+)
+from uyemanager.infra.db.models import (
+    Base,
+)
+from uyemanager.infra.db.uow import (
+    SqlAlchemyUnitOfWork,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

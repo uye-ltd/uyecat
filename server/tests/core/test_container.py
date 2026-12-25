@@ -3,19 +3,51 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import SecretStr
 
-from tests.app.fakes import FakeTokenStore
-from tests.conftest import make_discogs_settings, make_settings
-from uyecat.core.container import AuthMode, app_context, discogs_context
-from uyecat.core.settings import Settings
-from uyecat.domain.discogs_ports import DiscogsGateway
-from uyecat.domain.ports import CatalogGateway, CatalogRepository
-from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
-from uyecat.infra.discogs.errors import DiscogsAuthError
-from uyecat.infra.discogs.gateway import DiscogsApiGateway
-from uyecat.infra.spotify.errors import SpotifyAuthError
-from uyecat.infra.spotify.gateway import SpotifyCatalogGateway
-from uyecat.infra.spotify.user_auth import UserToken
+from tests.conftest import (
+    make_settings,
+)
+from uyecat.domain.discogs_ports import (
+    DiscogsGateway,
+)
+from uyecat.domain.ports import (
+    CatalogGateway,
+    CatalogRepository,
+)
+from uyecat.infra.discogs.errors import (
+    DiscogsAuthError,
+)
+from uyecat.infra.discogs.gateway import (
+    DiscogsApiGateway,
+)
+from uyecat.infra.spotify.errors import (
+    SpotifyAuthError,
+)
+from uyecat.infra.spotify.gateway import (
+    SpotifyCatalogGateway,
+)
+from uyecat.infra.spotify.user_auth import (
+    UserToken,
+)
+from uyecat_tests.fakes import (
+    FakeTokenStore,
+)
+from uyecat_tests.helpers import (
+    make_discogs_settings,
+)
+from uyemanager.core.container import (
+    AuthMode,
+    app_context,
+    discogs_context,
+)
+from uyemanager.core.settings import (
+    Settings,
+)
+from uyemanager.infra.db.discogs.uow import (
+    SqlAlchemyDiscogsUnitOfWork,
+)
+from uyemanager.infra.db.uow import (
+    SqlAlchemyUnitOfWork,
+)
 
 
 @pytest.fixture
@@ -46,7 +78,7 @@ async def test_a_user_context_needs_a_login_even_without_scopes(
     """Otherwise the run finds out on its first request, when its task exists already."""
     settings = make_settings(client_id="client")
     store = FakeTokenStore()
-    monkeypatch.setattr("uyecat.core.container.SqlAlchemyTokenStore", lambda _: store)
+    monkeypatch.setattr("uyemanager.core.container.SqlAlchemyTokenStore", lambda _: store)
 
     with pytest.raises(SpotifyAuthError, match=r"not logged in; run `uyecat auth login --scope \S"):
         async with app_context(settings, auth=AuthMode.user):

@@ -1,7 +1,9 @@
 from pathlib import Path
 
-import uyecat.utils.misc as _misc_module
-from uyecat.utils.misc import find_project_root
+import uyemanager.utils.misc as _misc_module
+from uyemanager.utils.misc import (
+    find_project_root,
+)
 
 
 def test_find_project_root_contains_pyproject_toml() -> None:

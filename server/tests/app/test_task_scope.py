@@ -4,8 +4,18 @@ from uuid import uuid4
 
 import pytest
 
-from tests.app.fakes import FakeCatalogRepository
-from tests.db.factories import (
+from tests.app.fakes import (
+    FakeCatalogRepository,
+)
+from uyecat.domain.models import (
+    EntityLink,
+    EntityType,
+    TaskEntityRole,
+)
+from uyecat.domain.ports import (
+    CatalogRepository,
+)
+from uyecat_tests.factories import (
     ALBUM_ID,
     ARTIST_ID,
     GUEST_ID,
@@ -18,9 +28,9 @@ from tests.db.factories import (
     make_track,
     sid,
 )
-from uyecat.app.task_scope import TaskScopedCatalogRepository
-from uyecat.domain.models import EntityLink, EntityType, TaskEntityRole
-from uyecat.domain.ports import CatalogRepository
+from uyemanager.app.task_scope import (
+    TaskScopedCatalogRepository,
+)
 
 TASK_ID = uuid4()
 

@@ -7,15 +7,21 @@ from typing import Any
 import pytest
 from pydantic_settings import BaseSettings
 
-from uyecat.core.settings import (
+from uyecat.settings import (
     ApiSettings,
     BandcampSettings,
-    DbSettings,
     DiscogsSettings,
+)
+from uyemanager.core.settings import (
+    DbSettings,
     ScrapeSettings,
 )
-from uyecat.utils.console import ConsoleConfig
-from uyecat.utils.log import LogConfig
+from uyemanager.utils.console import (
+    ConsoleConfig,
+)
+from uyemanager.utils.log import (
+    LogConfig,
+)
 
 ENV_EXAMPLE = Path(__file__).parents[2] / ".env.example"
 

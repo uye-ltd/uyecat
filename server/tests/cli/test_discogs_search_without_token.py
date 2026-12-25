@@ -3,9 +3,15 @@
 import respx
 from typer.testing import CliRunner
 
-from tests.conftest import make_settings
-from uyecat.cli.app import app
-from uyecat.cli.runner import run_with_discogs
+from tests.conftest import (
+    make_settings,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.cli.runner import (
+    run_with_discogs,
+)
 
 
 @respx.mock
@@ -15,7 +21,7 @@ def test_search_without_a_token_exits_one_before_any_request(
     route = respx.get("https://api.discogs.com/database/search")
     settings = make_settings()
     monkeypatch.setattr(  # type: ignore[attr-defined]
-        "uyecat.cli.runner.get_settings", lambda: settings
+        "uyemanager.cli.runner.get_settings", lambda: settings
     )
 
     result = runner.invoke(app, ["discogs", "search", "artist", "aphex"])

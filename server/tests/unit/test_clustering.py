@@ -1,7 +1,14 @@
 import itertools
 
-from uyecat.domain.catalog import CatalogSource, MatchMethod, SourceKey
-from uyecat.domain.clustering import Clusters, Edge
+from uyemanager.domain.catalog import (
+    CatalogSource,
+    MatchMethod,
+    SourceKey,
+)
+from uyemanager.domain.clustering import (
+    Clusters,
+    Edge,
+)
 
 S1, S2 = (SourceKey(CatalogSource.spotify, k) for k in "12")
 D1, D2 = (SourceKey(CatalogSource.discogs, k) for k in "12")

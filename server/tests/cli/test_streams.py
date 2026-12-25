@@ -10,16 +10,37 @@ import pytest
 from alembic.util import CommandError
 from typer.testing import CliRunner
 
-from tests.db.factories import ARTIST_ID
-from uyecat.cli import runner as runner_module
-from uyecat.cli.app import app
-from uyecat.cli.commands import auth as auth_command
-from uyecat.cli.commands import db as db_command
-from uyecat.cli.progress import RichProgressReporter, progress_for
-from uyecat.core.container import AppContext
-from uyecat.core.settings import Settings
-from uyecat.utils.console import get_error_console
-from uyecat.utils.output import OutputFormat
+from uyecat_tests.factories import (
+    ARTIST_ID,
+)
+from uyemanager.cli import (
+    runner as runner_module,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.cli.commands import (
+    auth as auth_command,
+)
+from uyemanager.cli.commands import (
+    db as db_command,
+)
+from uyemanager.cli.progress import (
+    RichProgressReporter,
+    progress_for,
+)
+from uyemanager.core.container import (
+    AppContext,
+)
+from uyemanager.core.settings import (
+    Settings,
+)
+from uyemanager.utils.console import (
+    get_error_console,
+)
+from uyemanager.utils.output import (
+    OutputFormat,
+)
 
 pytestmark = pytest.mark.usefixtures("context")
 

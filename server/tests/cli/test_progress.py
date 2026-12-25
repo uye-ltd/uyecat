@@ -2,7 +2,9 @@
 
 from rich.console import Console
 
-from uyecat.cli.progress import RichProgressReporter
+from uyemanager.cli.progress import (
+    RichProgressReporter,
+)
 
 
 def shown(reporter: RichProgressReporter, console: Console) -> str:

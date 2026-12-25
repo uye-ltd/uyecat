@@ -5,22 +5,23 @@ from uuid import UUID
 
 import pytest
 
-from tests.app.fakes import FakeCatalogRepository, FakeGateway, FakeUnitOfWork
-from tests.db.factories import (
-    ALBUM_ID,
-    ARTIST_ID,
-    GUEST_ID,
-    TRACK_ID,
-    make_album,
-    make_artist,
-    make_link,
-    make_quota_error,
-    make_track,
-    sid,
+from tests.app.fakes import (
+    FakeCatalogRepository,
+    FakeUnitOfWork,
 )
-from uyecat.app.dto import ScrapeReport, ScrapeRequest
-from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, RunLimits, StopController, StopReason
+from uyecat.app.dto import (
+    ScrapeReport,
+    ScrapeRequest,
+)
+from uyecat.app.scrape_artist import (
+    ScrapeArtistUseCase,
+)
+from uyecat.app.stop import (
+    MAX_CONSECUTIVE_FAILURES,
+    RunLimits,
+    StopController,
+    StopReason,
+)
 from uyecat.domain.errors import (
     ArtistNotFoundError,
     CatalogUnavailableError,
@@ -36,8 +37,28 @@ from uyecat.domain.models import (
     TaskStatus,
     Track,
 )
-from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
-from uyecat.infra.spotify.refs import parse_artist_ref
+from uyecat.domain.ports import (
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
+from uyecat.infra.spotify.refs import (
+    parse_artist_ref,
+)
+from uyecat_tests.factories import (
+    ALBUM_ID,
+    ARTIST_ID,
+    GUEST_ID,
+    TRACK_ID,
+    make_album,
+    make_artist,
+    make_link,
+    make_quota_error,
+    make_track,
+    sid,
+)
+from uyecat_tests.fakes import (
+    FakeGateway,
+)
 
 SECOND_ALBUM = "0000000000000000000009"
 

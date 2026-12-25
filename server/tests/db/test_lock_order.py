@@ -9,15 +9,42 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from tests.db.factories import make_album, make_artist, make_artist_credit, make_track, sid
-from uyecat.domain.bandcamp import BandcampItemType
-from uyecat.domain.bandcamp import ListedRelease as BandcampListedRelease
-from uyecat.domain.discogs import DiscogsTarget, ListedMaster, ListedRelease
-from uyecat.domain.models import AlbumProfile, EntityType, SourceId
-from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
-from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
-from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from uyecat.infra.db.identity import IdentityResolver
+from uyecat.domain.bandcamp import (
+    BandcampItemType,
+)
+from uyecat.domain.bandcamp import (
+    ListedRelease as BandcampListedRelease,
+)
+from uyecat.domain.discogs import (
+    DiscogsTarget,
+    ListedMaster,
+    ListedRelease,
+)
+from uyecat.domain.models import (
+    AlbumProfile,
+    EntityType,
+    SourceId,
+)
+from uyecat.domain.ports import (
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
+from uyecat_tests.factories import (
+    make_album,
+    make_artist,
+    make_artist_credit,
+    make_track,
+    sid,
+)
+from uyemanager.infra.db.bandcamp.uow import (
+    SqlAlchemyBandcampUnitOfWork,
+)
+from uyemanager.infra.db.discogs.uow import (
+    SqlAlchemyDiscogsUnitOfWork,
+)
+from uyemanager.infra.db.identity import (
+    IdentityResolver,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

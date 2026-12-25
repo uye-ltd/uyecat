@@ -8,12 +8,38 @@ import pytest
 
 from tests.app.fakes import (
     FakeCatalogRepository,
-    FakeGateway,
     FakeLibraryGateway,
     FakeUnitOfWork,
     RecordingProgress,
 )
-from tests.db.factories import (
+from uyecat.app.scan_library import (
+    LibrarySource,
+    ScanLibraryUseCase,
+    ScanRequest,
+)
+from uyecat.app.stop import (
+    MAX_CONSECUTIVE_FAILURES,
+    RunLimits,
+    StopController,
+    StopReason,
+)
+from uyecat.domain.errors import (
+    NotAuthorizedError,
+    PlaylistUnavailableError,
+    ScraperError,
+)
+from uyecat.domain.models import (
+    ArtistCredit,
+    EntityType,
+    Playlist,
+    TaskEntityRole,
+    TaskStatus,
+)
+from uyecat.domain.ports import (
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
+from uyecat_tests.factories import (
     ALBUM_ID,
     ARTIST_ID,
     GUEST_ID,
@@ -26,21 +52,9 @@ from tests.db.factories import (
     make_track,
     sid,
 )
-from uyecat.app.scan_library import (
-    LibrarySource,
-    ScanLibraryUseCase,
-    ScanRequest,
+from uyecat_tests.fakes import (
+    FakeGateway,
 )
-from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, RunLimits, StopController, StopReason
-from uyecat.domain.errors import NotAuthorizedError, PlaylistUnavailableError, ScraperError
-from uyecat.domain.models import (
-    ArtistCredit,
-    EntityType,
-    Playlist,
-    TaskEntityRole,
-    TaskStatus,
-)
-from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
 
 PLAYLIST_ID = "37i9dQZF1DXcBWIGoYBM5M"
 ADDED = datetime(2026, 3, 1, tzinfo=UTC)

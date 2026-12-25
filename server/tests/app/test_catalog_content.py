@@ -1,5 +1,10 @@
-from uyecat.app.catalog_content import assign_ids
-from uyecat.domain.catalog import CatalogSource, SourceKey
+from uyemanager.app.catalog_content import (
+    assign_ids,
+)
+from uyemanager.domain.catalog import (
+    CatalogSource,
+    SourceKey,
+)
 
 
 def keys(text: str) -> list[SourceKey]:

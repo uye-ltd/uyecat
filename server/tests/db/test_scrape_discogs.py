@@ -11,10 +11,13 @@ import respx
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from tests.app.fakes_discogs import FakeDiscogsGateway, listing
-from tests.conftest import make_discogs_settings
-from uyecat.app.dto import ScrapeRequest
-from uyecat.app.resume import DiscogsResumeSpec, prepare_resume
+from tests.app.fakes_discogs import (
+    FakeDiscogsGateway,
+    listing,
+)
+from uyecat.app.dto import (
+    ScrapeRequest,
+)
 from uyecat.app.scrape_discogs import (
     DiscogsReport,
     DiscogsRequest,
@@ -37,9 +40,30 @@ from uyecat.domain.discogs import (
     ListedRelease,
     ReleaseArtist,
 )
-from uyecat.domain.errors import QuotaExhaustedError, ScraperError
-from uyecat.domain.models import TaskStatus
-from uyecat.infra.db.discogs.models import (
+from uyecat.domain.errors import (
+    QuotaExhaustedError,
+    ScraperError,
+)
+from uyecat.domain.models import (
+    TaskStatus,
+)
+from uyecat.infra.discogs.client import (
+    DiscogsHttpClient,
+)
+from uyecat.infra.discogs.gateway import (
+    DiscogsApiGateway,
+)
+from uyecat.infra.http.ratelimit import (
+    AsyncTokenBucket,
+)
+from uyecat_tests.helpers import (
+    make_discogs_settings,
+)
+from uyemanager.app.resume import (
+    DiscogsResumeSpec,
+    prepare_resume,
+)
+from uyemanager.infra.db.discogs.models import (
     DiscogsMasterRow,
     DiscogsRawPayloadRow,
     DiscogsReleaseListingRow,
@@ -47,11 +71,12 @@ from uyecat.infra.db.discogs.models import (
     DiscogsReleaseTrackRow,
     DiscogsTaskEntityRow,
 )
-from uyecat.infra.db.discogs.uow import SqlAlchemyDiscogsUnitOfWork
-from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
-from uyecat.infra.discogs.client import DiscogsHttpClient
-from uyecat.infra.discogs.gateway import DiscogsApiGateway
-from uyecat.infra.http.ratelimit import AsyncTokenBucket
+from uyemanager.infra.db.discogs.uow import (
+    SqlAlchemyDiscogsUnitOfWork,
+)
+from uyemanager.infra.db.uow import (
+    SqlAlchemyUnitOfWork,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

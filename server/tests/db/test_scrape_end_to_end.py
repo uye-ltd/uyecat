@@ -11,13 +11,41 @@ from pydantic import SecretStr
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.conftest import load_fixture, make_api_settings
-from tests.spotify.conftest import BASE_URL, StubTokenProvider
-from uyecat.app.dto import ScrapeRequest
-from uyecat.app.scrape_artist import ScrapeArtistUseCase
-from uyecat.domain.models import AlbumGroup, EntityType, TaskStatus
-from uyecat.domain.ports import UnitOfWorkFactory
-from uyecat.infra.db.models import (
+from uyecat.app.dto import (
+    ScrapeRequest,
+)
+from uyecat.app.scrape_artist import (
+    ScrapeArtistUseCase,
+)
+from uyecat.domain.models import (
+    AlbumGroup,
+    EntityType,
+    TaskStatus,
+)
+from uyecat.domain.ports import (
+    UnitOfWorkFactory,
+)
+from uyecat.infra.http.ratelimit import (
+    AsyncTokenBucket,
+)
+from uyecat.infra.spotify.client import (
+    SpotifyHttpClient,
+)
+from uyecat.infra.spotify.gateway import (
+    SpotifyCatalogGateway,
+)
+from uyecat.infra.spotify.refs import (
+    parse_artist_ref,
+)
+from uyecat_tests.helpers import (
+    load_fixture,
+    make_api_settings,
+)
+from uyecat_tests.spotify.conftest import (
+    BASE_URL,
+    StubTokenProvider,
+)
+from uyemanager.infra.db.models import (
     AlbumArtistRow,
     ArtistExternalIdRow,
     ArtistRow,
@@ -27,10 +55,6 @@ from uyecat.infra.db.models import (
     TrackArtistRow,
     TrackRow,
 )
-from uyecat.infra.http.ratelimit import AsyncTokenBucket
-from uyecat.infra.spotify.client import SpotifyHttpClient
-from uyecat.infra.spotify.gateway import SpotifyCatalogGateway
-from uyecat.infra.spotify.refs import parse_artist_ref
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

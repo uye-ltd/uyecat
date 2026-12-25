@@ -1,6 +1,9 @@
 import pytest
 
-from uyecat.domain.versions import TitleKey, parse_title
+from uyemanager.domain.versions import (
+    TitleKey,
+    parse_title,
+)
 
 
 @pytest.mark.parametrize(

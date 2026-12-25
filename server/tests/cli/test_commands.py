@@ -6,13 +6,38 @@ from uuid import UUID, uuid4
 import pytest
 from typer.testing import CliRunner
 
-from tests.app.fakes import FakeCatalogRepository, FakeGateway
-from tests.db.factories import ALBUM_ID, ARTIST_ID, make_album, make_artist, make_link, sid
-from uyecat.app.stop import MAX_CONSECUTIVE_FAILURES, StopController, StopReason
-from uyecat.cli.app import app
-from uyecat.core.container import AppContext
-from uyecat.domain.errors import CatalogUnavailableError
-from uyecat.domain.models import AlbumGroup, TaskStatus
+from tests.app.fakes import (
+    FakeCatalogRepository,
+)
+from uyecat.app.stop import (
+    MAX_CONSECUTIVE_FAILURES,
+    StopController,
+    StopReason,
+)
+from uyecat.domain.errors import (
+    CatalogUnavailableError,
+)
+from uyecat.domain.models import (
+    AlbumGroup,
+    TaskStatus,
+)
+from uyecat_tests.factories import (
+    ALBUM_ID,
+    ARTIST_ID,
+    make_album,
+    make_artist,
+    make_link,
+    sid,
+)
+from uyecat_tests.fakes import (
+    FakeGateway,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.core.container import (
+    AppContext,
+)
 
 pytestmark = pytest.mark.usefixtures("context")
 
@@ -430,7 +455,7 @@ def test_an_interrupted_backfill_says_that_it_starts_over(
         stop.request(StopReason.interrupted)
         yield
 
-    monkeypatch.setattr("uyecat.cli.runner.stop_on_signals", pressed_at_once)
+    monkeypatch.setattr("uyemanager.cli.runner.stop_on_signals", pressed_at_once)
 
     result = runner.invoke(app, ["backfill", *(["--dry-run"] if dry_run else [])])
 

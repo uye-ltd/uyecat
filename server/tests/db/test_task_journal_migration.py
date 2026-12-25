@@ -8,8 +8,16 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.db.test_migrations import SCRATCH_DB, run_alembic, scratch_dsn
-from uyecat.domain.models import TASK_KINDS, TaskKind, TaskSource
+from tests.db.test_migrations import (
+    SCRATCH_DB,
+    run_alembic,
+    scratch_dsn,
+)
+from uyecat.domain.models import (
+    TASK_KINDS,
+    TaskKind,
+    TaskSource,
+)
 
 __all__ = ["scratch_dsn"]
 

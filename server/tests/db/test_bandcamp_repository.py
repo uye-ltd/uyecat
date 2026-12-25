@@ -18,14 +18,18 @@ from uyecat.domain.bandcamp import (
     BandcampTrack,
     ListedRelease,
 )
-from uyecat.infra.db.bandcamp.models import (
+from uyemanager.infra.db.bandcamp.models import (
     BandcampAccountRow,
     BandcampRawPayloadRow,
     BandcampReleaseRow,
     BandcampTrackRow,
 )
-from uyecat.infra.db.bandcamp.repository import SqlAlchemyBandcampRepository
-from uyecat.infra.db.bandcamp.uow import SqlAlchemyBandcampUnitOfWork
+from uyemanager.infra.db.bandcamp.repository import (
+    SqlAlchemyBandcampRepository,
+)
+from uyemanager.infra.db.bandcamp.uow import (
+    SqlAlchemyBandcampUnitOfWork,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 

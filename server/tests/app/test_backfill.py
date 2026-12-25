@@ -6,16 +6,42 @@ from uuid import UUID
 
 import pytest
 
-from tests.app.fakes import FakeCatalogRepository, FakeUnitOfWork
-from tests.conftest import load_fixture
-from tests.db.factories import ALBUM_ID, ARTIST_ID, make_raw_payload
-from uyecat.app.backfill import BackfillUseCase
-from uyecat.app.stop import StopController, StopReason
-from uyecat.domain.errors import ScraperError
-from uyecat.domain.harvest import Derived
-from uyecat.domain.models import RawPayload
-from uyecat.domain.ports import UnitOfWork, UnitOfWorkFactory
-from uyecat.infra.spotify.decoder import SpotifyPayloadDecoder, handler_for
+from tests.app.fakes import (
+    FakeCatalogRepository,
+    FakeUnitOfWork,
+)
+from uyecat.app.stop import (
+    StopController,
+    StopReason,
+)
+from uyecat.domain.errors import (
+    ScraperError,
+)
+from uyecat.domain.harvest import (
+    Derived,
+)
+from uyecat.domain.models import (
+    RawPayload,
+)
+from uyecat.domain.ports import (
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
+from uyecat.infra.spotify.decoder import (
+    SpotifyPayloadDecoder,
+    handler_for,
+)
+from uyecat_tests.factories import (
+    ALBUM_ID,
+    ARTIST_ID,
+    make_raw_payload,
+)
+from uyecat_tests.helpers import (
+    load_fixture,
+)
+from uyemanager.app.backfill import (
+    BackfillUseCase,
+)
 
 Fixture = Callable[[str], dict[str, Any]]
 

@@ -5,12 +5,26 @@ import json
 import pytest
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.db.test_migrations import run_alembic, scratch_dsn, table_names
-from tests.db.test_task_journal_migration import sql
-from uyecat.app.backfill import BackfillUseCase
-from uyecat.infra.db.engine import create_session_factory
-from uyecat.infra.db.uow import SqlAlchemyUnitOfWork
-from uyecat.infra.spotify.decoder import SpotifyPayloadDecoder
+from tests.db.test_migrations import (
+    run_alembic,
+    scratch_dsn,
+    table_names,
+)
+from tests.db.test_task_journal_migration import (
+    sql,
+)
+from uyecat.infra.spotify.decoder import (
+    SpotifyPayloadDecoder,
+)
+from uyemanager.app.backfill import (
+    BackfillUseCase,
+)
+from uyemanager.infra.db.engine import (
+    create_session_factory,
+)
+from uyemanager.infra.db.uow import (
+    SqlAlchemyUnitOfWork,
+)
 
 __all__ = ["scratch_dsn"]
 

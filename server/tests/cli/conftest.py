@@ -8,16 +8,27 @@ from typer.testing import CliRunner
 
 from tests.app.fakes import (
     FakeCatalogRepository,
-    FakeGateway,
     FakeLibraryGateway,
     FakeResetStash,
-    FakeTokenStore,
     FakeUnitOfWork,
     FakeUserTokens,
     require_login,
 )
-from tests.conftest import make_settings
-from tests.db.factories import (
+from tests.conftest import (
+    make_settings,
+)
+from uyecat.app.stop import (
+    NO_LIMITS,
+    RunLimits,
+    StopController,
+)
+from uyecat.domain.models import (
+    ExternalIds,
+)
+from uyecat.domain.ports import (
+    UnitOfWork,
+)
+from uyecat_tests.factories import (
     ALBUM_ID,
     TRACK_ID,
     make_album,
@@ -25,11 +36,17 @@ from tests.db.factories import (
     make_link,
     make_track,
 )
-from uyecat.app.stop import NO_LIMITS, RunLimits, StopController
-from uyecat.core.container import AppContext, AuthMode
-from uyecat.core.settings import Settings
-from uyecat.domain.models import ExternalIds
-from uyecat.domain.ports import UnitOfWork
+from uyecat_tests.fakes import (
+    FakeGateway,
+    FakeTokenStore,
+)
+from uyemanager.core.container import (
+    AppContext,
+    AuthMode,
+)
+from uyemanager.core.settings import (
+    Settings,
+)
 
 
 @pytest.fixture
@@ -115,8 +132,8 @@ def context(
         # A fresh controller per run, so a command's budget flags actually take effect.
         yield replace(context, settings=chosen, stop=StopController(limits))
 
-    monkeypatch.setattr("uyecat.cli.runner.app_context", fake_app_context)
+    monkeypatch.setattr("uyemanager.cli.runner.app_context", fake_app_context)
     # Commands derive the settings they run with from these, and must not read a real ``.env``.
     for module in ("core.settings", "cli.runner", "cli.commands.scrape"):
-        monkeypatch.setattr(f"uyecat.{module}.get_settings", lambda: settings)
+        monkeypatch.setattr(f"uyemanager.{module}.get_settings", lambda: settings)
     return context

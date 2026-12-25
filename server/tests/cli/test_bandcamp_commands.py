@@ -9,8 +9,12 @@ from uuid import UUID
 import pytest
 from typer.testing import CliRunner
 
-from tests.app.fakes_bandcamp import FakeBandcamp
-from tests.conftest import make_settings
+from tests.app.fakes_bandcamp import (
+    FakeBandcamp,
+)
+from tests.conftest import (
+    make_settings,
+)
 from uyecat.app.scrape_bandcamp import (
     BandcampAccountRequest,
     BandcampArtistRequest,
@@ -18,13 +22,32 @@ from uyecat.app.scrape_bandcamp import (
     BandcampReleaseRequest,
     BandcampReport,
 )
-from uyecat.app.stop import NO_LIMITS, RunLimits, StopController, StopReason
-from uyecat.cli.app import app
-from uyecat.core.container import BandcampContext
-from uyecat.core.settings import Settings
-from uyecat.domain.bandcamp import BandcampEntityType, BandcampItemType, BandcampSearchHit
-from uyecat.domain.bandcamp_ports import BandcampUnitOfWork
-from uyecat.domain.models import TaskStatus
+from uyecat.app.stop import (
+    NO_LIMITS,
+    RunLimits,
+    StopController,
+    StopReason,
+)
+from uyecat.domain.bandcamp import (
+    BandcampEntityType,
+    BandcampItemType,
+    BandcampSearchHit,
+)
+from uyecat.domain.bandcamp_ports import (
+    BandcampUnitOfWork,
+)
+from uyecat.domain.models import (
+    TaskStatus,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.core.container import (
+    BandcampContext,
+)
+from uyemanager.core.settings import (
+    Settings,
+)
 
 
 class Seen:
@@ -99,8 +122,8 @@ def patched(monkeypatch: pytest.MonkeyPatch, seen: Seen) -> Settings:
             del name, limit
             return tuple(seen.search_hits or [])
 
-    monkeypatch.setattr("uyecat.cli.runner.bandcamp_context", fake_context)
-    monkeypatch.setattr("uyecat.cli.commands.bandcamp.ScrapeBandcampUseCase", FakeUseCase)
+    monkeypatch.setattr("uyemanager.cli.runner.bandcamp_context", fake_context)
+    monkeypatch.setattr("uyemanager.cli.commands.bandcamp.ScrapeBandcampUseCase", FakeUseCase)
     return settings
 
 

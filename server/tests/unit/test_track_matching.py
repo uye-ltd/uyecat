@@ -3,8 +3,16 @@ from collections.abc import Sequence
 
 import pytest
 
-from uyecat.domain.catalog import CatalogSource, MatchMethod, SourceKey
-from uyecat.domain.track_matching import TrackRecord, match_tracks, normalize_isrc
+from uyemanager.domain.catalog import (
+    CatalogSource,
+    MatchMethod,
+    SourceKey,
+)
+from uyemanager.domain.track_matching import (
+    TrackRecord,
+    match_tracks,
+    normalize_isrc,
+)
 
 CODE = "USAQB0500264"
 OTHER_CODE = "GBAYE9700001"

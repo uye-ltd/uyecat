@@ -6,10 +6,21 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
-from tests.app.fakes import FakeResetStash, FakeTokenStore
-from uyecat.cli.app import app
-from uyecat.cli.commands import db as db_command
-from uyecat.infra.spotify.user_auth import UserToken
+from tests.app.fakes import (
+    FakeResetStash,
+)
+from uyecat.infra.spotify.user_auth import (
+    UserToken,
+)
+from uyecat_tests.fakes import (
+    FakeTokenStore,
+)
+from uyemanager.cli.app import (
+    app,
+)
+from uyemanager.cli.commands import (
+    db as db_command,
+)
 
 # `db reset` reads and restores logins through the app context, so it must be the fake one.
 pytestmark = pytest.mark.usefixtures("context")
