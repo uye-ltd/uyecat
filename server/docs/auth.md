@@ -73,6 +73,10 @@ The access token is refreshed automatically, 30 seconds before it expires, and a
 token is stored when Spotify sends one. If the refresh token itself stops working, `auth login`
 again.
 
+A refresh token can be spent once, so a process that renews holds the row (`SELECT … FOR UPDATE`,
+`TokenStore.renew`) until the answer is stored. Another process that finds the same token expired
+waits, and then uses the new one. A login removed meanwhile stays removed.
+
 The row holds the tokens in plain text, in a database on your own machine — the same trust level as
 the `.env` beside it. `db reset` deliberately carries it across: resetting scraped data is not the
 same as unlinking your account. Use `auth logout` for that.

@@ -389,19 +389,34 @@ async def test_a_newer_but_expired_stored_token_is_refreshed_from(
 
 
 @respx.mock
-async def test_a_rotation_that_wins_the_race_is_picked_up(
+async def test_two_processes_spend_one_refresh_token_once(
     http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
 ) -> None:
     await store.save(stored())
+    route = respx.post(TOKEN_URL).mock(return_value=token_response())
+    first, second = (provider(http, settings, store, clock) for _ in range(2))
+
+    answers = await asyncio.gather(
+        first.token(refused="old-access"), second.token(refused="old-access")
+    )
+
+    assert set(answers) == {"new-access"}
+    assert route.call_count == 1
+
+
+@respx.mock
+async def test_a_login_removed_meanwhile_is_not_brought_back(
+    http: httpx.AsyncClient, settings: ApiSettings, store: FakeTokenStore, clock: FakeClock
+) -> None:
+    await store.save(stored())
+    auth = provider(http, settings, store, clock)
+    await auth.token()
+    await store.delete("client")
     clock.now = NOW + timedelta(hours=2)
 
-    async def beaten_to_it(_: httpx.Request) -> httpx.Response:
-        await store.save(rotated())
-        return httpx.Response(400, json={"error": "invalid_grant"})
-
-    respx.post(TOKEN_URL).mock(side_effect=beaten_to_it)
-
-    assert await provider(http, settings, store, clock).token() == "their-access"
+    with pytest.raises(SpotifyAuthError, match="not logged in"):
+        await auth.token()
+    assert not store.tokens
 
 
 @respx.mock

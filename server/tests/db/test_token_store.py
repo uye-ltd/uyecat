@@ -1,12 +1,21 @@
 """The OAuth token row."""
 
+import asyncio
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+import respx
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from uyecat.infra.spotify.user_auth import (
     UserToken,
+    UserTokenProvider,
+)
+from uyecat_tests.helpers import make_api_settings
+from uyemanager.infra.db.engine import (
+    create_session_factory,
 )
 from uyemanager.infra.db.token_store import (
     SqlAlchemyTokenStore,
@@ -84,3 +93,76 @@ async def test_deleting_an_unknown_client_is_harmless(
     await store.delete("nobody")
 
     assert await store.load("nobody") is None
+
+
+# -- Two processes that find the same token expired ------------------------------------------------
+
+
+@pytest.fixture
+async def http() -> AsyncIterator[httpx.AsyncClient]:
+    async with httpx.AsyncClient() as client:
+        yield client
+
+
+@respx.mock
+async def test_two_processes_spend_one_refresh_token_once(
+    migrated_database: str, store: SqlAlchemyTokenStore, http: httpx.AsyncClient
+) -> None:
+    """Each has a connection of its own; the second waits and takes what the first has stored."""
+    settings = make_api_settings()
+    await store.save(token(settings.client_id))
+    asked, answer = asyncio.Event(), asyncio.Event()
+
+    async def rotate(_: httpx.Request) -> httpx.Response:
+        asked.set()
+        await answer.wait()
+        body = {"access_token": "second", "refresh_token": "rotated", "expires_in": 3600}
+        return httpx.Response(200, json=body)
+
+    route = respx.post(settings.token_url).mock(side_effect=rotate)
+    engines = [create_async_engine(migrated_database) for _ in range(2)]
+    try:
+        first, second = (
+            asyncio.create_task(
+                UserTokenProvider(
+                    http, settings, SqlAlchemyTokenStore(create_session_factory(engine))
+                ).token()
+            )
+            for engine in engines
+        )
+        await asked.wait()
+        await asyncio.sleep(0.2)
+        assert not first.done()
+        assert not second.done()
+        # Reading is not blocked, so nobody whose token still works has to wait.
+        assert (await store.load(settings.client_id)) == token(settings.client_id)
+        answer.set()
+
+        assert set(await asyncio.gather(first, second)) == {"second"}
+    finally:
+        for engine in engines:
+            await engine.dispose()
+
+    assert route.call_count == 1
+    saved = await store.load(settings.client_id)
+    assert saved is not None
+    assert saved.refresh_token == "rotated"
+
+
+async def test_a_renewal_that_fails_stores_nothing_and_lets_go(
+    store: SqlAlchemyTokenStore,
+) -> None:
+    await store.save(token())
+
+    async def refused(_: UserToken | None) -> UserToken:
+        raise ValueError("no")
+
+    async def renewed(stored: UserToken | None) -> UserToken:
+        assert stored == token()
+        return token(access_token="fresh")
+
+    with pytest.raises(ValueError, match="no"):
+        await store.renew("client", refused)
+
+    assert await store.renew("client", renewed) == token(access_token="fresh")
+    assert await store.load("client") == token(access_token="fresh")

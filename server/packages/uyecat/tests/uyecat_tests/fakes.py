@@ -1,6 +1,7 @@
 """Doubles the library and the manager tests share."""
 
-from collections.abc import AsyncIterator, Sequence
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 
 from uyecat.domain.models import (
@@ -125,12 +126,21 @@ class FakeGateway:
 @dataclass
 class FakeTokenStore:
     tokens: dict[str, UserToken] = field(default_factory=dict)
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     async def load(self, client_id: str) -> UserToken | None:
         return self.tokens.get(client_id)
 
     async def save(self, token: UserToken) -> None:
         self.tokens[token.client_id] = token
+
+    async def renew(
+        self, client_id: str, change: Callable[[UserToken | None], Awaitable[UserToken]]
+    ) -> UserToken:
+        async with self._lock:
+            token = await change(self.tokens.get(client_id))
+            self.tokens[client_id] = token
+            return token
 
     async def delete(self, client_id: str) -> None:
         self.tokens.pop(client_id, None)

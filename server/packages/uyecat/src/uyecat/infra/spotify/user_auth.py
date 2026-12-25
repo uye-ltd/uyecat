@@ -1,7 +1,7 @@
 """User authorization: Authorization Code with PKCE, backed by a persistent token store."""
 
 import asyncio
-from collections.abc import Callable, Coroutine, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -53,6 +53,16 @@ class TokenStore(Protocol):
     async def load(self, client_id: str) -> UserToken | None: ...
 
     async def save(self, token: UserToken) -> None: ...
+
+    async def renew(
+        self, client_id: str, change: Callable[[UserToken | None], Awaitable[UserToken]]
+    ) -> UserToken:
+        """Run *change* on the stored token, alone among all processes, and store its answer.
+
+        A second caller waits, and is then given what the first has stored. When *change* raises,
+        nothing is stored.
+        """
+        ...
 
     async def delete(self, client_id: str) -> None: ...
 
@@ -108,37 +118,28 @@ class UserTokenProvider:
             return current.access_token
 
     async def _renew(self, held: UserToken) -> UserToken:
-        """Replace *held*, minding that another process may already have done so.
+        """Replace *held*, unless another process already has.
 
-        Spotify rotates the refresh token, so the one held here stops working as soon as
-        somebody else uses it.
+        Spotify rotates the refresh token, so each one may be spent once. Whoever holds the store
+        spends it, and the others take the token that came back.
         """
-        newer = await self._newer_than(held)
-        if newer is not None and not newer.is_expired(self._now()):
-            return newer
-        latest = newer or held
-        try:
-            return await self.refresh(latest)
-        except SpotifyAuthError as exc:
-            # The other process may have rotated between our read and our request.
-            newer = await self._newer_than(latest) if "invalid_grant" in str(exc) else None
-            if newer is None:
-                raise
-            return await self.refresh(newer) if newer.is_expired(self._now()) else newer
 
-    async def _newer_than(self, token: UserToken) -> UserToken | None:
-        stored = await self._store.load(self._settings.client_id)
-        if stored is None or stored.obtained_at <= token.obtained_at:
-            return None
-        self._require_scopes(stored)
-        return stored
+        async def change(stored: UserToken | None) -> UserToken:
+            if stored is None:
+                raise SpotifyAuthError(_login_hint("not logged in", self._required))
+            self._require_scopes(stored)
+            if stored.access_token != held.access_token and not stored.is_expired(self._now()):
+                return stored
+            return await self._refresh(stored)
+
+        return await self._store.renew(self._settings.client_id, change)
 
     def _require_scopes(self, token: UserToken) -> None:
         missing = token.missing(self._required)
         if missing:
             raise SpotifyAuthError(_login_hint(f"missing scope(s) {', '.join(missing)}", missing))
 
-    async def refresh(self, token: UserToken) -> UserToken:
+    async def _refresh(self, token: UserToken) -> UserToken:
         payload = await self._post(
             {
                 "grant_type": "refresh_token",
@@ -147,7 +148,8 @@ class UserTokenProvider:
             }
         )
         # Spotify may rotate the refresh token; keep the old one when it does not.
-        refreshed = replace(
+        log.debug("user token refreshed")
+        return replace(
             token,
             access_token=payload["access_token"],
             refresh_token=payload.get("refresh_token") or token.refresh_token,
@@ -155,9 +157,6 @@ class UserTokenProvider:
             scopes=_scopes(payload) or token.scopes,
             obtained_at=self._now(),
         )
-        await self._store.save(refreshed)
-        log.debug("user token refreshed")
-        return refreshed
 
     async def exchange_code(
         self,
