@@ -97,6 +97,9 @@ async def test_moving_keeps_the_order_the_user_sees(
     for wrong in ((uuid4(), a), (a, uuid4())):
         with pytest.raises(JobNotFoundError):
             await manage.move(*wrong)
+    await manage.cancel(a)
+    with pytest.raises(JobStateError, match="over"):
+        await manage.move(a, None)
 
 
 async def test_pausing_continuing_and_cancelling_an_idle_job(manage: ManageJobsUseCase) -> None:

@@ -117,7 +117,10 @@ class ManageJobsUseCase:
         """Put a job before another one, or last. The result is the queue."""
         async with self._uow_factory() as uow:
             queue = await uow.jobs.unfinished(lock=True)
-            moved = _found(next((job for job in queue if job.id == job_id), None), job_id)
+            moved = next((job for job in queue if job.id == job_id), None)
+            if moved is None:
+                over = _found(await uow.jobs.get(job_id), job_id)
+                raise JobStateError(f"the job is over: {over.state}")
             rest = [job for job in queue if job.id != job_id]
             index = len(rest)
             if before is not None and before != job_id:
