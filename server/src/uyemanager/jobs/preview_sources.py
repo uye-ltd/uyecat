@@ -32,6 +32,7 @@ from uyecat.domain.discogs_ports import (
     DiscogsGateway,
 )
 from uyecat.domain.errors import (
+    NotAuthorizedError,
     ScraperError,
 )
 from uyecat.domain.models import (
@@ -256,7 +257,7 @@ class DiscogsPreview:
 
     def _check(self) -> None:
         if self._problem:
-            raise ScraperError(self._problem)
+            raise NotAuthorizedError(self._problem)
 
 
 class BandcampPreview:

@@ -11,12 +11,15 @@ import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import StrEnum
 from typing import Protocol
 
 from uyecat.domain.discogs import (
     parse_discogs_url,
 )
 from uyecat.domain.errors import (
+    NotAuthorizedError,
+    QuotaExhaustedError,
     ScraperError,
 )
 from uyecat.domain.models import (
@@ -46,11 +49,35 @@ from uyemanager.jobs.usage import (
 )
 
 
+class ProblemKind(StrEnum):
+    # There is no login or token, or the source does not take it.
+    login = "login"
+    # The source refuses requests until a known time.
+    quota = "quota"
+    error = "error"
+
+
+@dataclass(frozen=True, slots=True)
+class Problem:
+    """Why a source could not answer."""
+
+    message: str
+    kind: ProblemKind = ProblemKind.error
+    retry_at: datetime | None = None
+
+    @classmethod
+    def of(cls, exc: ScraperError) -> Problem:
+        if isinstance(exc, QuotaExhaustedError):
+            return cls(str(exc), ProblemKind.quota, exc.resets_at)
+        kind = ProblemKind.login if isinstance(exc, NotAuthorizedError) else ProblemKind.error
+        return cls(str(exc), kind)
+
+
 @dataclass(frozen=True, slots=True)
 class Candidates:
     found: tuple[Subject, ...] = ()
     # Why there are none, if the source could not be asked.
-    problem: str | None = None
+    problem: Problem | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +91,7 @@ class Cost:
     requests: int | None = None
     at_least: bool = False
     seconds: float | None = None
-    problem: str | None = None
+    problem: Problem | None = None
 
 
 class SourcePreview(Protocol):
@@ -146,7 +173,7 @@ class PreviewJobUseCase:
             answers = await asyncio.gather(*(self._ask(source, kind, name) for source in others))
         else:
             unread = Candidates(
-                problem="the link could not be read, so there is no name to look up"
+                problem=Problem("the link could not be read, so there is no name to look up")
             )
             answers = [unread for _ in others]
         found = {linked: first, **dict(zip(others, answers, strict=True))}
@@ -156,7 +183,7 @@ class PreviewJobUseCase:
         try:
             return Candidates(tuple(await self._sources[source].find(kind, query)))
         except ScraperError as exc:
-            return Candidates(problem=str(exc))
+            return Candidates(problem=Problem.of(exc))
 
     async def cost(self, request: JobRequest) -> dict[TaskSource, Cost]:
         """Price a request as it would be created."""
@@ -175,7 +202,7 @@ class PreviewJobUseCase:
         try:
             cost = await self._sources[source].cost(request, settings)
         except ScraperError as exc:
-            return Cost(problem=str(exc))
+            return Cost(problem=Problem.of(exc))
         if cost.requests is None:
             return cost
         ceiling = (

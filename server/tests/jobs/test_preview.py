@@ -54,6 +54,7 @@ from uyecat.domain.discogs import (
 from uyecat.domain.errors import (
     BandcampError,
     CatalogUnavailableError,
+    QuotaExhaustedError,
 )
 from uyecat.domain.models import (
     AlbumGroup,
@@ -88,6 +89,8 @@ from uyemanager.jobs.preview import (
     Candidates,
     Cost,
     PreviewJobUseCase,
+    Problem,
+    ProblemKind,
 )
 from uyemanager.jobs.preview_sources import (
     BandcampPreview,
@@ -100,6 +103,11 @@ from uyemanager.jobs.usage import (
 
 BURIAL = "B" * 22
 ALL = (SPOTIFY, DISCOGS, BANDCAMP)
+
+
+def _why(answer: Candidates) -> str:
+    assert answer.problem
+    return answer.problem.message
 
 
 class Meter:
@@ -199,8 +207,8 @@ async def test_a_link_no_one_can_read_leaves_no_name(world: World) -> None:
 
     found = await world.preview().find(Goal.artist_releases, (SPOTIFY, DISCOGS), link)
 
-    assert "page of a Discogs label" in (found[DISCOGS].problem or "")
-    assert "could not be read" in (found[SPOTIFY].problem or "")
+    assert "page of a Discogs label" in _why(found[DISCOGS])
+    assert "could not be read" in _why(found[SPOTIFY])
     assert world.spotify.searched == []
 
 
@@ -211,9 +219,9 @@ async def test_a_source_that_fails_says_why_and_leaves_the_others_be(world: Worl
     found = await world.preview("set a token").find(Goal.artist_releases, ALL, BURIAL)
 
     assert found == {
-        SPOTIFY: Candidates(problem="spotify is down"),
-        DISCOGS: Candidates(problem="set a token"),
-        BANDCAMP: Candidates(problem="no cookies"),
+        SPOTIFY: Candidates(problem=Problem("spotify is down")),
+        DISCOGS: Candidates(problem=Problem("set a token", ProblemKind.login)),
+        BANDCAMP: Candidates(problem=Problem("no cookies")),
     }
 
 
@@ -245,7 +253,7 @@ async def test_playlists_and_the_user(world: World) -> None:
     (mix,) = found[SPOTIFY].found
     assert (mix.key, mix.name, mix.detail) == (key, "Mix", "9 tracks by Me")
     assert [s.key for s in me[SPOTIFY].found] == ["me"]
-    assert "not a playlist" in (name[SPOTIFY].problem or "")
+    assert "not a playlist" in _why(name[SPOTIFY])
     assert await preview.find(Goal.saved_albums, (SPOTIFY,)) == {}
 
 
@@ -264,7 +272,7 @@ async def test_bandcamp_pages(world: World) -> None:
     home = "https://hyperdub.bandcamp.com"
     assert account[BANDCAMP].found == (Subject(home, "Hyperdub", home, "label"),)
     assert single[BANDCAMP].found == (Subject(url, "Burial - Untrue", url),)
-    assert "not an absolute" in (name[BANDCAMP].problem or "")
+    assert "not an absolute" in _why(name[BANDCAMP])
     world.bandcamp.account = None
     world.bandcamp.releases.clear()
     assert (await preview.find(Goal.bandcamp_account, (BANDCAMP,), page))[BANDCAMP] == Candidates()
@@ -397,7 +405,7 @@ async def test_bandcamp_is_priced_by_its_listing(world: World) -> None:
     release = replace(account, goal=Goal.bandcamp_release)
     assert (await preview.cost(release))[BANDCAMP].requests == 1
     world.bandcamp.failures["listing:1"] = BandcampError("blocked")
-    assert (await preview.cost(account))[BANDCAMP] == Cost(problem="blocked")
+    assert (await preview.cost(account))[BANDCAMP] == Cost(problem=Problem("blocked"))
 
 
 async def test_a_large_job_is_stretched_by_the_daily_ceiling(world: World) -> None:
@@ -409,3 +417,9 @@ async def test_a_large_job_is_stretched_by_the_daily_ceiling(world: World) -> No
 
     assert cost.requests == 911
     assert cost.seconds == pytest.approx(timedelta(days=2).total_seconds() + 111)
+
+
+def test_a_spent_quota_says_when_it_ends() -> None:
+    refused = QuotaExhaustedError("too many requests", resets_at=NOW)
+
+    assert Problem.of(refused) == Problem("too many requests", ProblemKind.quota, NOW)

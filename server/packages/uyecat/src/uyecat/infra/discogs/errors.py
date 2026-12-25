@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 from uyecat.domain.errors import (
+    NotAuthorizedError,
     QuotaExhaustedError,
     ScraperError,
     unanswered,
@@ -11,7 +12,7 @@ class DiscogsError(ScraperError):
     """Base class for Discogs API failures."""
 
 
-class DiscogsAuthError(DiscogsError):
+class DiscogsAuthError(DiscogsError, NotAuthorizedError):
     """A token is missing where one is required, or Discogs rejected it."""
 
 
