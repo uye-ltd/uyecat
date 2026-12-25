@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Python 3.13+
+- Python 3.14+ (uv installs it)
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 - Docker (for PostgreSQL and for the database tests)
 
@@ -10,10 +10,12 @@
 
 ```bash
 git clone https://github.com/uye-ltd/uyecat
-cd uyecat
-uv sync --all-extras
-uv run pre-commit install
+cd uyecat/server
+uv sync --all-groups
 ```
+
+Every `uv` and `uyecat` command in these guides runs from `server/`: the CLI reads the `.env` of the
+directory it is started in.
 
 ## Spotify credentials
 
@@ -21,7 +23,7 @@ uv run pre-commit install
 2. Redirect URI: `http://127.0.0.1:8888/callback`. The Client Credentials flow never redirects, but
    the dashboard requires one. `localhost` and wildcards are rejected by Spotify.
 3. Select **Web API**.
-4. Copy the Client ID and secret into `.env`:
+4. Copy the Client ID and secret into `server/.env`:
 
 ```bash
 cp .env.example .env
@@ -51,12 +53,21 @@ UYECAT_DISCOGS_TOKEN=...
 
 ## Running everything in containers
 
+Compose commands run from the repository root:
+
 ```bash
 docker compose run --rm app scrape artist 4Z8W4fKeB5YxbusRsdQVPb
 ```
 
 Compose starts PostgreSQL, waits for its health check, runs `alembic upgrade head` through the
 one-shot `migrate` service, and only then runs the command.
+
+Compose uses two env files. The `app` and `migrate` containers get their settings from
+`server/.env`. The `${...}` in `compose.yaml`, which configure the `postgres` service (its role,
+password, database, address and port), are filled from the `.env` in the repository root. If you
+change `UYECAT_DB_USER`, `UYECAT_DB_PASSWORD`, `UYECAT_DB_NAME`, `UYECAT_DB_PORT` or
+`UYECAT_DB_BIND`, put the same value into both. Do not run bare `docker compose` from `server/`:
+it would fill them from `server/.env`. See [local development](../../docs/agents/local-dev.md).
 
 Postgres is published on `127.0.0.1` only, since it holds your OAuth tokens and the default password
 is well known. `UYECAT_DB_BIND` publishes it on another address. Inside the containers
@@ -65,7 +76,7 @@ is well known. `UYECAT_DB_BIND` publishes it on another address. Inside the cont
 ## Running the CLI locally
 
 ```bash
-docker compose up -d postgres
+uv run poe up                  # docker compose up -d postgres
 uv run uyecat db upgrade
 uv run uyecat scrape artist "Radiohead"
 ```
@@ -255,7 +266,7 @@ uv run uyecat --output-format json task show <task-id> | jq .entity_counts
 label has more hits than search will page through, the report says `truncated`; narrow it
 with `--year 1990-1999` and run the spans separately.
 
-Read `docs/spotify_api.md` before relying on the results: the search cap, the loose filter
+Read [the Spotify API notes](spotify_api.md) before relying on the results: the search cap, the loose filter
 and the messy label strings all mean this is what Spotify returns and confirms, not a
 guaranteed complete catalogue.
 
@@ -322,7 +333,7 @@ your login and your match decisions are [carried across](data_model.md#what-db-r
 New migrations are generated with Alembic directly:
 
 ```bash
-uv run task makemigration "describe the change"
+uv run poe makemigration "describe the change"
 ```
 
 ## Shell completion

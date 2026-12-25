@@ -36,7 +36,7 @@ have schemas of their own, keyed by their own ids, and are linked in [`catalog`]
 `UNIQUE (entity_id, source)` means an entity has at most one id per provider.
 
 Writes always key off the provider id — it is the only thing the API gives us. Resolving it to an
-internal id is what `infra/db/identity.py` does, batched and cached per unit of work.
+internal id is what `uyemanager/infra/db/identity.py` does, batched and cached per unit of work.
 
 `isrc`, `upc` and `ean` stay as ordinary columns: an ISRC identifies a *recording*, and the same
 recording on two releases yields two tracks sharing one ISRC, so it cannot be an identity.
@@ -86,7 +86,7 @@ market, include groups, the flags in effect. `status`, `counters` and `error` sa
 | `catalog` | `catalog_build` | none |
 
 A CHECK allows exactly these pairs. A new kind needs a migration of that CHECK and an entry in
-`TASK_KINDS` (`domain/models.py`).
+`TASK_KINDS` (`uyecat/domain/models.py`).
 
 - Counters are committed in the same transaction as the data they count. A resumed task adds to
   them; `attempt_counters` holds the last attempt alone. What an attempt lacked or passed over

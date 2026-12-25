@@ -1,6 +1,7 @@
 # Discogs API notes
 
-Read before touching `infra/discogs/` or `app/scrape_discogs.py`.
+Read before touching `infra/discogs/` or `app/scrape_discogs.py` of the library
+(`server/packages/uyecat/src/uyecat/`).
 
 ## Limits
 

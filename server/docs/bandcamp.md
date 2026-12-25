@@ -2,10 +2,13 @@
 
 ## What exists
 
-- `domain/bandcamp.py`, `domain/bandcamp_ports.py`: entities and the contracts.
-- `infra/db/bandcamp/` and the `bandcamp` schema (migration `ab1200000008`): accounts, releases,
-  tracks, tags, listings, raw payloads, sync state. See `docs/data_model.md`.
-- `app/scrape_bandcamp.py`: the use cases. Account run: the account, its listing page by page,
+Paths starting `uyecat/` are under `server/packages/uyecat/src/`, those starting `uyemanager/`
+under `server/src/`, and `tests/` is `server/tests/` or the tests of the library.
+
+- `uyecat/domain/bandcamp.py`, `uyecat/domain/bandcamp_ports.py`: entities and the contracts.
+- `uyemanager/infra/db/bandcamp/` and the `bandcamp` schema (migration `ab1200000008`): accounts, releases,
+  tracks, tags, listings, raw payloads, sync state. See [Data model](data_model.md).
+- `uyecat/app/scrape_bandcamp.py`: the use cases. Account run: the account, its listing page by page,
   then unfetched releases in small commits. Re-running the same command resumes; `--force`
   restarts and refetches everything; `--refresh` re-walks the listing and fetches only new or
   unfinished releases; `--max-requests` / `--max-releases` and Ctrl-C stop cleanly; releases
@@ -56,7 +59,7 @@
 - Every run that begins is a task in `ops.tasks` with links in `bandcamp.task_entities`;
   `task resume` continues one. A malformed URL, `--account-url` included, is refused before a task
   exists.
-- `infra/bandcamp/`: `client.py` owns HTTP pacing, retries and refusal/quota mapping, `fetcher.py`
+- `uyecat/infra/bandcamp/`: `client.py` owns HTTP pacing, retries and refusal/quota mapping, `fetcher.py`
   turns locators into account, listing and release URLs, `parser.py` reads the JSON data
   attributes and JSON-LD embedded in Bandcamp pages, and `factory.py` wires them. The listing
   parser merges `data-client-items` with rendered `data-item-id` items, reads next-page links
@@ -116,7 +119,7 @@ contains no HTML notion.
   track hits carrying `album_id` or `album_name` when they belong to an album.
 
 The full contract (what `None` means, which errors to raise, how listing pagination works) is in
-the docstrings of `domain/bandcamp_ports.py`. Two points deserve repeating:
+the docstrings of `uyecat/domain/bandcamp_ports.py`. Two points deserve repeating:
 
 - **Tolerate gaps.** Live data has nulls and missing fields that recorded samples do not. Return
   `""`, `None` or an empty tuple; never fail a release because an optional field is absent.
@@ -125,11 +128,11 @@ the docstrings of `domain/bandcamp_ports.py`. Two points deserve repeating:
 
 ## Adding another implementation
 
-1. Write a class satisfying each port in `infra/bandcamp/` (do not import `infra/spotify` or
-   `infra/discogs`), or replace the concrete fetcher/parser there.
-2. Return them from `open_bandcamp` in `infra/bandcamp/factory.py`, the only place that chooses
+1. Write a class satisfying each port in `uyecat/infra/bandcamp/` (do not import
+   `uyecat/infra/spotify` or `uyecat/infra/discogs`), or replace the concrete fetcher/parser there.
+2. Return them from `open_bandcamp` in `uyecat/infra/bandcamp/factory.py`, the only place that chooses
    implementations. Close anything they hold when the context exits.
-3. Keep recorded samples under `tests/fixtures/bandcamp/` and parser tests, including documents
+3. Keep recorded samples under `server/packages/uyecat/tests/uyecat_tests/bandcamp/` with the parser tests, including documents
    with fields missing. The use-case tests with fakes (`tests/db/test_scrape_bandcamp.py`) need
    no change.
 
