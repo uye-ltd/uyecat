@@ -10,6 +10,7 @@ from tests.app.fakes import (
     FakeCatalogRepository,
     FakeLibraryGateway,
     FakeUnitOfWork,
+    RecordingProgress,
 )
 from uyecat.app.dto import (
     ScrapeRequest,
@@ -52,6 +53,7 @@ from uyecat.domain.models import (
     TaskStatus,
 )
 from uyecat.domain.ports import (
+    ProgressReporter,
     UnitOfWork,
     UnitOfWorkFactory,
 )
@@ -257,6 +259,7 @@ async def resume(
     *,
     allow_undocumented: bool = True,
     force: bool = False,
+    progress: ProgressReporter | None = None,
 ) -> SpotifyResumeReport:
     factory = factory_for(store)
     spec = await prepare_resume(factory, task_id, force, ScrapeRequest(reference=""))
@@ -267,7 +270,7 @@ async def resume(
         factory,
         parse_reference=parse_artist_ref,
         stop=StopController(),
-        progress=NullProgressReporter(),
+        progress=progress or NullProgressReporter(),
         allow_undocumented=allow_undocumented,
     ).execute(spec)
 
@@ -329,9 +332,13 @@ async def test_resuming_a_deepen_task_walks_the_artists_still_owed() -> None:
     ).execute(DeepenRequest(sources=(TaskKind.followed_artists,)))
     assert first.status is TaskStatus.partial
 
-    report = await resume(store, first.task_id, gateway)
+    progress = RecordingProgress()
+
+    report = await resume(store, first.task_id, gateway, progress=progress)
 
     assert isinstance(report, DeepenReport)
+    # Of the artists only: their releases are not among them.
+    assert progress.calls == [("total", 2), ("advance", 1), ("advance", 1)]
     assert report.task_id == first.task_id
     assert report.status is TaskStatus.succeeded
     assert report.counters["artists"] == 2

@@ -185,7 +185,8 @@ class ResumeTaskUseCase:
             self._factory,
             parse_reference=self._parse_reference,
             stop=self._stop,
-            progress=self._progress,
+            # A walk over many artists counts artists, not the releases of each.
+            progress=None if isinstance(request, DeepenRequest) else self._progress,
         )
         if isinstance(request, ScrapeRequest):
             return await artist.execute(
