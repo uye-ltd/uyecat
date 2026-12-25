@@ -131,12 +131,12 @@ async def prepare_resume(
             return DiscogsResumeSpec(task, discogs_request(task))
         if task.source is TaskSource.bandcamp:
             return BandcampResumeSpec(task, bandcamp_request(task))
-        return _decode(task, defaults)
+        return decode_spotify(task, defaults)
     except (ValueError, TypeError, KeyError, OverflowError) as exc:
         raise TaskResumeError(f"task {task.id} has invalid parameters: {exc}") from exc
 
 
-def _decode(task: ScrapeTask, defaults: ScrapeRequest) -> ResumeSpec:
+def decode_spotify(task: ScrapeTask, defaults: ScrapeRequest) -> ResumeSpec:
     fresh_since(task)  # raises here, before the task is touched, when it cannot be read
     if task.kind in _LIBRARY_KINDS:
         request = scan_request(task, defaults)
@@ -145,7 +145,7 @@ def _decode(task: ScrapeTask, defaults: ScrapeRequest) -> ResumeSpec:
         scopes = request.source.scopes + ((OWNED_ONLY_SCOPE,) if request.owned_only else ())
         return ResumeSpec(task, request, True, scopes)
     if task.kind is TaskKind.deepen:
-        return ResumeSpec(task, _deepen_request(task, defaults), True)
+        return ResumeSpec(task, deepen_request(task, defaults), True)
     if task.kind is TaskKind.label:
         request_label = label_request(task)
         if request_label.years and request_label.years[0] > request_label.years[1]:
@@ -216,7 +216,7 @@ class ResumeTaskUseCase:
         ).execute(request, existing_task=spec.task)
 
 
-def _deepen_request(task: ScrapeTask, defaults: ScrapeRequest) -> DeepenRequest:
+def deepen_request(task: ScrapeTask, defaults: ScrapeRequest) -> DeepenRequest:
     params = task.params
     sources = params.get("sources")
     if not isinstance(sources, list):

@@ -5,6 +5,7 @@ fetched; ``is_stub`` marks such rows (``fetched_at`` is then ``None``). Referenc
 or missing ones are ``None``: the credit keeps its name without pointing at an entity.
 """
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -212,3 +213,16 @@ class SyncState:
     started_at: datetime | None = None
     completed_at: datetime | None = None
     updated_at: datetime | None = None
+
+
+_PAGE = re.compile(
+    r"(?:https?://)?(?:www\.)?discogs\.com/(?:[a-z]{2}(?:_[A-Z]{2})?/)?(artist|label)/(\d+)",
+    re.IGNORECASE,
+)
+
+
+def parse_discogs_url(text: str) -> tuple[DiscogsTarget, int] | None:
+    """Read the link of an artist or label page; ``None`` for any other text."""
+    if match := _PAGE.match(text.strip()):
+        return DiscogsTarget(match[1].lower()), int(match[2])
+    return None

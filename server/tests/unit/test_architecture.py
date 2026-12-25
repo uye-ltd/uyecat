@@ -15,8 +15,9 @@ PACKAGES = {"uyecat": LIBRARY, "uyemanager": MANAGER}
 @pytest.mark.parametrize(
     ("layer", "forbidden"),
     [
-        ("domain", ("app", "infra", "cli", "core")),
-        ("app", ("infra", "cli", "core")),
+        ("domain", ("app", "jobs", "infra", "cli", "core")),
+        ("app", ("jobs", "infra", "cli", "core")),
+        ("jobs", ("infra", "cli", "core")),
     ],
 )
 def test_inner_layers_do_not_import_outer_layers(

@@ -1,0 +1,257 @@
+"""An in-memory job queue. One unit of work at a time; what is not committed is dropped."""
+
+from collections.abc import Mapping, Sequence
+from copy import deepcopy
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from types import TracebackType
+from typing import Any, Self, cast
+from uuid import UUID
+
+from uyecat.app.dto import (
+    ScrapeRequest,
+)
+from uyecat.domain.models import (
+    ScrapeTask,
+    TaskListFilter,
+    TaskSource,
+)
+from uyemanager.jobs.models import (
+    Goal,
+    Job,
+    JobEvent,
+    JobRequest,
+    JobState,
+    JobStep,
+    LeaseLostError,
+    StopRequest,
+    Subject,
+    WaitReason,
+)
+
+NOW = datetime(2026, 3, 1, 12, 30, tzinfo=UTC)
+DEFAULTS = ScrapeRequest(reference="", market="DE")
+SPOTIFY, DISCOGS, BANDCAMP = TaskSource.spotify, TaskSource.discogs, TaskSource.bandcamp
+
+
+@dataclass
+class Clock:
+    now: datetime = NOW
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def pass_(self, **delta: float) -> None:
+        self.now += timedelta(**delta)
+
+
+@dataclass
+class State:
+    jobs: dict[UUID, Job] = field(default_factory=dict)
+    events: list[JobEvent] = field(default_factory=list)
+    settings: dict[str, Any] = field(default_factory=dict)
+    usage: dict[tuple[TaskSource, datetime, bool], int] = field(default_factory=dict)
+    tasks: dict[UUID, ScrapeTask] = field(default_factory=dict)
+    last_id: int = 0
+
+
+class FakeTasks:
+    def __init__(self, state: State) -> None:
+        self._tasks = state.tasks
+
+    async def save_task(self, task: ScrapeTask) -> None:
+        self._tasks[task.id] = deepcopy(task)
+
+    async def get_task(self, task_id: UUID) -> ScrapeTask | None:
+        return deepcopy(self._tasks.get(task_id))
+
+    async def recent_tasks(self, limit: int) -> list[ScrapeTask]:
+        return list(self._tasks.values())[:limit]
+
+    async def child_tasks(self, task_id: UUID) -> list[ScrapeTask]:  # noqa: ARG002
+        return []
+
+    async def list_tasks(
+        self, filters: TaskListFilter, *, limit: int, offset: int
+    ) -> tuple[list[ScrapeTask], int]:
+        raise NotImplementedError
+
+
+class FakeSettings:
+    def __init__(self, state: State) -> None:
+        self._state = state
+
+    async def read(self) -> dict[str, Any]:
+        return dict(self._state.settings)
+
+    async def write(self, values: Mapping[str, Any]) -> None:
+        self._state.settings = dict(values)
+
+
+class FakeUsage:
+    def __init__(self, state: State) -> None:
+        self._usage = state.usage
+
+    async def add(self, source: TaskSource, hour: datetime, *, large: bool, requests: int) -> None:
+        key = (source, hour, large)
+        self._usage[key] = self._usage.get(key, 0) + requests
+
+    async def by_hour(
+        self, source: TaskSource, since: datetime, *, large: bool | None = None
+    ) -> dict[datetime, int]:
+        hours: dict[datetime, int] = {}
+        for (asked, hour, was_large), requests in self._usage.items():
+            if asked is source and hour >= since and large in {None, was_large}:
+                hours[hour] = hours.get(hour, 0) + requests
+        return hours
+
+
+class FakeJobs:
+    def __init__(self, state: State) -> None:
+        self._state = state
+
+    def _id(self) -> int:
+        self._state.last_id += 1
+        return self._state.last_id
+
+    def _steps(self) -> list[JobStep]:
+        return [step for job in self._state.jobs.values() for step in job.steps]
+
+    async def add(self, job: Job) -> Job:
+        job = replace(job, steps=tuple(replace(step, id=self._id()) for step in job.steps))
+        self._state.jobs[job.id] = job
+        return job
+
+    async def get(self, job_id: UUID, *, lock: bool = False) -> Job | None:  # noqa: ARG002
+        return self._state.jobs.get(job_id)
+
+    async def save(self, job: Job) -> None:
+        self._state.jobs[job.id] = job
+
+    async def unfinished(self, *, lock: bool = False) -> list[Job]:  # noqa: ARG002
+        jobs = [job for job in self._state.jobs.values() if job.finished_at is None]
+        return sorted(jobs, key=lambda job: job.queue_key)
+
+    async def finished(self, *, limit: int, offset: int) -> tuple[list[Job], int]:
+        over = [(job.finished_at, job) for job in self._state.jobs.values() if job.finished_at]
+        jobs = [job for _, job in sorted(over, key=lambda pair: pair[0], reverse=True)]
+        return jobs[offset : offset + limit], len(jobs)
+
+    async def repeated(self) -> list[Job]:
+        return [job for job in self._state.jobs.values() if job.repeat]
+
+    async def last_of_series(self, series: UUID) -> UUID | None:
+        jobs = [job for job in self._state.jobs.values() if job.series == series and job.repeat]
+        assert len(jobs) <= 1
+        return jobs[0].id if jobs else None
+
+    async def place(self, positions: Mapping[UUID, int]) -> None:
+        for job_id, position in positions.items():
+            self._state.jobs[job_id] = replace(self._state.jobs[job_id], position=position)
+
+    async def lock_due_repeat(self, now: datetime) -> Job | None:
+        jobs = self._state.jobs.values()
+        return next((job for job in jobs if job.next_run_at and job.next_run_at <= now), None)
+
+    async def lock_next_step(self, source: TaskSource, now: datetime) -> JobStep | None:
+        ready = []
+        for job in self._state.jobs.values():
+            steps = [step for step in job.steps if step.source is source and not step.state.over]
+            if any(step.state is JobState.running for step in steps):
+                return None
+            front = min(steps, key=lambda step: step.sequence, default=None)
+            if front and (
+                front.state is JobState.queued
+                or (
+                    front.state is JobState.waiting and front.not_before and front.not_before <= now
+                )
+            ):
+                ready.append(((job.position, front.large, job.created_at, job.id), front))
+        return min(ready, key=lambda pair: pair[0])[1] if ready else None
+
+    async def save_step(self, step: JobStep) -> None:
+        job = self._state.jobs[step.job_id]
+        steps = tuple(step if old.id == step.id else old for old in job.steps)
+        self._state.jobs[job.id] = replace(job, steps=steps)
+
+    async def touch(
+        self, step: JobStep, now: datetime, *, done: int, total: int | None, requests: int
+    ) -> StopRequest | None:
+        held = next((s for s in self._steps() if s.id == step.id), None)
+        if held is None or held.lease_owner != step.lease_owner:
+            raise LeaseLostError("the step was taken back")
+        spent = held.requests + requests
+        await self.save_step(
+            replace(held, heartbeat_at=now, done=done, total=total, requests=spent)
+        )
+        return held.stop_request
+
+    async def abandoned(self, before: datetime) -> list[JobStep]:
+        return [s for s in self._steps() if s.heartbeat_at and s.heartbeat_at < before]
+
+    async def release_ceiling(self, now: datetime) -> None:
+        for step in self._steps():
+            if step.wait_reason is WaitReason.daily_ceiling:
+                await self.save_step(replace(step, not_before=now))
+
+    async def add_events(self, events: Sequence[JobEvent]) -> None:
+        self._state.events += [replace(event, id=self._id()) for event in events]
+
+    async def events(self, job_id: UUID | None, *, after_id: int, limit: int) -> list[JobEvent]:
+        found = [
+            event
+            for event in self._state.events
+            if job_id in {None, event.job_id} and cast("int", event.id) > after_id
+        ]
+        return found[:limit]
+
+
+class FakeJobDatabase:
+    """Call it for a unit of work."""
+
+    def __init__(self) -> None:
+        self.state = State()
+
+    def __call__(self) -> FakeJobUnitOfWork:
+        return FakeJobUnitOfWork(self)
+
+
+class FakeJobUnitOfWork:
+    jobs: FakeJobs
+    settings: FakeSettings
+    usage: FakeUsage
+    tasks: FakeTasks
+
+    def __init__(self, database: FakeJobDatabase) -> None:
+        self._database = database
+
+    async def __aenter__(self) -> Self:
+        self._begin()
+        return self
+
+    def _begin(self) -> None:
+        self._state = deepcopy(self._database.state)
+        self.jobs = FakeJobs(self._state)
+        self.settings = FakeSettings(self._state)
+        self.usage = FakeUsage(self._state)
+        self.tasks = FakeTasks(self._state)
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        pass
+
+    async def commit(self) -> None:
+        self._database.state = self._state
+        self._begin()
+
+
+def artist_job(*sources: TaskSource, name: str = "Burial") -> JobRequest:
+    """Ask for all releases of an artist, in Discogs unless told otherwise."""
+    sources = sources or (DISCOGS,)
+    keys = {SPOTIFY: "0" * 22, DISCOGS: "42", BANDCAMP: "https://burial.bandcamp.com"}
+    subjects = {source: Subject(keys[source], name) for source in sources}
+    return JobRequest(Goal.artist_releases, sources, name, subjects)

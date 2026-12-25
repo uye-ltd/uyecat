@@ -290,6 +290,7 @@ layers = [
     "cli",
     "core.container",
     "infra",
+    "jobs",
     "app",
     "domain",
     "core.settings | utils",
@@ -298,7 +299,7 @@ layers = [
 [[tool.importlinter.contracts]]
 name = "Domain and use cases do not depend on adapters or configuration"
 type = "forbidden"
-source_modules = ["uyemanager.domain", "uyemanager.app"]
+source_modules = ["uyemanager.domain", "uyemanager.app", "uyemanager.jobs"]
 forbidden_modules = ["uyemanager.infra", "uyemanager.cli", "uyemanager.core"]
 
 [[tool.importlinter.contracts]]
