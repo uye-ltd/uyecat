@@ -173,6 +173,9 @@ import type {
   SpotifyForgetData,
   SpotifyForgetErrors,
   SpotifyForgetResponses,
+  SpotifyPlayerTokenData,
+  SpotifyPlayerTokenErrors,
+  SpotifyPlayerTokenResponses,
   SpotifyShowData,
   SpotifyShowErrors,
   SpotifyShowResponses,
@@ -297,6 +300,7 @@ import {
   zSpotifyFinishBody,
   zSpotifyFinishResponse,
   zSpotifyForgetResponse,
+  zSpotifyPlayerTokenResponse,
   zSpotifyShowResponse,
   zSpotifyStartResponse,
   zStatisticsShowResponse,
@@ -1579,7 +1583,7 @@ export const spotifyForget = <ThrowOnError extends boolean = false>(
 /**
  * Show
  *
- * Return who is logged in to Spotify and what the login lacks. No token is ever given.
+ * Return who is logged in to Spotify and what the login lacks. Gives no token.
  */
 export const spotifyShow = <ThrowOnError extends boolean = false>(
   options?: Options<SpotifyShowData, ThrowOnError>,
@@ -1617,6 +1621,32 @@ export const spotifyStart = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zSpotifyStartResponse.parseAsync(data),
     url: '/api/v1/spotify/login',
+    ...options,
+  });
+
+/**
+ * Player Token
+ *
+ * Give the browser an access token of the login for the Web Playback SDK, and no more.
+ */
+export const spotifyPlayerToken = <ThrowOnError extends boolean = false>(
+  options?: Options<SpotifyPlayerTokenData, ThrowOnError>,
+): RequestResult<SpotifyPlayerTokenResponses, SpotifyPlayerTokenErrors, ThrowOnError> =>
+  (options?.client ?? client).post<
+    SpotifyPlayerTokenResponses,
+    SpotifyPlayerTokenErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zSpotifyPlayerTokenResponse.parseAsync(data),
+    url: '/api/v1/spotify/player-token',
     ...options,
   });
 

@@ -20,6 +20,9 @@ from uyemanager.infra.db.engine import (
 from uyemanager.infra.db.token_store import (
     SqlAlchemyTokenStore,
 )
+from uyemanager.infra.spotify_player import (
+    SpotifyPlayerTokens,
+)
 
 pytestmark = [pytest.mark.db, pytest.mark.xdist_group("db")]
 
@@ -166,3 +169,24 @@ async def test_a_renewal_that_fails_stores_nothing_and_lets_go(
 
     assert await store.renew("client", renewed) == token(access_token="fresh")
     assert await store.load("client") == token(access_token="fresh")
+
+
+@respx.mock
+async def test_two_players_asking_at_once_renew_once(
+    store: SqlAlchemyTokenStore, http: httpx.AsyncClient
+) -> None:
+    settings = make_api_settings(client_id="client")
+    await store.save(token(settings.client_id, scopes=("streaming",)))
+
+    async def rotate(_: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.2)
+        body = {"access_token": "second", "refresh_token": "rotated", "expires_in": 3600}
+        return httpx.Response(200, json=body)
+
+    route = respx.post(settings.token_url).mock(side_effect=rotate)
+    player = SpotifyPlayerTokens(http, settings, store, scopes=("streaming",))
+
+    given = await asyncio.gather(player.issue(), player.issue())
+
+    assert {issued.access_token for issued in given} == {"second"}
+    assert route.call_count == 1

@@ -40,7 +40,9 @@ from uyemanager.domain.curation import (
 )
 from uyemanager.domain.spotify_account import (
     LoginFailure,
+    PlayerFailure,
     SpotifyLoginError,
+    SpotifyPlayerError,
 )
 from uyemanager.infra.keycloak import (
     IdentityUnavailableError,
@@ -119,6 +121,14 @@ async def _domain_error(request: Request, exc: Exception) -> Response:
         return problem_response(
             503 if network else 409,
             code=f"spotify_login_{exc.reason}",
+            detail=str(exc),
+            instance=request.url.path,
+        )
+    if isinstance(exc, SpotifyPlayerError):
+        unreachable = exc.reason is PlayerFailure.unreachable
+        return problem_response(
+            503 if unreachable else 409,
+            code=f"spotify_player_{exc.reason}",
             detail=str(exc),
             instance=request.url.path,
         )

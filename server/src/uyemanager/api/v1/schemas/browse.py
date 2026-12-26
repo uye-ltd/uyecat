@@ -272,6 +272,7 @@ class RecordTrackOut(Read):
     isrc: str | None
     artists: list[NamedTrackArtist]
     track_id: int | None = Field(description="The recording; Discogs tracks have none")
+    spotify_id: str | None = Field(description="The track at Spotify, to play it")
 
 
 class RecordCreditOut(Read):

@@ -26,7 +26,8 @@ serves every command, the worker and the server.
    before it loads anything else, and the nginx of its image neither logs that page nor sends it as a
    referrer. A proxy in front must not log its query either.
 3. The page posts them to `POST /api/v1/spotify/callback`. The state is used up whatever follows, and
-   the server trades the code for tokens. No route ever returns a token or the verifier.
+   the server trades the code for tokens. No route ever returns the refresh token or the verifier;
+   one route returns the access token, [for the player](#the-player).
 
 Set `UYECAT_CLIENT_ID` and `UYECAT_API_SPOTIFY_REDIRECT_URI`, and enter that address in the Developer
 Dashboard exactly. It is never taken from the headers of a request.
@@ -40,12 +41,32 @@ Dashboard exactly. It is never taken from the headers of a request.
 Open the client by the host of that address: locally `127.0.0.1`, never `localhost`, or the return
 lands where you are not signed in.
 
-The login asks for the scopes all goals need (`LOGIN_SCOPES` in `core/container.py`) and keeps what
-was granted before. A login that lacks one, or whose renewal Spotify refused, shows in "Needs
-attention". The name shown is the display name Spotify gave; no email is stored.
+The login asks for the scopes of the scans and of the player (`SCAN_SCOPES` and `PLAYER_SCOPES` in
+`core/container.py`) and keeps what was granted before. A login that lacks a scope of the scans, or
+whose renewal Spotify refused, shows in "Needs attention". The name shown is the display name Spotify
+gave; no email is stored, although `user-read-email` is asked: the Web Playback SDK requires it.
 
 Logging out deletes the row. A process that already holds an access token may use it until it expires,
 at most an hour. To take the consent back, remove the app in the account settings of Spotify.
+
+## The player
+
+The web client plays music in the browser with Spotify's Web Playback SDK, which needs an access
+token there. One login serves the scans and the player: `POST /api/v1/spotify/player-token` gives the
+signed-in editor the access token of the stored login and when it runs out, and nothing else of it.
+The token is renewed first when it has under five minutes left, under
+[the same row lock](#where-the-token-lives) as the scans. The answer is `Cache-Control: no-store`
+and the token is in no log. The browser keeps it in memory only.
+
+This is the one place where a token leaves the server. The token allows all that the login allows,
+reading the library included, for at most an hour; scripts of the page could read it, so the
+Content-Security-Policy of the client admits no scripts but its own and Spotify's SDK.
+
+The player needs Spotify Premium, and these scopes beyond the scans': `streaming`,
+`user-read-email` and `user-read-private` for the SDK, `user-modify-playback-state` to start
+playback. **A login made before the player lacks them**: scans go on with it, and the player asks to
+log in again on the Settings page, once. A login of the command line does not ask for them unless
+told to with `--scope`.
 
 ## One-time setup on the command line
 

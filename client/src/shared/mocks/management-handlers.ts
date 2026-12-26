@@ -28,6 +28,7 @@ export function createSpotifyLogin(changes: Partial<SpotifyLoginOut> = {}): Spot
     display_name: 'Demo Listener',
     scopes: ['user-follow-read', 'user-library-read'],
     missing_scopes: [],
+    missing_player_scopes: [],
     authorized_at: '2026-12-01T10:00:00Z',
     renewal_failed_at: null,
     ...changes,
@@ -67,6 +68,7 @@ export function createManagementHandlers(api: string) {
         display_name: null,
         scopes: [],
         missing_scopes: ['user-follow-read', 'user-library-read'],
+        missing_player_scopes: [],
         authorized_at: null,
       });
       return new HttpResponse(null, { status: 204 });

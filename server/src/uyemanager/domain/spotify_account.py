@@ -1,7 +1,7 @@
 """The login to Spotify as the web client makes and shows it."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Protocol
@@ -59,6 +59,40 @@ class Authorization:
     url: str
     state: str
     verifier: str
+
+
+class PlayerFailure(StrEnum):
+    not_configured = "not_configured"
+    not_logged_in = "not_logged_in"
+    scopes_missing = "scopes_missing"
+    renewal_refused = "renewal_refused"
+    unreachable = "unreachable"
+
+
+class SpotifyPlayerError(ScraperError):
+    """No token for the player. The message is for the user and holds no secret."""
+
+    def __init__(self, reason: PlayerFailure, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
+@dataclass(frozen=True, slots=True)
+class PlayerToken:
+    """What the player of the browser gets of the login: never the refresh token."""
+
+    access_token: str = field(repr=False)
+    expires_at: datetime
+
+
+class PlayerTokens(Protocol):
+    async def issue(self) -> PlayerToken:
+        """Return an access token, renewed first if it does not last long enough.
+
+        Raises:
+            SpotifyPlayerError: there is none to give.
+        """
+        ...
 
 
 class AccountStore(Protocol):

@@ -3322,6 +3322,18 @@
             "title": "Position",
             "type": "integer"
           },
+          "spotify_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The track at Spotify, to play it",
+            "title": "Spotify Id"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -3346,7 +3358,8 @@
           "duration_ms",
           "isrc",
           "artists",
-          "track_id"
+          "track_id",
+          "spotify_id"
         ],
         "title": "RecordTrackOut",
         "type": "object"
@@ -4598,8 +4611,16 @@
             "title": "Logged In",
             "type": "boolean"
           },
+          "missing_player_scopes": {
+            "description": "What only the player needs beyond that; empty when not logged in",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Player Scopes",
+            "type": "array"
+          },
           "missing_scopes": {
-            "description": "What the application needs beyond that",
+            "description": "What the scans need beyond that",
             "items": {
               "type": "string"
             },
@@ -4655,10 +4676,31 @@
           "display_name",
           "scopes",
           "missing_scopes",
+          "missing_player_scopes",
           "authorized_at",
           "renewal_failed_at"
         ],
         "title": "SpotifyLoginOut",
+        "type": "object"
+      },
+      "SpotifyPlayerTokenOut": {
+        "description": "An access token for the Web Playback SDK. The refresh token stays on the server.",
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "expires_at"
+        ],
+        "title": "SpotifyPlayerTokenOut",
         "type": "object"
       },
       "SpotifyReturn": {
@@ -13311,7 +13353,7 @@
         ]
       },
       "get": {
-        "description": "Return who is logged in to Spotify and what the login lacks. No token is ever given.",
+        "description": "Return who is logged in to Spotify and what the login lacks. Gives no token.",
         "operationId": "spotify-show",
         "responses": {
           "200": {
@@ -13526,6 +13568,118 @@
           }
         },
         "summary": "Start",
+        "tags": [
+          "spotify"
+        ]
+      }
+    },
+    "/api/v1/spotify/player-token": {
+      "post": {
+        "description": "Give the browser an access token of the login for the Web Playback SDK, and no more.",
+        "operationId": "spotify-player_token",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotifyPlayerTokenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Player Token",
         "tags": [
           "spotify"
         ]

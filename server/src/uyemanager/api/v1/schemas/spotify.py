@@ -20,7 +20,10 @@ class SpotifyLoginOut(BaseModel):
     logged_in: bool
     display_name: str | None
     scopes: list[str] = Field(description="What the login allows")
-    missing_scopes: list[str] = Field(description="What the application needs beyond that")
+    missing_scopes: list[str] = Field(description="What the scans need beyond that")
+    missing_player_scopes: list[str] = Field(
+        description="What only the player needs beyond that; empty when not logged in"
+    )
     authorized_at: datetime | None = Field(description="When the login was made, where known")
     renewal_failed_at: datetime | None = Field(
         description="When Spotify last refused to renew it; null once it works again"
@@ -36,9 +39,17 @@ class SpotifyLoginOut(BaseModel):
             display_name=account.display_name if account else None,
             scopes=list(account.scopes) if account else [],
             missing_scopes=list(login.missing_scopes),
+            missing_player_scopes=list(login.missing_player_scopes),
             authorized_at=account.authorized_at if account else None,
             renewal_failed_at=account.renewal_failed_at if account else None,
         )
+
+
+class SpotifyPlayerTokenOut(BaseModel):
+    """An access token for the Web Playback SDK. The refresh token stays on the server."""
+
+    access_token: str
+    expires_at: datetime
 
 
 class SpotifyAuthorizationOut(BaseModel):

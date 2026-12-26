@@ -62,6 +62,7 @@ from uyemanager.app.spotify_login import (
     SpotifyLoginUseCase,
 )
 from uyemanager.core.container import (
+    PLAYER_SCOPES,
     ApiContext,
 )
 from uyemanager.core.settings import (
@@ -73,6 +74,9 @@ from uyemanager.domain.spotify_account import (
 )
 from uyemanager.infra.spotify_authorizer import (
     SpotifyAuthorizer,
+)
+from uyemanager.infra.spotify_player import (
+    SpotifyPlayerTokens,
 )
 from uyemanager.jobs.build_queue import (
     CatalogBuildsUseCase,
@@ -182,10 +186,12 @@ class World:
             client_id=api.client_id,
             redirect_uri=self.redirect_uri,
             scopes=("user-follow-read", "user-library-read"),
+            player_scopes=PLAYER_SCOPES,
             clock=self.clock,
         )
         self.context = ApiContext(
             spotify=login,
+            player=SpotifyPlayerTokens(http, api, self.spotify, scopes=PLAYER_SCOPES),
             manage=ManageJobsUseCase(self.database, defaults=DEFAULTS, clock=self.clock),
             builds=builds,
             reparse=ReparseRequestsUseCase(self.database, clock=self.clock),

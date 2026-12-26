@@ -256,7 +256,9 @@ it, in a new migration (see [Published tracks](docs/published.md)).
   `api_context()`. Resources live as long as the server; nothing opens a context per request.
 - Errors are raised as domain errors and mapped in `api/errors.py` alone.
 - Every list takes a `limit` with an upper bound.
-- No header, query string, token or key goes into a log or a response.
+- No header, query string, token or key goes into a log or a response. One exception, by design:
+  `spotify/player-token` answers with the access token of the Spotify login, never the refresh token
+  ([the player](docs/auth.md#the-player)).
 - What the client polls stays cheap: a few queries, none that grows with the catalog.
 
 ### Logging

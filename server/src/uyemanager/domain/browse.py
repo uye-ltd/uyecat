@@ -383,6 +383,8 @@ class RecordTrack:
     isrc: str | None = None
     artists: tuple[Named, ...] = ()
     track_id: int | None = None
+    # To play it; only a track listed by Spotify has one.
+    spotify_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

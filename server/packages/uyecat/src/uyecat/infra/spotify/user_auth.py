@@ -41,8 +41,8 @@ class UserToken:
     scopes: tuple[str, ...]
     obtained_at: datetime
 
-    def is_expired(self, now: datetime) -> bool:
-        return now >= self.expires_at - _EXPIRY_MARGIN
+    def is_expired(self, now: datetime, margin: timedelta = _EXPIRY_MARGIN) -> bool:
+        return now >= self.expires_at - margin
 
     def missing(self, required: Sequence[str]) -> tuple[str, ...]:
         return tuple(sorted(set(required) - set(self.scopes)))
@@ -95,6 +95,7 @@ class UserTokenProvider:
         store: TokenStore,
         *,
         required_scopes: Sequence[str] = (),
+        expiry_margin: timedelta = _EXPIRY_MARGIN,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         sleep: Sleep = asyncio.sleep,
     ) -> None:
@@ -103,11 +104,17 @@ class UserTokenProvider:
         self._settings = settings
         self._store = store
         self._required = tuple(required_scopes)
+        # How much longer a token must last to be given out as it is.
+        self._margin = expiry_margin
         self._now = now
         self._lock = asyncio.Lock()
         self._token: UserToken | None = None
 
     async def token(self, *, refused: str | None = None) -> str:
+        return (await self.current(refused=refused)).access_token
+
+    async def current(self, *, refused: str | None = None) -> UserToken:
+        """Return the login with an access token that can be used, renewing it first if need be."""
         async with self._lock:
             current = self._token
             # A process that runs for long may hold a token older than the last login.
@@ -116,10 +123,10 @@ class UserTokenProvider:
             if current is None:
                 raise SpotifyAuthError(_login_hint("not logged in", self._required))
             self._require_scopes(current)
-            if current.access_token == refused or current.is_expired(self._now()):
+            if current.access_token == refused or current.is_expired(self._now(), self._margin):
                 current = await _to_the_end(self._renew(current))
             self._token = current
-            return current.access_token
+            return current
 
     async def _renew(self, held: UserToken) -> UserToken:
         """Replace *held*, unless another process already has.
@@ -132,7 +139,8 @@ class UserTokenProvider:
             if stored is None:
                 raise SpotifyAuthError(_login_hint("not logged in", self._required))
             self._require_scopes(stored)
-            if stored.access_token != held.access_token and not stored.is_expired(self._now()):
+            renewed = stored.access_token != held.access_token
+            if renewed and not stored.is_expired(self._now(), self._margin):
                 return stored
             return await self._refresh(stored)
 

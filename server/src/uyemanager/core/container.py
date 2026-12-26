@@ -125,6 +125,7 @@ from uyemanager.domain.ports import (
     ResetStash,
 )
 from uyemanager.domain.spotify_account import (
+    PlayerTokens,
     SpotifyAccount,
 )
 from uyemanager.infra.db.bandcamp.uow import (
@@ -173,6 +174,9 @@ from uyemanager.infra.keycloak import (
 )
 from uyemanager.infra.spotify_authorizer import (
     SpotifyAuthorizer,
+)
+from uyemanager.infra.spotify_player import (
+    SpotifyPlayerTokens,
 )
 from uyemanager.jobs.build_queue import (
     BuildQueue,
@@ -531,8 +535,16 @@ _GOAL_SCOPES = (
     *(scope for source in LibrarySource for scope in source.scopes),
     OWNED_ONLY_SCOPE,
 )
-# What a login from the web client asks for. The player will add its own.
-LOGIN_SCOPES = tuple(sorted(set(_GOAL_SCOPES)))
+# What the scans need of a login: a login without one of these calls for attention.
+SCAN_SCOPES = tuple(sorted(set(_GOAL_SCOPES)))
+# What the Web Playback SDK asks for, and starting playback. A login from the web client asks
+# for these too; without them only the player does not work.
+PLAYER_SCOPES = (
+    "streaming",
+    "user-modify-playback-state",
+    "user-read-email",
+    "user-read-private",
+)
 # How long the API keeps an answer to whether the catalog is behind.
 _BUILD_STATUS_AGE = timedelta(seconds=30)
 
@@ -633,6 +645,7 @@ class ApiContext:
     decisions: ListDecisionsUseCase
     own: CurationUseCase
     spotify: SpotifyLoginUseCase
+    player: PlayerTokens
     # None without Keycloak: no access token is accepted.
     identities: IdentityVerifier | None
     database_answers: Callable[[], Awaitable[bool]]
@@ -692,13 +705,13 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
                 TaskSource.bandcamp: True,
             },
             account=account,
-            needed_scopes=LOGIN_SCOPES,
+            needed_scopes=SCAN_SCOPES,
             missing_variables=_missing_variables(settings),
             rate_limits=rate_limits,
         )
         async with (
             _preview(settings, session_factory) as preview,
-            _spotify_login(settings, token_store, session_factory) as login,
+            _spotify_login(settings, token_store, session_factory) as (login, player),
             _identities(settings.keycloak) as identities,
         ):
             yield ApiContext(
@@ -718,6 +731,7 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
                 decisions=ListDecisionsUseCase(catalog_uow_factory),
                 own=CurationUseCase(curation_uow_factory),
                 spotify=login,
+                player=player,
                 identities=identities,
                 database_answers=database_answers,
             )
@@ -730,19 +744,21 @@ async def _spotify_login(
     settings: Settings,
     tokens: SqlAlchemyTokenStore,
     session_factory: async_sessionmaker[AsyncSession],
-) -> AsyncIterator[SpotifyLoginUseCase]:
+) -> AsyncIterator[tuple[SpotifyLoginUseCase, PlayerTokens]]:
     # A person waits for the answer: give up sooner than a scan would.
     api = settings.api.model_copy(update={"max_retries": 1, "timeout": 10.0})
     http = build_http_client(api)
     try:
-        yield SpotifyLoginUseCase(
+        login = SpotifyLoginUseCase(
             tokens,
             SqlAlchemyPendingLogins(session_factory),
             SpotifyAuthorizer(http, api, tokens),
             client_id=api.client_id,
             redirect_uri=settings.server.spotify_redirect_uri,
-            scopes=LOGIN_SCOPES,
+            scopes=SCAN_SCOPES,
+            player_scopes=PLAYER_SCOPES,
         )
+        yield login, SpotifyPlayerTokens(http, api, tokens, scopes=PLAYER_SCOPES)
     finally:
         await http.aclose()
 

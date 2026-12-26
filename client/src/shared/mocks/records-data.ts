@@ -81,6 +81,7 @@ const track = (
   isrc,
   artists: [{ id: 1, name: 'Glass Orchard' }, ...guests.map((name) => ({ id: 2, name }))],
   track_id: trackId,
+  spotify_id: trackId === null ? null : `track${String(trackId)}`,
 });
 
 export function createReleaseDetail(release: ReleaseOut, now: Date = new Date()): ReleaseDetailOut {

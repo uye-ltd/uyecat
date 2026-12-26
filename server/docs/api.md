@@ -28,6 +28,12 @@ there and what it lacks. `/spotify/login` shows it, starts one and ends it, and
 problems with the code `spotify_login_<reason>`: `not_configured`, `denied`, `expired`,
 `wrong_state`, `redirect_uri`, `rejected` (409) and `network` (503).
 
+No route gives out a token, with one exception: `POST /spotify/player-token` gives the access token
+and its expiry, because Spotify's Web Playback SDK plays in the browser and takes nothing else
+([why and what it allows](auth.md#the-player)). Never the refresh token. Its failures are
+`spotify_player_<reason>`: `not_configured`, `not_logged_in`, `scopes_missing`, `renewal_refused`
+(409) and `unreachable` (503).
+
 ## Errors
 
 Every error is an [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem

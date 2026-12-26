@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -19,7 +19,14 @@ from tests.api.world import (
     build_app,
     serving,
 )
+from uyecat.infra.spotify.user_auth import (
+    UserToken,
+)
+from uyemanager.core.container import (
+    PLAYER_SCOPES,
+)
 
+PLAYER = f"{API}/spotify/player-token"
 LOGIN = f"{API}/spotify/login"
 CALLBACK = f"{API}/spotify/callback"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
@@ -71,7 +78,10 @@ async def test_a_login_from_the_start_to_the_end(
 
     assert (before["logged_in"], before["redirect_uri"]) == (False, REDIRECT_URI)
     assert query["redirect_uri"] == REDIRECT_URI
-    assert query["scope"] == "user-follow-read user-library-read"
+    assert query["scope"] == (
+        "streaming user-follow-read user-library-read user-modify-playback-state "
+        "user-read-email user-read-private"
+    )
     assert finished.status_code == 204
     sent = parse_qs(accounts["token"].calls.last.request.content.decode())
     assert (sent["code_verifier"], sent["redirect_uri"]) == ([verifier], [REDIRECT_URI])
@@ -247,3 +257,132 @@ async def test_another_site_cannot_finish_a_login(world: World) -> None:
         )
 
     assert response.json()["code"] == "cross_site"
+
+
+def stored(world: World, *scopes: str, lasts: timedelta = timedelta(hours=1)) -> None:
+    now = datetime.now(UTC)
+    world.scopes = scopes
+    world.spotify.token = UserToken("client", ACCESS, REFRESH, now + lasts, scopes, now)
+
+
+async def test_the_player_is_given_the_access_token_and_nothing_else(
+    client: httpx.AsyncClient,
+    world: World,
+    accounts: respx.MockRouter,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    stored(world, *PLAYER_SCOPES)
+
+    response = await client.post(PLAYER)
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "no-store"
+    assert set(response.json()) == {"access_token", "expires_at"}
+    assert response.json()["access_token"] == ACCESS
+    assert REFRESH not in response.text
+    assert not any(secret in caplog.text for secret in (ACCESS, REFRESH))
+    assert not accounts["token"].called
+
+
+async def test_a_token_about_to_run_out_is_renewed_first(
+    client: httpx.AsyncClient,
+    world: World,
+    accounts: respx.MockRouter,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    stored(world, *PLAYER_SCOPES, lasts=timedelta(minutes=2))
+    accounts["token"].respond(
+        json={"access_token": "secret-new-access", "refresh_token": "secret-new-refresh"}
+        | {"expires_in": 3600}
+    )
+
+    response = await client.post(PLAYER)
+
+    assert response.json()["access_token"] == "secret-new-access"
+    assert accounts["token"].call_count == 1
+    assert world.spotify.token is not None
+    assert world.spotify.token.refresh_token == "secret-new-refresh"
+    said = response.text + caplog.text
+    assert not any(secret in said for secret in (REFRESH, "secret-new-refresh"))
+    assert "secret-new-access" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("scopes", "code"),
+    [
+        (None, "spotify_player_not_logged_in"),
+        (("user-follow-read", "user-library-read"), "spotify_player_scopes_missing"),
+    ],
+)
+async def test_no_token_without_a_login_that_allows_playing(
+    client: httpx.AsyncClient,
+    world: World,
+    accounts: respx.MockRouter,
+    scopes: tuple[str, ...] | None,
+    code: str,
+) -> None:
+    if scopes:
+        stored(world, *scopes)
+
+    response = await client.post(PLAYER)
+
+    assert (response.status_code, response.json()["code"]) == (409, code)
+    assert not any(secret in response.text for secret in (ACCESS, REFRESH))
+    assert not accounts["token"].called
+
+
+async def test_a_login_made_before_the_player_still_serves_the_scans(
+    client: httpx.AsyncClient, world: World
+) -> None:
+    stored(world, "user-follow-read", "user-library-read")
+
+    login = (await client.get(LOGIN)).json()
+    overview = (await client.get(f"{API}/overview")).json()
+
+    assert login["missing_scopes"] == []
+    assert login["missing_player_scopes"] == list(PLAYER_SCOPES)
+    assert not [item for item in overview["attention"] if item["kind"] == "login_required"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "code"),
+    [
+        (
+            httpx.Response(400, json={"error": "invalid_grant"}),
+            409,
+            "spotify_player_renewal_refused",
+        ),
+        (httpx.ConnectError("down"), 503, "spotify_player_unreachable"),
+    ],
+)
+async def test_a_renewal_that_fails_gives_no_token(
+    client: httpx.AsyncClient,
+    world: World,
+    accounts: respx.MockRouter,
+    answer: httpx.Response | Exception,
+    status: int,
+    code: str,
+) -> None:
+    stored(world, *PLAYER_SCOPES, lasts=timedelta(0))
+    if isinstance(answer, Exception):
+        accounts["token"].side_effect = answer
+    else:
+        accounts["token"].return_value = answer
+
+    response = await client.post(PLAYER)
+
+    assert (response.status_code, response.json()["code"]) == (status, code)
+    assert not any(secret in response.text for secret in (ACCESS, REFRESH))
+
+
+async def test_only_the_logged_in_editor_gets_a_token(world: World) -> None:
+    stored(world, *PLAYER_SCOPES)
+    async with serving(build_app(world)) as anonymous:
+        unknown = await anonymous.post(PLAYER)
+    async with serving(build_app(world), world.realm.token(roles=[])) as other:
+        refused = await other.post(PLAYER)
+
+    assert (unknown.status_code, refused.status_code) == (401, 403)
+    assert ACCESS not in unknown.text + refused.text

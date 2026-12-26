@@ -1858,6 +1858,12 @@ export type RecordTrackOut = {
    */
   position: number;
   /**
+   * Spotify Id
+   *
+   * The track at Spotify, to play it
+   */
+  spotify_id: string | null;
+  /**
    * Title
    */
   title: string;
@@ -2580,9 +2586,15 @@ export type SpotifyLoginOut = {
    */
   logged_in: boolean;
   /**
+   * Missing Player Scopes
+   *
+   * What only the player needs beyond that; empty when not logged in
+   */
+  missing_player_scopes: Array<string>;
+  /**
    * Missing Scopes
    *
-   * What the application needs beyond that
+   * What the scans need beyond that
    */
   missing_scopes: Array<string>;
   /**
@@ -2609,6 +2621,22 @@ export type SpotifyLoginOut = {
    * What the login allows
    */
   scopes: Array<string>;
+};
+
+/**
+ * SpotifyPlayerTokenOut
+ *
+ * An access token for the Web Playback SDK. The refresh token stays on the server.
+ */
+export type SpotifyPlayerTokenOut = {
+  /**
+   * Access Token
+   */
+  access_token: string;
+  /**
+   * Expires At
+   */
+  expires_at: string;
 };
 
 /**
@@ -6196,6 +6224,52 @@ export type SpotifyStartResponses = {
 };
 
 export type SpotifyStartResponse = SpotifyStartResponses[keyof SpotifyStartResponses];
+
+export type SpotifyPlayerTokenData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/spotify/player-token';
+};
+
+export type SpotifyPlayerTokenErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Conflict
+   */
+  409: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type SpotifyPlayerTokenError = SpotifyPlayerTokenErrors[keyof SpotifyPlayerTokenErrors];
+
+export type SpotifyPlayerTokenResponses = {
+  /**
+   * Successful Response
+   */
+  200: SpotifyPlayerTokenOut;
+};
+
+export type SpotifyPlayerTokenResponse =
+  SpotifyPlayerTokenResponses[keyof SpotifyPlayerTokenResponses];
 
 export type StatisticsShowData = {
   body?: never;

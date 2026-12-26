@@ -32,8 +32,10 @@ class LoginOverview:
     missing_variables: tuple[str, ...]
     redirect_uri: str | None
     account: SpotifyAccount | None
-    # Of those the application needs.
+    # Of those the scans need.
     missing_scopes: tuple[str, ...]
+    # Of those only the player needs; a login without them still serves the scans.
+    missing_player_scopes: tuple[str, ...]
 
 
 class SpotifyLoginUseCase:
@@ -46,6 +48,7 @@ class SpotifyLoginUseCase:
         client_id: str,
         redirect_uri: str | None,
         scopes: Sequence[str],
+        player_scopes: Sequence[str] = (),
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._accounts = accounts
@@ -54,16 +57,22 @@ class SpotifyLoginUseCase:
         self._client_id = client_id
         self._redirect_uri = redirect_uri
         self._scopes = tuple(scopes)
+        self._player_scopes = tuple(player_scopes)
         self._clock = clock
 
     async def show(self) -> LoginOverview:
         account = await self._accounts.account(self._client_id)
         granted = account.scopes if account else ()
+        missing = tuple(scope for scope in self._scopes if scope not in granted)
+        # Without a login there is nothing to tell apart; one that lacks a scope of the scans
+        # says so there.
+        player = self._player_scopes if account else ()
         return LoginOverview(
             missing_variables=self._missing_variables(),
             redirect_uri=self._redirect_uri,
             account=account,
-            missing_scopes=tuple(scope for scope in self._scopes if scope not in granted),
+            missing_scopes=missing,
+            missing_player_scopes=tuple(s for s in player if s not in (*granted, *missing)),
         )
 
     async def start(self, user: str) -> str:
@@ -71,7 +80,8 @@ class SpotifyLoginUseCase:
         redirect_uri = self._configured()
         account = await self._accounts.account(self._client_id)
         # Nothing that was granted before is lost by logging in again.
-        scopes = sorted(set(self._scopes) | set(account.scopes if account else ()))
+        granted = account.scopes if account else ()
+        scopes = sorted({*self._scopes, *self._player_scopes, *granted})
         authorization = self._authorizer.authorization(redirect_uri, scopes)
         now = self._clock()
         await self._pending.add(

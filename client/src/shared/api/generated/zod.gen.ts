@@ -545,6 +545,7 @@ export const zRecordTrackOut = z.object({
   isrc: z.string().nullable(),
   number: z.string(),
   position: z.int(),
+  spotify_id: z.string().nullable(),
   title: z.string(),
   track_id: z.int().nullable(),
 });
@@ -986,11 +987,22 @@ export const zSpotifyLoginOut = z.object({
   authorized_at: z.iso.datetime().nullable(),
   display_name: z.string().nullable(),
   logged_in: z.boolean(),
+  missing_player_scopes: z.array(z.string()),
   missing_scopes: z.array(z.string()),
   missing_variables: z.array(z.string()),
   redirect_uri: z.string().nullable(),
   renewal_failed_at: z.iso.datetime().nullable(),
   scopes: z.array(z.string()),
+});
+
+/**
+ * SpotifyPlayerTokenOut
+ *
+ * An access token for the Web Playback SDK. The refresh token stays on the server.
+ */
+export const zSpotifyPlayerTokenOut = z.object({
+  access_token: z.string(),
+  expires_at: z.iso.datetime(),
 });
 
 /**
@@ -2132,6 +2144,11 @@ export const zSpotifyShowResponse = zSpotifyLoginOut;
  * Successful Response
  */
 export const zSpotifyStartResponse = zSpotifyAuthorizationOut;
+
+/**
+ * Successful Response
+ */
+export const zSpotifyPlayerTokenResponse = zSpotifyPlayerTokenOut;
 
 /**
  * Successful Response

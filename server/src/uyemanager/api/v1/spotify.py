@@ -1,4 +1,4 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter, Response, status
 
 from uyemanager.api.dependencies import (
     Context,
@@ -10,6 +10,7 @@ from uyemanager.api.errors import (
 from uyemanager.api.v1.schemas.spotify import (
     SpotifyAuthorizationOut,
     SpotifyLoginOut,
+    SpotifyPlayerTokenOut,
     SpotifyReturn,
 )
 
@@ -18,7 +19,7 @@ router = APIRouter(prefix="/spotify", tags=["spotify"], responses=problem_respon
 
 @router.get("/login")
 async def show(context: Context) -> SpotifyLoginOut:
-    """Return who is logged in to Spotify and what the login lacks. No token is ever given."""
+    """Return who is logged in to Spotify and what the login lacks. Gives no token."""
     return SpotifyLoginOut.of(await context.spotify.show())
 
 
@@ -38,3 +39,11 @@ async def finish(sent: SpotifyReturn, context: Context, editor: Editor) -> None:
 async def forget(context: Context) -> None:
     """Log out of Spotify: the stored tokens are deleted."""
     await context.spotify.forget()
+
+
+@router.post("/player-token")
+async def player_token(context: Context, response: Response) -> SpotifyPlayerTokenOut:
+    """Give the browser an access token of the login for the Web Playback SDK, and no more."""
+    response.headers["Cache-Control"] = "no-store"
+    token = await context.player.issue()
+    return SpotifyPlayerTokenOut(access_token=token.access_token, expires_at=token.expires_at)

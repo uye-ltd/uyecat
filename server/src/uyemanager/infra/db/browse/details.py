@@ -418,6 +418,7 @@ async def _spotify_tracks(
                 isrc=row.isrc,
                 artists=tuple(artists.get(row.id, ())),
                 track_id=recordings.get(row.external_id),
+                spotify_id=row.external_id,
             )
         )
     return result
