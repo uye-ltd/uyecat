@@ -36,6 +36,9 @@ target_metadata = Base.metadata
 MANAGED_SCHEMAS = frozenset({"spotify", "discogs", "bandcamp", "catalog", "ops", "published"})
 
 
+COLLATED_INDEXES = frozenset({"ix_artists_folded", "ix_labels_folded", "ix_release_groups_folded"})
+
+
 def include_name(name: str | None, type_: str, _parent_names: dict[str, str | None]) -> bool:
     """Limit autogenerate to our schemas.
 
@@ -45,7 +48,9 @@ def include_name(name: str | None, type_: str, _parent_names: dict[str, str | No
     """
     if type_ == "schema":
         return name in MANAGED_SCHEMAS
-    return True
+    # Ordered by an expression with a collation, which reflection loses: every comparison would
+    # report them. No model declares them; tests/db/test_migrations.py looks at what they are.
+    return not (type_ == "index" and name in COLLATED_INDEXES)
 
 
 def run_migrations_offline() -> None:

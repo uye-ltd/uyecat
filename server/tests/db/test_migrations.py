@@ -174,6 +174,29 @@ async def test_models_and_migrations_do_not_drift(scratch_dsn: str) -> None:
     await run_alembic("check", scratch_dsn)
 
 
+async def test_names_are_indexed_in_the_order_lists_ask_for(scratch_dsn: str) -> None:
+    await run_alembic("upgrade", scratch_dsn, "head")
+
+    engine = create_async_engine(scratch_dsn)
+    try:
+        async with engine.connect() as connection:
+            definitions = await connection.scalars(
+                text(
+                    "SELECT indexdef FROM pg_indexes"
+                    " WHERE schemaname = 'catalog' AND indexname LIKE '%_folded' ORDER BY 1"
+                )
+            )
+            found = [line.split(" USING btree ")[1] for line in definitions]
+    finally:
+        await engine.dispose()
+
+    assert found == [
+        '(published.fold(name) COLLATE "C", id)',
+        '(published.fold(name) COLLATE "C", id)',
+        '(published.fold(title) COLLATE "C", id)',
+    ]
+
+
 async def test_enums_and_version_table_stay_in_public(scratch_dsn: str) -> None:
     await run_alembic("upgrade", scratch_dsn, "head")
 

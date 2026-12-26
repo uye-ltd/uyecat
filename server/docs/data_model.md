@@ -365,6 +365,10 @@ reused. For a lasting reference store a source key.
 records ([Catalog](catalog.md#when-an-entry-was-added)). An index on `(added_at, id)` serves "newest first"
 page by page.
 
+**Names** of artists, labels and groups are indexed twice for the interface: by
+`published.fold(name) COLLATE "C"`, the order of a list by name, and by the words of
+`published.search_words(name)`. The first kind is not in the models, see `migrations/env.py`.
+
 There are no foreign keys to the source schemas, so the catalog can be rebuilt on its own. A build
 writes only the rows that differ.
 

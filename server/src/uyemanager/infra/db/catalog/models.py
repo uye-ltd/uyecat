@@ -66,6 +66,19 @@ def _added_at() -> Mapped[datetime]:
     return mapped_column(DateTime(timezone=True))
 
 
+def _words_index(table: str, column: str) -> Index:
+    """Search a name by its words, as the interface asks.
+
+    Its companion ``ix_<table>_folded``, which orders by name, is in revision ``ab1200000025``
+    alone: reflection loses the collation of an expression, so autogenerate cannot compare it.
+    """
+    return Index(
+        f"ix_{table}_words",
+        text(f"to_tsvector('simple', published.search_words({column}))"),
+        postgresql_using="gin",
+    )
+
+
 class CatalogArtistRow(Base):
     __tablename__ = "artists"
 
@@ -76,6 +89,7 @@ class CatalogArtistRow(Base):
     __table_args__ = (
         CheckConstraint("name <> ''", name="name"),
         Index("ix_artists_added_at", "added_at", "id"),
+        _words_index("artists", "name"),
         _schema(),
     )
 
@@ -90,6 +104,7 @@ class CatalogLabelRow(Base):
     __table_args__ = (
         CheckConstraint("name <> ''", name="name"),
         Index("ix_labels_added_at", "added_at", "id"),
+        _words_index("labels", "name"),
         _schema(),
     )
 
@@ -110,6 +125,7 @@ class CatalogGroupRow(Base):
         CheckConstraint("title <> ''", name="title"),
         CheckConstraint("type IN ('album', 'ep', 'single', 'compilation', 'unknown')", name="type"),
         Index("ix_release_groups_added_at", "added_at", "id"),
+        _words_index("release_groups", "title"),
         _schema(),
     )
 
