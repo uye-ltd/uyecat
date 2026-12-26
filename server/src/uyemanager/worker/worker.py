@@ -1,8 +1,8 @@
 """``uyecat worker``: runs the steps of the queue and the catalog builds, for as long as it lives.
 
-One loop per source, since each has its own limits and one step at a time, one for the builds and
-one that tidies up. They share nothing but the way to stop: what fails in one is logged there and
-tried again after a pause, and the others go on.
+One loop per source, since each has its own limits and one step at a time, one for the builds, one
+for parsing stored responses again and one that tidies up. They share nothing but the way to stop:
+what fails in one is logged there and tried again after a pause, and the others go on.
 
 Several workers may run at once. The queue gives a step to one of them.
 """
@@ -29,6 +29,9 @@ from uyemanager.worker.failures import (
 from uyemanager.worker.leases import (
     happens,
 )
+from uyemanager.worker.reparse import (
+    ReparseWorker,
+)
 from uyemanager.worker.slices import (
     SliceWorker,
 )
@@ -52,6 +55,7 @@ class Worker:
         queue: WorkQueue,
         slices: SliceWorker,
         builds: BuildWorker,
+        reparse: ReparseWorker | None = None,
         *,
         poll_interval: float,
         stop_timeout: float,
@@ -60,6 +64,7 @@ class Worker:
         self._queue = queue
         self._slices = slices
         self._builds = builds
+        self._reparse = reparse
         self._poll_interval = poll_interval
         self._stop_timeout = stop_timeout
         self._sign_of_life = sign_of_life
@@ -75,6 +80,8 @@ class Worker:
         self._stopping.set()
         self._slices.interrupt()
         self._builds.interrupt()
+        if self._reparse:
+            self._reparse.interrupt()
 
     async def run(self) -> bool:
         """Work until it is stopped, and say whether everything was handed back.
@@ -104,6 +111,7 @@ class Worker:
         await asyncio.gather(
             *(self._repeat(partial(self._work, source), source.value) for source in SOURCES),
             self._repeat(self._builds.work, "catalog"),
+            *([self._repeat(self._reparse.work, "reparse")] if self._reparse else []),
             self._repeat(self._tidy_up, "housekeeping", every=TIDY_EVERY),
             self._repeat(self._show_life, "sign of life", every=SIGN_EVERY),
         )

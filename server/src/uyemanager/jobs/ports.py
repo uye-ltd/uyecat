@@ -22,6 +22,9 @@ from uyemanager.jobs.models import (
     StopRequest,
     Subject,
 )
+from uyemanager.jobs.reparse import (
+    ReparseRecord,
+)
 
 
 class JobRepository(Protocol):
@@ -152,6 +155,14 @@ class BuildRepository(Protocol):
         ...
 
 
+class ReparseRepository(Protocol):
+    async def read(self, *, lock: bool = False) -> ReparseRecord: ...
+
+    async def save(self, record: ReparseRecord) -> None:
+        """Write the record, which was read with ``lock``."""
+        ...
+
+
 class JobUnitOfWork(TaskUnitOfWork, Protocol):
     @property
     def jobs(self) -> JobRepository: ...
@@ -164,6 +175,9 @@ class JobUnitOfWork(TaskUnitOfWork, Protocol):
 
     @property
     def builds(self) -> BuildRepository: ...
+
+    @property
+    def reparse(self) -> ReparseRepository: ...
 
     @property
     def hidden(self) -> HiddenRepository: ...

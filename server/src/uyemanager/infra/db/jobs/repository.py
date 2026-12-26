@@ -21,6 +21,7 @@ from uyemanager.infra.db.jobs.models import (
     JobEventRow,
     JobRow,
     JobStepRow,
+    ReparseRow,
     RequestUsageRow,
     SettingRow,
 )
@@ -39,6 +40,9 @@ from uyemanager.jobs.models import (
     SourceBusyError,
     StopRequest,
     WaitReason,
+)
+from uyemanager.jobs.reparse import (
+    ReparseRecord,
 )
 
 _THE_BUILD = 1
@@ -287,6 +291,30 @@ class SqlAlchemyBuildRepository(SqlWriteBase):
         await self._session.execute(
             update(CatalogBuildRow)
             .where(CatalogBuildRow.id == _THE_BUILD)
+            .values(asdict(record))
+            .execution_options(synchronize_session=False)
+        )
+
+
+class SqlAlchemyReparseRepository(SqlWriteBase):
+    async def read(self, *, lock: bool = False) -> ReparseRecord:
+        """Read the row. To be locked it has to exist, so the first caller makes it."""
+        stmt = select(ReparseRow).execution_options(populate_existing=True)
+        if lock:
+            first = pg_insert(ReparseRow).values(id=_THE_BUILD)
+            await self._session.execute(first.on_conflict_do_nothing())
+            stmt = stmt.with_for_update()
+        row = await self._session.scalar(stmt)
+        if row is None:
+            return ReparseRecord()
+        return ReparseRecord(
+            **{field.name: getattr(row, field.name) for field in fields(ReparseRecord)}
+        )
+
+    async def save(self, record: ReparseRecord) -> None:
+        await self._session.execute(
+            update(ReparseRow)
+            .where(ReparseRow.id == _THE_BUILD)
             .values(asdict(record))
             .execution_options(synchronize_session=False)
         )

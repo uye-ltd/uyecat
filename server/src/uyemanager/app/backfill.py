@@ -1,6 +1,7 @@
 """Rebuild catalog entities from stored responses using an injected decoder."""
 
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 
@@ -50,6 +51,13 @@ from uyecat.domain.ports import (
 
 log = structlog.get_logger(__name__)
 
+# Told how many payloads each page held, once it is written.
+type OnPage = Callable[[int], None]
+
+
+def _ignore(_read: int) -> None:
+    pass
+
 
 @dataclass(frozen=True, slots=True)
 class BackfillReport:
@@ -85,7 +93,9 @@ class BackfillUseCase:
         *,
         stop: StopController | None = None,
         batch_size: int = 500,
+        on_page: OnPage = _ignore,
     ) -> None:
+        self._on_page = on_page
         self._decoder = decoder
         self._uow_factory = uow_factory
         self._stop = stop or StopController()
@@ -128,6 +138,7 @@ class BackfillUseCase:
                     await self._write(uow, merge(derived))
                     await uow.commit()
             read += len(page)
+            self._on_page(len(page))
             last = page[-1]
             assert last.row_id is not None
             after = RawCursor(last.fetched_at, last.row_id)
@@ -195,7 +206,9 @@ class BandcampBackfillUseCase:
         *,
         stop: StopController | None = None,
         batch_size: int = 50,
+        on_page: OnPage = _ignore,
     ) -> None:
+        self._on_page = on_page
         # A document is a whole page, ~190 KB, so far fewer fit in a batch than API payloads.
         self._uow_factory = uow_factory
         self._parser = parser
@@ -242,6 +255,7 @@ class BandcampBackfillUseCase:
                 if not dry_run:
                     await uow.commit()
             read += len(page)
+            self._on_page(len(page))
             last_id = page[-1].row_id
             assert last_id is not None
             after_id = last_id
@@ -309,7 +323,9 @@ class DiscogsBackfillUseCase:
         *,
         stop: StopController | None = None,
         batch_size: int = 100,
+        on_page: OnPage = _ignore,
     ) -> None:
+        self._on_page = on_page
         self._uow_factory = uow_factory
         self._decoder = decoder
         self._stop = stop or StopController()
@@ -354,6 +370,7 @@ class DiscogsBackfillUseCase:
                 if not dry_run:
                     await uow.commit()
             read += len(page)
+            self._on_page(len(page))
             last_id = page[-1].row_id
             assert last_id is not None
             after_id = last_id

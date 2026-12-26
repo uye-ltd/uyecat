@@ -15,8 +15,12 @@ from uyemanager.app.build_catalog import (
     BuildCatalogUseCase,
     CatalogBuildReport,
 )
+from uyemanager.app.reparse import (
+    Progress,
+)
 from uyemanager.core.container import (
     jobs_context,
+    reparse_context,
 )
 from uyemanager.core.settings import (
     Settings,
@@ -26,6 +30,9 @@ from uyemanager.worker.alive import (
 )
 from uyemanager.worker.builds import (
     BuildWorker,
+)
+from uyemanager.worker.reparse import (
+    ReparseWorker,
 )
 from uyemanager.worker.slices import (
     SliceWorker,
@@ -47,11 +54,16 @@ async def serve(settings: Settings) -> bool:
         async def build(stop: StopController) -> CatalogBuildReport:
             return await BuildCatalogUseCase(context.catalog_uow_factory, stop=stop).execute()
 
+        async def reparse(stop: StopController, progress: Progress) -> None:
+            async with reparse_context(settings) as stored:
+                await stored.execute(stop, progress)
+
         queue = context.work_queue(name)
         worker = Worker(
             queue,
             SliceWorker(queue, StepRunner(settings)),
             BuildWorker(context.build_queue(name), build),
+            ReparseWorker(context.reparse_queue(name), reparse),
             poll_interval=settings.worker.poll_interval,
             stop_timeout=settings.worker.stop_timeout,
             sign_of_life=partial(show_life, alive_file),

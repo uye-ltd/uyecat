@@ -1,7 +1,7 @@
 # HTTP API
 
 `uyecat serve` (`src/uyemanager/api/`) is what the web client talks to: jobs, scan settings, the
-state of the sources and of the catalog build, the collection, the match review and statistics. It
+state of the sources, of the catalog build and of parsing stored responses again, the collection, the match review and statistics. It
 runs no scans itself; the [worker](jobs.md#the-worker) does.
 
 ```bash
@@ -66,7 +66,7 @@ apart, where the source says it: a picture, followers, genres. None of it is sto
 | `/matches`, `/matches/decisions` | Suggested matches and the decisions made |
 | `/curation`, `/curation/{kind}/{id}`, `.../tags` | [Your tags, notes, favourites and hidden entries](data_model.md#your-own-data-schema-curation); lists take `tag`, `favourite`, `hidden` and their items carry `marks` |
 | `/matches/side` | What the catalog knows of one side of a suggestion |
-| `/statistics` | Artists, labels, releases and tracks listed; size of the database, rows and records; the last build |
+| `/statistics` | Artists, labels, releases and tracks listed, and those first seen lately; size of the database, rows and records; the last build |
 
 Reads see one state of the database and wait for nobody, a catalog build included. Before the first
 build the catalog is empty; the library is read from what the scans stored.
@@ -92,6 +92,12 @@ of the build.
 **Discogs data.** Whatever carries a name lists its `sources`, and with Discogs among them
 `discogs_fetched_at`: show the date with it ([why](catalog.md#discogs-data)). Tracks have no Discogs
 data. Stored responses are bounded in size, and of a Bandcamp page only what it shows is given.
+
+## The catalog
+
+`GET` and `POST /catalog/build` show the build and ask for one. `/catalog/reparse` does the same for
+[parsing the stored responses again](jobs.md#parsing-stored-responses-again): the worker does it, never
+a request of the API.
 
 ## Polling
 

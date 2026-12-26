@@ -1417,6 +1417,24 @@
         "title": "GoalSource",
         "type": "object"
       },
+      "GrowthOut": {
+        "properties": {
+          "last_30_days": {
+            "title": "Last 30 Days",
+            "type": "integer"
+          },
+          "last_7_days": {
+            "title": "Last 7 Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "last_7_days",
+          "last_30_days"
+        ],
+        "title": "GrowthOut",
+        "type": "object"
+      },
       "JobBrief": {
         "properties": {
           "depth": {
@@ -3504,6 +3522,86 @@
         "title": "ReleaseSort",
         "type": "string"
       },
+      "ReparseOut": {
+        "properties": {
+          "done": {
+            "description": "Stored responses read, by the run on or by the last one",
+            "title": "Done",
+            "type": "integer"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the last run that has ended",
+            "title": "Finished At"
+          },
+          "requested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set until the run that was asked for ends",
+            "title": "Requested At"
+          },
+          "running_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Running Since"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How many there were when it began",
+            "title": "Total"
+          }
+        },
+        "required": [
+          "requested_at",
+          "running_since",
+          "finished_at",
+          "error",
+          "done",
+          "total"
+        ],
+        "title": "ReparseOut",
+        "type": "object"
+      },
       "Repeat": {
         "enum": [
           "day",
@@ -4606,6 +4704,17 @@
       },
       "StatisticsOut": {
         "properties": {
+          "added": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GrowthOut"
+            },
+            "description": "Entries first seen lately; tracks do not keep that",
+            "propertyNames": {
+              "$ref": "#/components/schemas/CatalogKind"
+            },
+            "title": "Added",
+            "type": "object"
+          },
           "build": {
             "$ref": "#/components/schemas/BuildOut"
           },
@@ -4655,6 +4764,7 @@
           "schemas",
           "tables",
           "records",
+          "added",
           "build"
         ],
         "title": "StatisticsOut",
@@ -6361,6 +6471,198 @@
         "summary": "Request",
         "tags": [
           "build"
+        ]
+      }
+    },
+    "/api/v1/catalog/reparse": {
+      "get": {
+        "description": "Return how parsing the stored responses again goes, or went.",
+        "operationId": "reparse-show",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReparseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Show",
+        "tags": [
+          "reparse"
+        ]
+      },
+      "post": {
+        "description": "Ask the worker to parse the stored responses again. It sends no request to any source.",
+        "operationId": "reparse-request",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReparseOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Request",
+        "tags": [
+          "reparse"
         ]
       }
     },

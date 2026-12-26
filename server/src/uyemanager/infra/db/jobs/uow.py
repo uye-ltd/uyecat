@@ -11,6 +11,7 @@ from uyemanager.infra.db.curation.subjects import (
 from uyemanager.infra.db.jobs.repository import (
     SqlAlchemyBuildRepository,
     SqlAlchemyJobRepository,
+    SqlAlchemyReparseRepository,
     SqlAlchemySettingsRepository,
     SqlAlchemyUsageRepository,
 )
@@ -24,6 +25,7 @@ from uyemanager.jobs.ports import (
     BuildRepository,
     HiddenRepository,
     JobRepository,
+    ReparseRepository,
     SettingsRepository,
     UsageRepository,
 )
@@ -36,6 +38,7 @@ class SqlAlchemyJobUnitOfWork(SqlUnitOfWorkBase):
     settings: SettingsRepository
     usage: UsageRepository
     builds: BuildRepository
+    reparse: ReparseRepository
     hidden: HiddenRepository
     tasks: TaskRepository
 
@@ -44,5 +47,6 @@ class SqlAlchemyJobUnitOfWork(SqlUnitOfWorkBase):
         self.settings = SqlAlchemySettingsRepository(session)
         self.usage = SqlAlchemyUsageRepository(session)
         self.builds = SqlAlchemyBuildRepository(session)
+        self.reparse = SqlAlchemyReparseRepository(session)
         self.hidden = SqlHiddenSubjects(session)
         self.tasks = SqlAlchemyTaskRepository(session)

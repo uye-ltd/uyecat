@@ -46,6 +46,11 @@ class EntriesOut(Read):
     tracks: int
 
 
+class GrowthOut(Read):
+    last_7_days: int
+    last_30_days: int
+
+
 class StatisticsOut(BaseModel):
     database_bytes: int
     entries: EntriesOut
@@ -53,6 +58,9 @@ class StatisticsOut(BaseModel):
     tables: list[TableOut]
     records: dict[CatalogKind, dict[SourceName, int]] = Field(
         description="Source records in the catalog by kind and source, exact"
+    )
+    added: dict[CatalogKind, GrowthOut] = Field(
+        description="Entries first seen lately; tracks do not keep that"
     )
     build: BuildOut
 
@@ -72,5 +80,6 @@ class StatisticsOut(BaseModel):
                 kind: {SourceName(source.value): count for source, count in found.items()}
                 for kind, found in stats.records.items()
             },
+            added={kind: GrowthOut.model_validate(g) for kind, g in stats.added.items()},
             build=BuildOut.of(build),
         )

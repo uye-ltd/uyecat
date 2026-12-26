@@ -37,6 +37,9 @@ from uyemanager.jobs.models import (
     Subject,
     WaitReason,
 )
+from uyemanager.jobs.reparse import (
+    ReparseRecord,
+)
 
 NOW = datetime(2026, 3, 1, 12, 30, tzinfo=UTC)
 DEFAULTS = ScrapeRequest(reference="", market="DE")
@@ -63,6 +66,7 @@ class State:
     hidden: set[tuple[TaskSource, str]] = field(default_factory=set)
     tasks: dict[UUID, ScrapeTask] = field(default_factory=dict)
     build: BuildRecord = field(default_factory=BuildRecord)
+    reparse: ReparseRecord = field(default_factory=ReparseRecord)
     last_id: int = 0
 
 
@@ -108,6 +112,17 @@ class FakeBuilds:
 
     async def save(self, record: BuildRecord) -> None:
         self._state.build = record
+
+
+class FakeReparse:
+    def __init__(self, state: State) -> None:
+        self._state = state
+
+    async def read(self, *, lock: bool = False) -> ReparseRecord:  # noqa: ARG002
+        return self._state.reparse
+
+    async def save(self, record: ReparseRecord) -> None:
+        self._state.reparse = record
 
 
 class FakeHidden:
@@ -280,6 +295,7 @@ class FakeJobUnitOfWork:
     settings: FakeSettings
     usage: FakeUsage
     builds: FakeBuilds
+    reparse: FakeReparse
     hidden: FakeHidden
     tasks: FakeTasks
 
@@ -296,6 +312,7 @@ class FakeJobUnitOfWork:
         self.settings = FakeSettings(self._state)
         self.usage = FakeUsage(self._state)
         self.builds = FakeBuilds(self._state)
+        self.reparse = FakeReparse(self._state)
         self.hidden = FakeHidden(self._state)
         self.tasks = FakeTasks(self._state)
 

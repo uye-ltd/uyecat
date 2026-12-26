@@ -183,6 +183,29 @@ class CatalogBuildRow(Base):
     )
 
 
+class ReparseRow(Base):
+    """Parsing the stored responses again: one row, with the request, the lease and the last end."""
+
+    __tablename__ = "reparse"
+
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_owner: Mapped[str | None] = mapped_column(Text)
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+    # Stored responses read by the run that is on, or by the last one, and how many it began with.
+    done: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    total: Mapped[int | None] = mapped_column(Integer)
+
+    __table_args__ = (
+        CheckConstraint("id = 1", name="single_row"),
+        CheckConstraint("(lease_owner IS NULL) = (heartbeat_at IS NULL)", name="lease"),
+        {"schema": OPS_SCHEMA},
+    )
+
+
 class RequestUsageRow(Base):
     """Requests sent to a source in one hour, those of large steps apart."""
 

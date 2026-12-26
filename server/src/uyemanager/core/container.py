@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta
 from enum import StrEnum
+from functools import partial
 from typing import Final
 from uuid import UUID
 
@@ -107,6 +108,9 @@ from uyemanager.app.decide import (
     ListDecisionsUseCase,
     ReviewMatchesUseCase,
 )
+from uyemanager.app.reparse import (
+    ReparseStoredUseCase,
+)
 from uyemanager.app.spotify_login import (
     SpotifyLoginUseCase,
 )
@@ -148,6 +152,9 @@ from uyemanager.infra.db.jobs.uow import (
 from uyemanager.infra.db.migrations import (
     upgrade_database,
 )
+from uyemanager.infra.db.payload_counts import (
+    count_payloads,
+)
 from uyemanager.infra.db.reset_stash import (
     SqlAlchemyResetStash,
 )
@@ -184,6 +191,10 @@ from uyemanager.jobs.preview_sources import (
     BandcampPreview,
     DiscogsPreview,
     SpotifyPreview,
+)
+from uyemanager.jobs.reparse_queue import (
+    ReparseQueue,
+    ReparseRequestsUseCase,
 )
 from uyemanager.jobs.status import (
     StatusUseCase,
@@ -450,6 +461,9 @@ class JobsContext:
         """Open the queue for a worker, whose name shows on the steps it runs."""
         return WorkQueue(self.uow_factory, worker, defaults=self.defaults)
 
+    def reparse_queue(self, worker: str) -> ReparseQueue:
+        return ReparseQueue(self.uow_factory, worker)
+
     def build_queue(self, worker: str) -> BuildQueue:
         return BuildQueue(self.uow_factory, self.catalog_uow_factory, worker)
 
@@ -479,6 +493,33 @@ async def jobs_context(settings: Settings) -> AsyncIterator[JobsContext]:
             catalog_uow_factory=catalog_uow_factory,
             defaults=defaults,
         )
+    finally:
+        await engine.dispose()
+
+
+@asynccontextmanager
+async def reparse_context(settings: Settings) -> AsyncIterator[ReparseStoredUseCase]:
+    """Open what reading the stored responses of all sources again takes: the database alone."""
+    engine = create_engine(settings.db)
+    try:
+        async with open_bandcamp(settings.bandcamp) as (_, parser):
+            session_factory = create_session_factory(engine)
+
+            def spotify_uow(task_id: UUID | None = None) -> UnitOfWork:
+                return SqlAlchemyUnitOfWork(session_factory, task_id=task_id)
+
+            def discogs_uow(task_id: UUID | None = None) -> SqlAlchemyDiscogsUnitOfWork:
+                return SqlAlchemyDiscogsUnitOfWork(session_factory, task_id=task_id)
+
+            def bandcamp_uow(task_id: UUID | None = None) -> SqlAlchemyBandcampUnitOfWork:
+                return SqlAlchemyBandcampUnitOfWork(session_factory, task_id=task_id)
+
+            yield ReparseStoredUseCase(
+                spotify=(spotify_uow, SpotifyPayloadDecoder()),
+                discogs=(discogs_uow, DiscogsPayloadReader()),
+                bandcamp=(bandcamp_uow, parser),
+                count=partial(count_payloads, session_factory),
+            )
     finally:
         await engine.dispose()
 
@@ -582,6 +623,7 @@ class ApiContext:
 
     manage: ManageJobsUseCase
     builds: CatalogBuildsUseCase
+    reparse: ReparseRequestsUseCase
     preview: PreviewJobUseCase
     status: StatusUseCase
     catalog: BrowseCatalogUseCase
@@ -666,6 +708,7 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
                     allow_undocumented=settings.api.allow_undocumented,
                 ),
                 builds=builds,
+                reparse=ReparseRequestsUseCase(uow_factory),
                 preview=preview,
                 status=status,
                 catalog=BrowseCatalogUseCase(browse_uow_factory),

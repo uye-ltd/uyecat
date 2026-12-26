@@ -659,9 +659,19 @@ class Entries:
 
 
 @dataclass(frozen=True, slots=True)
+class Growth:
+    """How many entries of a kind were first seen lately."""
+
+    last_7_days: int = 0
+    last_30_days: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class Statistics:
     database_bytes: int
     tables: tuple[TableSize, ...]
     # Exact numbers of source records in the catalog, per kind.
     records: Mapping[CatalogKind, Mapping[CatalogSource, int]] = field(default_factory=dict)
     entries: Entries = field(default_factory=Entries)
+    # Of artists, labels and releases; tracks do not keep when they were first seen.
+    added: Mapping[CatalogKind, Growth] = field(default_factory=dict)

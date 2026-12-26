@@ -91,6 +91,9 @@ from uyemanager.jobs.preview import (
     Cost,
     PreviewJobUseCase,
 )
+from uyemanager.jobs.reparse_queue import (
+    ReparseRequestsUseCase,
+)
 from uyemanager.jobs.settings import (
     ScanSettings,
 )
@@ -185,6 +188,7 @@ class World:
             spotify=login,
             manage=ManageJobsUseCase(self.database, defaults=DEFAULTS, clock=self.clock),
             builds=builds,
+            reparse=ReparseRequestsUseCase(self.database, clock=self.clock),
             preview=PreviewJobUseCase(
                 self.sources,
                 self.database,

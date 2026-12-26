@@ -1,5 +1,6 @@
 """How much is stored, from what the database knows about its own tables."""
 
+from datetime import timedelta
 from typing import Any, Final
 
 from sqlalchemy import func, select, text
@@ -7,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from uyemanager.domain.browse import (
     Entries,
+    Growth,
     Statistics,
     TableSize,
 )
@@ -51,7 +53,24 @@ async def statistics(session: AsyncSession) -> Statistics:
         await session.scalar(select(func.count()).select_from(row)) or 0
         for row in (CatalogArtistRow, CatalogLabelRow, CatalogGroupRow, CatalogTrackRow)
     ]
+    added = {}
+    for kind, row in (
+        (CatalogKind.artist, CatalogArtistRow),
+        (CatalogKind.label, CatalogLabelRow),
+        (CatalogKind.group, CatalogGroupRow),
+    ):
+        week, month = [
+            await session.scalar(
+                select(func.count())
+                .select_from(row)
+                .where(row.added_at >= func.now() - timedelta(days=days))
+            )
+            or 0
+            for days in (7, 30)
+        ]
+        added[kind] = Growth(week, month)
     return Statistics(
+        added=added,
         database_bytes=size,
         tables=tuple(TableSize(*row) for row in tables),
         records=records,
