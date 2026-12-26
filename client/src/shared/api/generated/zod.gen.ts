@@ -5,7 +5,7 @@ import * as z from 'zod';
 /**
  * ArtistLibrary
  */
-export const zArtistLibrary = z.enum(['followed', 'saved']);
+export const zArtistLibrary = z.enum(['followed', 'saved', 'former']);
 
 /**
  * AttentionKind
@@ -258,21 +258,30 @@ export const zJobState = z.enum([
 
 /**
  * LibraryRelationOut
+ *
+ * The `_before` fields count what an earlier scan saw and is not in the library now.
  */
 export const zLibraryRelationOut = z.object({
   followed: z.boolean(),
+  followed_before: z.boolean(),
   saved_albums: z.int(),
+  saved_albums_before: z.int(),
   saved_tracks: z.int(),
+  saved_tracks_before: z.int(),
 });
 
 /**
  * LibrarySummaryOut
  *
- * What was followed or saved at some scan; removing it on Spotify does not remove it.
+ * The library as the latest scans saw it; `former_*` counts what was there earlier.
  */
 export const zLibrarySummaryOut = z.object({
   followed_artists: z.int(),
   followed_artists_walked: z.int(),
+  former_followed_artists: z.int(),
+  former_playlists: z.int(),
+  former_saved_albums: z.int(),
+  former_saved_tracks: z.int(),
   playlists: z.int(),
   playlists_current: z.int(),
   saved_albums: z.int(),
@@ -425,7 +434,7 @@ export const zProblem = z.object({
 /**
  * ProblemKind
  */
-export const zProblemKind = z.enum(['login', 'quota', 'error']);
+export const zProblemKind = z.enum(['login', 'quota', 'error', 'disabled']);
 
 /**
  * RawRecordOut
@@ -730,25 +739,6 @@ export const zEditionOut = z.object({
 });
 
 /**
- * EntryOut
- */
-export const zEntryOut = z.object({
-  added_at: z.iso.datetime(),
-  collected: zCollected,
-  entry: zNamedOut,
-  followed: z.boolean(),
-  releases: z.int(),
-});
-
-/**
- * EntryPage
- */
-export const zEntryPage = z.object({
-  items: z.array(zEntryOut),
-  next_cursor: z.string().nullable(),
-});
-
-/**
  * LabelArtistOut
  */
 export const zLabelArtistOut = z.object({
@@ -787,6 +777,37 @@ export const zReleaseOut = z.object({
  */
 export const zReleasePage = z.object({
   items: z.array(zReleaseOut),
+  next_cursor: z.string().nullable(),
+});
+
+/**
+ * SourceCoverageOut
+ */
+export const zSourceCoverageOut = z.object({
+  listed: z.int().nullable(),
+  missing: z.int().nullable(),
+  source: zSourceName,
+  state: zCollectionState,
+  stored: z.int(),
+});
+
+/**
+ * EntryOut
+ */
+export const zEntryOut = z.object({
+  added_at: z.iso.datetime(),
+  collected: zCollected,
+  coverage: z.array(zSourceCoverageOut),
+  entry: zNamedOut,
+  library: zLibraryRelationOut,
+  releases: z.int(),
+});
+
+/**
+ * EntryPage
+ */
+export const zEntryPage = z.object({
+  items: z.array(zEntryOut),
   next_cursor: z.string().nullable(),
 });
 
@@ -1523,6 +1544,7 @@ export const zLibraryShowResponse = zLibrarySummaryOut;
 export const zLibraryAlbumsQuery = z.object({
   cursor: z.string().max(2000).nullish(),
   limit: z.int().gte(1).lte(200).optional().default(50),
+  past: z.boolean().optional().default(false),
 });
 
 /**
@@ -1533,6 +1555,7 @@ export const zLibraryAlbumsResponse = zSavedAlbumPage;
 export const zLibraryArtistsQuery = z.object({
   cursor: z.string().max(2000).nullish(),
   limit: z.int().gte(1).lte(200).optional().default(50),
+  past: z.boolean().optional().default(false),
 });
 
 /**
@@ -1543,6 +1566,7 @@ export const zLibraryArtistsResponse = zFollowedArtistPage;
 export const zLibraryPlaylistsQuery = z.object({
   cursor: z.string().max(2000).nullish(),
   limit: z.int().gte(1).lte(200).optional().default(50),
+  past: z.boolean().optional().default(false),
 });
 
 /**
@@ -1582,6 +1606,7 @@ export const zLibraryPlaylistTracksResponse = zLibraryTrackPage;
 export const zLibraryTracksQuery = z.object({
   cursor: z.string().max(2000).nullish(),
   limit: z.int().gte(1).lte(200).optional().default(50),
+  past: z.boolean().optional().default(false),
 });
 
 /**
@@ -1698,6 +1723,7 @@ export const zReleasesListQuery = z.object({
     .nullish(),
   source: zCatalogSource.nullish(),
   saved: z.boolean().nullish(),
+  saved_before: z.boolean().nullish(),
   type: z.enum(['album', 'ep', 'single', 'compilation', 'unknown']).nullish(),
   year_from: z.int().gte(0).lte(9999).nullish(),
   year_to: z.int().gte(0).lte(9999).nullish(),

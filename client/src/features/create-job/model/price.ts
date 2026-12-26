@@ -7,6 +7,9 @@ export function problemWords({ kind, message, retry_at }: SourceProblem): string
   if (kind === 'quota' && retry_at !== null) {
     return `Refuses requests until ${formatMoment(retry_at)}.`;
   }
+  if (kind === 'disabled') {
+    return `Not available: ${message}.`;
+  }
   return kind === 'login' ? `No login or token: ${message}.` : `Could not answer: ${message}.`;
 }
 

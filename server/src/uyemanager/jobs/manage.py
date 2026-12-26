@@ -15,6 +15,7 @@ from uyecat.domain.models import (
 from uyemanager.jobs.goals import (
     GOALS,
     complete,
+    refusal,
 )
 from uyemanager.jobs.models import (
     EventKind,
@@ -57,10 +58,12 @@ class ManageJobsUseCase:
         uow_factory: JobUnitOfWorkFactory,
         *,
         defaults: ScrapeRequest,
+        allow_undocumented: bool = False,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._uow_factory = uow_factory
         self._defaults = defaults
+        self._allow_undocumented = allow_undocumented
         self._clock = clock
 
     async def create(
@@ -74,6 +77,9 @@ class ManageJobsUseCase:
         request = complete(request)
         if repeat and not GOALS[request.goal].repeatable:
             raise InvalidJobError("this cannot be repeated")
+        for source in request.sources:
+            if why := refusal(request.goal, source, allow_undocumented=self._allow_undocumented):
+                raise InvalidJobError(why)
         now = self._clock()
         job_id = uuid4()
         async with self._uow_factory() as uow:

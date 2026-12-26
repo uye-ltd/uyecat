@@ -29,6 +29,7 @@ from uyemanager.jobs.goals import (
     GOALS,
     SubjectKind,
     complete,
+    refusal,
 )
 from uyemanager.jobs.models import (
     Goal,
@@ -55,6 +56,8 @@ class ProblemKind(StrEnum):
     # The source refuses requests until a known time.
     quota = "quota"
     error = "error"
+    # This server does not do it, whatever the source says.
+    disabled = "disabled"
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,11 +131,13 @@ class PreviewJobUseCase:
         uow_factory: JobUnitOfWorkFactory,
         *,
         rates: Mapping[TaskSource, float],
+        allow_undocumented: bool = False,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._sources = sources
         self._uow_factory = uow_factory
         self._rates = rates
+        self._allow_undocumented = allow_undocumented
         self._clock = clock
         self._noted: dict[TaskSource, int] = {}
 
@@ -152,25 +157,25 @@ class PreviewJobUseCase:
         if not query and spec.subject is not SubjectKind.me:
             raise InvalidJobError("give a name or a link")
         try:
-            return await self._find(spec.subject, sources, query, linked)
+            return await self._find(goal, sources, query, linked)
         finally:
             await self._note_usage()
 
     async def _find(
         self,
-        kind: SubjectKind,
+        goal: Goal,
         sources: Sequence[TaskSource],
         query: str,
         linked: TaskSource | None,
     ) -> dict[TaskSource, Candidates]:
         if linked is None:
-            answers = await asyncio.gather(*(self._ask(source, kind, query) for source in sources))
+            answers = await asyncio.gather(*(self._ask(source, goal, query) for source in sources))
             return dict(zip(sources, answers, strict=True))
-        first = await self._ask(linked, kind, query)
+        first = await self._ask(linked, goal, query)
         others = [source for source in sources if source is not linked]
         if first.found:
             name = first.found[0].name
-            answers = await asyncio.gather(*(self._ask(source, kind, name) for source in others))
+            answers = await asyncio.gather(*(self._ask(source, goal, name) for source in others))
         else:
             unread = Candidates(
                 problem=Problem("the link could not be read, so there is no name to look up")
@@ -179,7 +184,15 @@ class PreviewJobUseCase:
         found = {linked: first, **dict(zip(others, answers, strict=True))}
         return {source: found[source] for source in sources}
 
-    async def _ask(self, source: TaskSource, kind: SubjectKind, query: str) -> Candidates:
+    def _refused(self, goal: Goal, source: TaskSource) -> Problem | None:
+        why = refusal(goal, source, allow_undocumented=self._allow_undocumented)
+        return Problem(why, ProblemKind.disabled) if why else None
+
+    async def _ask(self, source: TaskSource, goal: Goal, query: str) -> Candidates:
+        if refused := self._refused(goal, source):
+            return Candidates(problem=refused)
+        kind = GOALS[goal].subject
+        assert kind is not None
         try:
             return Candidates(tuple(await self._sources[source].find(kind, query)))
         except ScraperError as exc:
@@ -199,6 +212,8 @@ class PreviewJobUseCase:
         return dict(zip(request.sources, costs, strict=True))
 
     async def _price(self, source: TaskSource, request: JobRequest, settings: ScanSettings) -> Cost:
+        if refused := self._refused(request.goal, source):
+            return Cost(problem=refused)
         try:
             cost = await self._sources[source].cost(request, settings)
         except ScraperError as exc:

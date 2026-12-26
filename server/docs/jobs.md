@@ -182,6 +182,8 @@ so changing or stopping it works from any job of the series. Cancelling a run do
 
 - `find` returns candidates for each source. A name is looked up everywhere; a link in its own source,
   and the name found there in the others. Spotify has no labels, so there the text itself is the subject.
+- Without `UYECAT_ALLOW_UNDOCUMENTED` Spotify has no search by label: a preview says so
+  (`problem.kind` `disabled`) and a job that names it is refused.
 - `cost` prices what was confirmed, as if nothing of it were stored yet. Spotify artists and labels are
   counted from their listing or search, Discogs and Bandcamp from the first page of the listing, sets of
   artists from the artists already known and the average of those walked. `at_least` says that more may

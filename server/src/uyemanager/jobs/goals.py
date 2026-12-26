@@ -258,3 +258,13 @@ def _checked(spec: OptionSpec, value: OptionValue) -> OptionValue:
         case OptionType.choices, tuple() | list() if value and set(value) <= set(spec.choices):
             return tuple(choice for choice in spec.choices if choice in value)
     raise InvalidJobError(f"{spec.name} cannot be {value!r}")
+
+
+def refusal(goal: Goal, source: TaskSource, *, allow_undocumented: bool) -> str | None:
+    """Say why this server takes no job of this goal from this source, if it does not."""
+    if goal is Goal.label_releases and source is TaskSource.spotify and not allow_undocumented:
+        return (
+            "Spotify has no documented search by label; set UYECAT_ALLOW_UNDOCUMENTED=true on the "
+            "server to use it, or leave Spotify out"
+        )
+    return None

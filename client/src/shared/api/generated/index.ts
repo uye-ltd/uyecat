@@ -371,6 +371,7 @@ export type {
   SideOut,
   SourceCandidates,
   SourceCost,
+  SourceCoverageOut,
   SourceList,
   SourceLogin,
   SourceName,

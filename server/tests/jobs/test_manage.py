@@ -6,6 +6,7 @@ import pytest
 
 from tests.jobs.fakes import (
     BANDCAMP,
+    DEFAULTS,
     DISCOGS,
     NOW,
     SPOTIFY,
@@ -211,3 +212,17 @@ async def test_only_changed_settings_are_stored(
     assert database.state.settings == {}
     with pytest.raises(InvalidSettingError):
         await manage.change_settings({"slice_requests": -1})
+
+
+async def test_a_spotify_label_job_needs_the_undocumented_search(
+    manage: ManageJobsUseCase, database: FakeJobDatabase, clock: Clock
+) -> None:
+    subjects = {SPOTIFY: Subject("Hyperdub", "Hyperdub")}
+    request = JobRequest(Goal.label_releases, (SPOTIFY,), "", subjects)
+
+    with pytest.raises(InvalidJobError, match="UYECAT_ALLOW_UNDOCUMENTED"):
+        await manage.create(request)
+    assert await manage.queue() == []
+
+    allowed = ManageJobsUseCase(database, defaults=DEFAULTS, allow_undocumented=True, clock=clock)
+    assert (await allowed.create(request)).steps

@@ -7,7 +7,7 @@ export type ClientOptions = {
 /**
  * ArtistLibrary
  */
-export type ArtistLibrary = 'followed' | 'saved';
+export type ArtistLibrary = 'followed' | 'saved' | 'former';
 
 /**
  * AttentionKind
@@ -530,11 +530,14 @@ export type EntryOut = {
    * How many of its linked sources are walked
    */
   collected: Collected;
-  entry: NamedOut;
   /**
-   * Followed
+   * Coverage
+   *
+   * One per source
    */
-  followed: boolean;
+  coverage: Array<SourceCoverageOut>;
+  entry: NamedOut;
+  library: LibraryRelationOut;
   /**
    * Releases
    *
@@ -1068,6 +1071,8 @@ export type LabelArtistPage = {
 
 /**
  * LibraryRelationOut
+ *
+ * The `_before` fields count what an earlier scan saw and is not in the library now.
  */
 export type LibraryRelationOut = {
   /**
@@ -1075,19 +1080,31 @@ export type LibraryRelationOut = {
    */
   followed: boolean;
   /**
+   * Followed Before
+   */
+  followed_before: boolean;
+  /**
    * Saved Albums
    */
   saved_albums: number;
   /**
+   * Saved Albums Before
+   */
+  saved_albums_before: number;
+  /**
    * Saved Tracks
    */
   saved_tracks: number;
+  /**
+   * Saved Tracks Before
+   */
+  saved_tracks_before: number;
 };
 
 /**
  * LibrarySummaryOut
  *
- * What was followed or saved at some scan; removing it on Spotify does not remove it.
+ * The library as the latest scans saw it; `former_*` counts what was there earlier.
  */
 export type LibrarySummaryOut = {
   /**
@@ -1100,6 +1117,22 @@ export type LibrarySummaryOut = {
    * Whose whole catalogue has been walked
    */
   followed_artists_walked: number;
+  /**
+   * Former Followed Artists
+   */
+  former_followed_artists: number;
+  /**
+   * Former Playlists
+   */
+  former_playlists: number;
+  /**
+   * Former Saved Albums
+   */
+  former_saved_albums: number;
+  /**
+   * Former Saved Tracks
+   */
+  former_saved_tracks: number;
   /**
    * Playlists
    */
@@ -1510,7 +1543,7 @@ export type Problem = {
 /**
  * ProblemKind
  */
-export type ProblemKind = 'login' | 'quota' | 'error';
+export type ProblemKind = 'login' | 'quota' | 'error' | 'disabled';
 
 /**
  * RawRecordOut
@@ -2014,6 +2047,32 @@ export type SourceCost = {
    */
   seconds: number | null;
   source: SourceName;
+};
+
+/**
+ * SourceCoverageOut
+ */
+export type SourceCoverageOut = {
+  /**
+   * Listed
+   *
+   * Null unless every record of it has a listing
+   */
+  listed: number | null;
+  /**
+   * Missing
+   *
+   * Listed but not fetched yet
+   */
+  missing: number | null;
+  source: SourceName;
+  state: CollectionState;
+  /**
+   * Stored
+   *
+   * Releases stored of it
+   */
+  stored: number;
 };
 
 /**
@@ -3842,6 +3901,12 @@ export type LibraryAlbumsData = {
      * Limit
      */
     limit?: number;
+    /**
+     * Past
+     *
+     * What was there earlier and is not now, instead
+     */
+    past?: boolean;
   };
   url: '/api/v1/library/albums';
 };
@@ -3898,6 +3963,12 @@ export type LibraryArtistsData = {
      * Limit
      */
     limit?: number;
+    /**
+     * Past
+     *
+     * What was there earlier and is not now, instead
+     */
+    past?: boolean;
   };
   url: '/api/v1/library/artists';
 };
@@ -3954,6 +4025,12 @@ export type LibraryPlaylistsData = {
      * Limit
      */
     limit?: number;
+    /**
+     * Past
+     *
+     * What was there earlier and is not now, instead
+     */
+    past?: boolean;
   };
   url: '/api/v1/library/playlists';
 };
@@ -4123,6 +4200,12 @@ export type LibraryTracksData = {
      * Limit
      */
     limit?: number;
+    /**
+     * Past
+     *
+     * What was there earlier and is not now, instead
+     */
+    past?: boolean;
   };
   url: '/api/v1/library/tracks';
 };
@@ -4677,6 +4760,10 @@ export type ReleasesListData = {
      * Saved
      */
     saved?: boolean | null;
+    /**
+     * Saved Before
+     */
+    saved_before?: boolean | null;
     /**
      * Type
      */

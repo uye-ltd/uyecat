@@ -2836,7 +2836,8 @@
         "enum": [
           "login",
           "quota",
-          "error"
+          "error",
+          "disabled"
         ],
         "title": "ProblemKind",
         "type": "string"

@@ -451,7 +451,11 @@ async def jobs_context(settings: Settings) -> AsyncIterator[JobsContext]:
 
         defaults = scrape_defaults(settings)
         yield JobsContext(
-            manage=ManageJobsUseCase(uow_factory, defaults=defaults),
+            manage=ManageJobsUseCase(
+                uow_factory,
+                defaults=defaults,
+                allow_undocumented=settings.api.allow_undocumented,
+            ),
             builds=CatalogBuildsUseCase(uow_factory, catalog_uow_factory),
             uow_factory=uow_factory,
             catalog_uow_factory=catalog_uow_factory,
@@ -525,6 +529,7 @@ async def _preview(
                     TaskSource.bandcamp: BandcampPreview(fetcher, parser),
                 },
                 lambda: SqlAlchemyJobUnitOfWork(session_factory),
+                allow_undocumented=settings.api.allow_undocumented,
                 rates={
                     TaskSource.spotify: settings.api.requests_per_second,
                     TaskSource.discogs: settings.discogs.requests_per_minute / 60,
@@ -617,7 +622,11 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
             _identities(settings.keycloak) as identities,
         ):
             yield ApiContext(
-                manage=ManageJobsUseCase(uow_factory, defaults=scrape_defaults(settings)),
+                manage=ManageJobsUseCase(
+                    uow_factory,
+                    defaults=scrape_defaults(settings),
+                    allow_undocumented=settings.api.allow_undocumented,
+                ),
                 builds=builds,
                 preview=preview,
                 status=status,

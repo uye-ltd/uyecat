@@ -152,7 +152,7 @@ class World:
         self.meter = Meter()
         self.jobs = FakeJobDatabase()
 
-    def preview(self, problem: str = "") -> PreviewJobUseCase:
+    def preview(self, problem: str = "", *, undocumented: bool = True) -> PreviewJobUseCase:
         spotify = SpotifyPreview(
             self.spotify,
             self.library,
@@ -170,6 +170,7 @@ class World:
             {SPOTIFY: spotify, DISCOGS: discogs, BANDCAMP: bandcamp},
             self.jobs,
             rates={SPOTIFY: 8, DISCOGS: 1, BANDCAMP: 0.5},
+            allow_undocumented=undocumented,
             clock=Clock(),
         )
 
@@ -266,6 +267,23 @@ async def test_labels(world: World) -> None:
     assert found[BANDCAMP].found[0].detail == "label, London"
     link = "discogs.com/ru/label/9-Hyperdub"
     assert (await world.preview().find(Goal.label_releases, (DISCOGS,), link))[DISCOGS].found
+
+
+async def test_a_spotify_label_is_refused_without_the_undocumented_search(world: World) -> None:
+    preview = world.preview(undocumented=False)
+    subjects = {SPOTIFY: Subject("Hyperdub", "Hyperdub")}
+    request = JobRequest(Goal.label_releases, (SPOTIFY,), "", subjects)
+
+    found = await preview.find(Goal.label_releases, ALL, "Hyperdub")
+    cost = (await preview.cost(request))[SPOTIFY]
+
+    assert found[SPOTIFY].found == ()
+    for problem in (found[SPOTIFY].problem, cost.problem):
+        assert problem is not None
+        assert problem.kind is ProblemKind.disabled
+        assert "UYECAT_ALLOW_UNDOCUMENTED" in problem.message
+    assert found[DISCOGS].problem is None
+    assert world.spotify.label_searches == []
 
 
 async def test_playlists_and_the_user(world: World) -> None:
