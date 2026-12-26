@@ -3,8 +3,7 @@ import { Outlet, useRouterState } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
 import { sessionQueries, useSessionRepository } from '@/entities/session';
-import { NoAccessPage } from '@/pages/no-access';
-import { SignInRequiredPage } from '@/pages/sign-in-required';
+import { NoAccessPage, SignInRequiredPage } from '@/pages/access';
 import { getErrorMessage } from '@/shared/api';
 import { CenteredScreen, ErrorState, Spinner } from '@/shared/ui';
 
