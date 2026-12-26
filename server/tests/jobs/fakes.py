@@ -6,7 +6,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from types import TracebackType
 from typing import Any, Self, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from uyecat.app.dto import (
     ScrapeRequest,
@@ -37,8 +37,18 @@ from uyemanager.jobs.models import (
     Subject,
     WaitReason,
 )
+from uyemanager.jobs.notices import (
+    EXPIRES_AFTER,
+    Notice,
+    OutboxState,
+    OutgoingMessage,
+    wanted,
+)
 from uyemanager.jobs.reparse import (
     ReparseRecord,
+)
+from uyemanager.jobs.settings import (
+    read_settings,
 )
 
 NOW = datetime(2026, 3, 1, 12, 30, tzinfo=UTC)
@@ -58,6 +68,77 @@ class Clock:
 
 
 @dataclass
+class Queued:
+    notice: Notice
+    id: UUID
+    next_at: datetime
+    attempts: int = 0
+    sent_at: datetime | None = None
+    dropped_at: datetime | None = None
+    error: str | None = None
+    error_at: datetime | None = None
+
+    @property
+    def pending(self) -> bool:
+        return self.sent_at is None and self.dropped_at is None
+
+
+class FakeNotices:
+    def __init__(self, state: State) -> None:
+        self._state = state
+
+    async def add(self, notice: Notice) -> None:
+        if wanted(notice.kind, read_settings(self._state.settings)):
+            queued = Queued(notice, uuid4(), notice.at)
+            self._state.notices.setdefault(notice.key, queued)
+
+    async def expire(self, now: datetime) -> None:
+        for queued in self._state.notices.values():
+            if queued.pending and queued.notice.at + EXPIRES_AFTER <= now:
+                queued.dropped_at = now
+
+    async def claim(self, now: datetime, *, until: datetime) -> OutgoingMessage | None:
+        due = [q for q in self._state.notices.values() if q.pending and q.next_at <= now]
+        if not due:
+            return None
+        queued = min(due, key=lambda q: q.next_at)
+        queued.attempts, queued.next_at = queued.attempts + 1, until
+        notice = queued.notice
+        return OutgoingMessage(
+            queued.id, notice.title, notice.body, notice.path, notice.silent, queued.attempts
+        )
+
+    async def delivered(self, message: OutgoingMessage, now: datetime) -> None:
+        self._queued(message).sent_at = now
+
+    async def drop(self, message: OutgoingMessage, now: datetime, error: str) -> None:
+        queued = self._queued(message)
+        queued.dropped_at, queued.error, queued.error_at = now, error, now
+
+    async def postpone(
+        self, message: OutgoingMessage, now: datetime, *, until: datetime, error: str
+    ) -> None:
+        queued = self._queued(message)
+        queued.next_at, queued.error, queued.error_at = until, error, now
+
+    async def state(self) -> OutboxState:
+        rows = self._state.notices.values()
+        last_sent = max((q.sent_at for q in rows if q.sent_at), default=None)
+        failed = max((q for q in rows if q.error_at), key=lambda q: q.error_at or NOW, default=None)
+        if failed and last_sent and failed.error_at and failed.error_at <= last_sent:
+            failed = None
+        return OutboxState(
+            sum(q.pending for q in rows),
+            last_sent,
+            failed.error if failed else None,
+            failed.error_at if failed else None,
+        )
+
+    def _queued(self, message: OutgoingMessage) -> Queued:
+        return next(q for q in self._state.notices.values() if q.id == message.id)
+
+
+@dataclass
 class State:
     jobs: dict[UUID, Job] = field(default_factory=dict)
     events: list[JobEvent] = field(default_factory=list)
@@ -68,6 +149,10 @@ class State:
     build: BuildRecord = field(default_factory=BuildRecord)
     reparse: ReparseRecord = field(default_factory=ReparseRecord)
     last_id: int = 0
+    # The outbox, by the key of the event.
+    notices: dict[str, Queued] = field(default_factory=dict)
+    # Jobs whose tasks brought a release nobody had seen.
+    brought_new: set[UUID] = field(default_factory=set)
 
 
 class FakeTasks:
@@ -268,6 +353,9 @@ class FakeJobs:
             if step.wait_reason is WaitReason.daily_ceiling:
                 await self.save_step(replace(step, not_before=now))
 
+    async def found_new(self, job_id: UUID, since: datetime) -> bool:  # noqa: ARG002
+        return job_id in self._state.brought_new
+
     async def add_events(self, events: Sequence[JobEvent]) -> None:
         self._state.events += [replace(event, id=self._id()) for event in events]
 
@@ -297,6 +385,7 @@ class FakeJobUnitOfWork:
     builds: FakeBuilds
     reparse: FakeReparse
     hidden: FakeHidden
+    notices: FakeNotices
     tasks: FakeTasks
 
     def __init__(self, database: FakeJobDatabase) -> None:
@@ -314,6 +403,7 @@ class FakeJobUnitOfWork:
         self.builds = FakeBuilds(self._state)
         self.reparse = FakeReparse(self._state)
         self.hidden = FakeHidden(self._state)
+        self.notices = FakeNotices(self._state)
         self.tasks = FakeTasks(self._state)
 
     async def __aexit__(

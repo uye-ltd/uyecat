@@ -1540,6 +1540,38 @@ export type NamedTrackArtist = {
 };
 
 /**
+ * NotificationsOut
+ */
+export type NotificationsOut = {
+  /**
+   * Configured
+   *
+   * Whether an address and a secret of tg-alerter are set
+   */
+  configured: boolean;
+  /**
+   * Error
+   *
+   * Of the last failed attempt, unless one went since
+   */
+  error: string | null;
+  /**
+   * Error At
+   */
+  error_at: string | null;
+  /**
+   * Last Sent At
+   */
+  last_sent_at: string | null;
+  /**
+   * Pending
+   *
+   * Messages that wait to be sent
+   */
+  pending: number;
+};
+
+/**
  * OptionType
  */
 export type OptionType = 'flag' | 'number' | 'choice' | 'choices';
@@ -2125,6 +2157,22 @@ export type ScanSettingsChange = {
    */
   large_job_requests?: number | null;
   /**
+   * Notify Failures
+   */
+  notify_failures?: boolean | null;
+  /**
+   * Notify Finished
+   */
+  notify_finished?: boolean | null;
+  /**
+   * Notify Login
+   */
+  notify_login?: boolean | null;
+  /**
+   * Notify Long Job Minutes
+   */
+  notify_long_job_minutes?: number | null;
+  /**
    * Slice Requests
    */
   slice_requests?: number | null;
@@ -2170,6 +2218,30 @@ export type ScanSettingsOut = {
    * A step that takes more requests than this is a large one
    */
   large_job_requests: number;
+  /**
+   * Notify Failures
+   *
+   * Send a message when a job, a build or a reparse has failed
+   */
+  notify_failures: boolean;
+  /**
+   * Notify Finished
+   *
+   * Send a silent message when a long job has finished
+   */
+  notify_finished: boolean;
+  /**
+   * Notify Login
+   *
+   * Send a message when Spotify refuses to renew the login
+   */
+  notify_login: boolean;
+  /**
+   * Notify Long Job Minutes
+   *
+   * A job that ran at least this long is a long one
+   */
+  notify_long_job_minutes: number;
   /**
    * Slice Requests
    *
@@ -2218,6 +2290,30 @@ export type ScanSettingsValues = {
    * A step that takes more requests than this is a large one
    */
   large_job_requests: number;
+  /**
+   * Notify Failures
+   *
+   * Send a message when a job, a build or a reparse has failed
+   */
+  notify_failures: boolean;
+  /**
+   * Notify Finished
+   *
+   * Send a silent message when a long job has finished
+   */
+  notify_finished: boolean;
+  /**
+   * Notify Login
+   *
+   * Send a message when Spotify refuses to renew the login
+   */
+  notify_login: boolean;
+  /**
+   * Notify Long Job Minutes
+   *
+   * A job that ran at least this long is a long one
+   */
+  notify_long_job_minutes: number;
   /**
    * Slice Requests
    *
@@ -5471,6 +5567,95 @@ export type MeProfileResponses = {
 };
 
 export type MeProfileResponse = MeProfileResponses[keyof MeProfileResponses];
+
+export type NotificationsShowData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/notifications';
+};
+
+export type NotificationsShowErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type NotificationsShowError = NotificationsShowErrors[keyof NotificationsShowErrors];
+
+export type NotificationsShowResponses = {
+  /**
+   * Successful Response
+   */
+  200: NotificationsOut;
+};
+
+export type NotificationsShowResponse =
+  NotificationsShowResponses[keyof NotificationsShowResponses];
+
+export type NotificationsSendTestData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/notifications/test';
+};
+
+export type NotificationsSendTestErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Conflict
+   */
+  409: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type NotificationsSendTestError =
+  NotificationsSendTestErrors[keyof NotificationsSendTestErrors];
+
+export type NotificationsSendTestResponses = {
+  /**
+   * Successful Response
+   */
+  202: NotificationsOut;
+};
+
+export type NotificationsSendTestResponse =
+  NotificationsSendTestResponses[keyof NotificationsSendTestResponses];
 
 export type OverviewShowData = {
   body?: never;

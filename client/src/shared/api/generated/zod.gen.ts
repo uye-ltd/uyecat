@@ -402,6 +402,17 @@ export const zNamedTrackArtist = z.object({
 });
 
 /**
+ * NotificationsOut
+ */
+export const zNotificationsOut = z.object({
+  configured: z.boolean(),
+  error: z.string().nullable(),
+  error_at: z.iso.datetime().nullable(),
+  last_sent_at: z.iso.datetime().nullable(),
+  pending: z.int(),
+});
+
+/**
  * OptionType
  */
 export const zOptionType = z.enum(['flag', 'number', 'choice', 'choices']);
@@ -623,6 +634,10 @@ export const zScanSettingsChange = z.object({
   catalog_max_age_hours: z.int().nullish(),
   discogs_daily_ceiling: z.int().nullish(),
   large_job_requests: z.int().nullish(),
+  notify_failures: z.boolean().nullish(),
+  notify_finished: z.boolean().nullish(),
+  notify_login: z.boolean().nullish(),
+  notify_long_job_minutes: z.int().nullish(),
   slice_requests: z.int().nullish(),
   spotify_daily_ceiling: z.int().nullish(),
   stale_after_days: z.int().nullish(),
@@ -636,6 +651,10 @@ export const zScanSettingsValues = z.object({
   catalog_max_age_hours: z.int(),
   discogs_daily_ceiling: z.int().nullable(),
   large_job_requests: z.int(),
+  notify_failures: z.boolean(),
+  notify_finished: z.boolean(),
+  notify_login: z.boolean(),
+  notify_long_job_minutes: z.int(),
   slice_requests: z.int(),
   spotify_daily_ceiling: z.int().nullable(),
   stale_after_days: z.int(),
@@ -650,6 +669,10 @@ export const zScanSettingsOut = z.object({
   defaults: zScanSettingsValues,
   discogs_daily_ceiling: z.int().nullable(),
   large_job_requests: z.int(),
+  notify_failures: z.boolean(),
+  notify_finished: z.boolean(),
+  notify_login: z.boolean(),
+  notify_long_job_minutes: z.int(),
   slice_requests: z.int(),
   spotify_daily_ceiling: z.int().nullable(),
   stale_after_days: z.int(),
@@ -2001,6 +2024,16 @@ export const zMatchesSideResponse = zMatchSideOut;
  * Successful Response
  */
 export const zMeProfileResponse = zMe;
+
+/**
+ * Successful Response
+ */
+export const zNotificationsShowResponse = zNotificationsOut;
+
+/**
+ * Successful Response
+ */
+export const zNotificationsSendTestResponse = zNotificationsOut;
 
 /**
  * Successful Response

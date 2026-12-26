@@ -111,6 +111,7 @@ src/uyemanager/
     manage.py                    ManageJobsUseCase — what the user does with jobs and settings
     work_queue.py                WorkQueue — what a worker does: claim, heartbeat, settle, recover
     builds.py, build_queue.py    When the catalog is built; asking for it, and the lease of a build
+    notices.py, outbox.py        What the user is told in Telegram; sending it
     preview.py, preview_sources.py  Candidates and prices, asked of each source live
     status.py                    The sources, the queue and what needs the user, in few queries
   infra/
@@ -132,6 +133,7 @@ src/uyemanager/
                                  user's tags, notes and marks
     db/migrations.py             `upgrade head` from inside the program, under a lock
     keycloak.py                  Checks access tokens
+    alerter.py                   Posts messages to tg-alerter
   core/
     settings.py                  DbSettings | ScrapeSettings, and Settings with the library's
     container.py                 Composition root: app_context(), discogs_/bandcamp_/catalog_/jobs_/
@@ -157,6 +159,7 @@ All Pydantic `BaseSettings`, read from env vars and the `.env` of the working di
 (`server/.env`):
 
 - Spotify API and scrape behaviour: `UYECAT_*` (`ApiSettings` in the library's `settings.py`, `ScrapeSettings` in `core/settings.py`)
+- Messages to Telegram: `UYECAT_NOTIFY_*` (`NotifySettings`)
 - Database: `UYECAT_DB_*` (`DbSettings`); `UYECAT_DB_BIND` is read by compose only
 - Worker: `UYECAT_WORKER_*` (`WorkerSettings`); what the user changes while it runs is in `ScanSettings`
 - API: `UYECAT_API_*` (`ServerSettings`; not the library's `ApiSettings`, which is Spotify's) and
@@ -244,6 +247,8 @@ it, in a new migration (see [Published tracks](docs/published.md)).
   give it another database and made-up tokens from a directory without `.env`, as `tests/db/test_worker.py`
   does.
 - Costs come from measurements. Where there are none the answer is `None`.
+- A message to Telegram is written with the event it is about, under a key that names it, and holds no
+  name from Discogs and no error text ([messages](docs/jobs.md#messages-to-the-user)).
 
 ### API
 

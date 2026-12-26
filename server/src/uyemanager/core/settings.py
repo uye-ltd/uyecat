@@ -234,6 +234,39 @@ class KeycloakSettings(BaseSettings):
         return self
 
 
+class NotifySettings(BaseSettings):
+    """Where messages to the user go (``UYECAT_NOTIFY_*``).
+
+    Without the address and the secret of tg-alerter nothing is sent or kept for sending.
+    """
+
+    # The base address of the tg-alerter service; messages go to its `POST /messages`.
+    url: str | None = Field(default=None, pattern=r"^https?://[^\s?#@]+$")
+    # Its `TG_ALERTER_MESSAGES_SECRET`.
+    secret: SecretStr | None = Field(default=None, min_length=16)
+    # The address of the web client, for the links in messages; without it they have none.
+    web_url: str | None = Field(default=None, pattern=r"^https://[^\s?#@]+$")
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_prefix="UYECAT_NOTIFY_",
+        env_ignore_empty=True,
+        extra="ignore",
+        case_sensitive=False,
+        hide_input_in_errors=True,
+    )
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.url and self.secret)
+
+    @model_validator(mode="after")
+    def _both_or_neither(self) -> Self:
+        if (self.url is None) is not (self.secret is None):
+            raise ValueError("set both UYECAT_NOTIFY_URL and UYECAT_NOTIFY_SECRET, or neither")
+        return self
+
+
 class Settings(BaseSettings):
     """Root application settings composed of the per-domain sections."""
 
@@ -245,6 +278,7 @@ class Settings(BaseSettings):
     worker: WorkerSettings = Field(default_factory=WorkerSettings)
     server: ServerSettings = Field(default_factory=ServerSettings)
     keycloak: KeycloakSettings = Field(default_factory=KeycloakSettings)
+    notify: NotifySettings = Field(default_factory=NotifySettings)
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

@@ -15,6 +15,7 @@ from uyecat.settings import (
 from uyemanager.core.settings import (
     DbSettings,
     KeycloakSettings,
+    NotifySettings,
     ScrapeSettings,
     ServerSettings,
     WorkerSettings,
@@ -48,6 +49,7 @@ def load(settings: type[BaseSettings], env_file: Path | None) -> dict[str, Any]:
         DiscogsSettings,
         KeycloakSettings,
         LogConfig,
+        NotifySettings,
         ScrapeSettings,
         ServerSettings,
         WorkerSettings,
@@ -67,6 +69,7 @@ def test_the_example_states_the_defaults(settings: type[BaseSettings]) -> None:
         DiscogsSettings,
         KeycloakSettings,
         LogConfig,
+        NotifySettings,
         ScrapeSettings,
         ServerSettings,
         WorkerSettings,
@@ -115,3 +118,24 @@ def test_the_spotify_return_address_is_taken_as_it_is(address: str) -> None:
 def test_a_return_address_spotify_would_not_take_is_refused(address: str) -> None:
     with pytest.raises(ValueError, match="spotify/callback"):
         ServerSettings(_env_file=None, spotify_redirect_uri=address)  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize(
+    "variables",
+    [
+        {"URL": "http://tg-alerter:8000"},
+        {"SECRET": "made-up-secret-0123456789"},
+        {"URL": "http://tg-alerter:8000", "SECRET": "tiny-pass"},
+        {"WEB_URL": "http://web.test"},
+    ],
+)
+def test_notifications_take_an_address_with_its_secret(
+    monkeypatch: pytest.MonkeyPatch, variables: dict[str, str]
+) -> None:
+    for name, value in variables.items():
+        monkeypatch.setenv(f"UYECAT_NOTIFY_{name}", value)
+
+    with pytest.raises(ValueError, match="NotifySettings") as caught:
+        NotifySettings(_env_file=None)  # type: ignore[call-arg]
+
+    assert variables.get("SECRET", "made-up") not in str(caught.value)

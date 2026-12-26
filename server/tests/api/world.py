@@ -91,6 +91,9 @@ from uyemanager.jobs.models import (
     JobRequest,
     Subject,
 )
+from uyemanager.jobs.outbox import (
+    NotificationsUseCase,
+)
 from uyemanager.jobs.preview import (
     Cost,
     PreviewJobUseCase,
@@ -158,6 +161,8 @@ class World:
     # What a login is set up with; None leaves the web login not configured.
     redirect_uri: str | None = REDIRECT_URI
     context: ApiContext | None = None
+    # Whether a service to send messages through is configured.
+    notifications: bool = True
 
     def queue(self, worker: str = "worker") -> WorkQueue:
         return WorkQueue(self.database, worker, defaults=DEFAULTS, clock=self.clock)
@@ -195,6 +200,9 @@ class World:
             manage=ManageJobsUseCase(self.database, defaults=DEFAULTS, clock=self.clock),
             builds=builds,
             reparse=ReparseRequestsUseCase(self.database, clock=self.clock),
+            notifications=NotificationsUseCase(
+                self.database, configured=self.notifications, clock=self.clock
+            ),
             preview=PreviewJobUseCase(
                 self.sources,
                 self.database,

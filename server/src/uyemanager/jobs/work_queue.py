@@ -37,6 +37,10 @@ from uyemanager.jobs.models import (
     SourceBusyError,
     StopRequest,
 )
+from uyemanager.jobs.notices import (
+    job_finished,
+    step_failed,
+)
 from uyemanager.jobs.planner import (
     plan,
 )
@@ -268,10 +272,34 @@ class WorkQueue:
                 status = TaskStatus.failed if failed else TaskStatus.partial
                 finish(task, status, now, outcome.error)
                 await uow.tasks.save_task(task)
-        after = with_step(job, settle(step, outcome, now), now)
+        changed = settle(step, outcome, now)
+        after = with_step(job, changed, now)
         await uow.jobs.save(after)
         await uow.jobs.add_events(events_between(job, after, now))
+        await self._tell(uow, job, after, changed, settings=settings, now=now)
         return after
+
+    @staticmethod
+    async def _tell(
+        uow: JobUnitOfWork,
+        before: Job,
+        after: Job,
+        changed: JobStep,
+        *,
+        settings: ScanSettings,
+        now: datetime,
+    ) -> None:
+        """Put into the outbox what the user is to hear of this end of a slice."""
+        if notice := step_failed(after, changed, now):
+            await uow.notices.add(notice)
+        if before.finished_at or not after.finished_at:
+            return
+        notice = job_finished(after, settings, now)
+        # A repeat that brought nothing is not worth a word.
+        if notice and (
+            after.repeat_of is None or await uow.jobs.found_new(after.id, after.created_at)
+        ):
+            await uow.notices.add(notice)
 
     @staticmethod
     async def _note_usage(uow: JobUnitOfWork, step: JobStep, requests: int, now: datetime) -> None:

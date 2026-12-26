@@ -55,6 +55,19 @@ class ScanSettings(BaseModel):
         default=24, ge=1, description="The catalog is rebuilt at least this often while jobs run"
     )
 
+    notify_failures: bool = Field(
+        default=True, description="Send a message when a job, a build or a reparse has failed"
+    )
+    notify_finished: bool = Field(
+        default=True, description="Send a silent message when a long job has finished"
+    )
+    notify_login: bool = Field(
+        default=True, description="Send a message when Spotify refuses to renew the login"
+    )
+    notify_long_job_minutes: int = Field(
+        default=30, ge=0, description="A job that ran at least this long is a long one"
+    )
+
     def daily_ceiling(self, source: TaskSource) -> int | None:
         return {
             TaskSource.spotify: self.spotify_daily_ceiling,

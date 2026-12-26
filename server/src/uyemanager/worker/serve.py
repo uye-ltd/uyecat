@@ -20,6 +20,7 @@ from uyemanager.app.reparse import (
 )
 from uyemanager.core.container import (
     jobs_context,
+    notification_sender,
     reparse_context,
 )
 from uyemanager.core.settings import (
@@ -59,20 +60,22 @@ async def serve(settings: Settings) -> bool:
                 await stored.execute(stop, progress)
 
         queue = context.work_queue(name)
-        worker = Worker(
-            queue,
-            SliceWorker(queue, StepRunner(settings)),
-            BuildWorker(context.build_queue(name), build),
-            ReparseWorker(context.reparse_queue(name), reparse),
-            poll_interval=settings.worker.poll_interval,
-            stop_timeout=settings.worker.stop_timeout,
-            sign_of_life=partial(show_life, alive_file),
-        )
-        try:
-            with _on_signals(worker.stop):
-                return await worker.run()
-        finally:
-            alive_file.unlink(missing_ok=True)
+        async with notification_sender(settings, context.uow_factory) as notices:
+            worker = Worker(
+                queue,
+                SliceWorker(queue, StepRunner(settings)),
+                BuildWorker(context.build_queue(name), build),
+                ReparseWorker(context.reparse_queue(name), reparse),
+                notices=notices,
+                poll_interval=settings.worker.poll_interval,
+                stop_timeout=settings.worker.stop_timeout,
+                sign_of_life=partial(show_life, alive_file),
+            )
+            try:
+                with _on_signals(worker.stop):
+                    return await worker.run()
+            finally:
+                alive_file.unlink(missing_ok=True)
 
 
 @contextmanager

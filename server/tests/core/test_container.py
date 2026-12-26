@@ -91,7 +91,7 @@ async def test_a_user_context_needs_a_login_even_without_scopes(
     """Otherwise the run finds out on its first request, when its task exists already."""
     settings = make_settings(client_id="client")
     store = FakeTokenStore()
-    monkeypatch.setattr("uyemanager.core.container.SqlAlchemyTokenStore", lambda _: store)
+    monkeypatch.setattr("uyemanager.core.container.SqlAlchemyTokenStore", lambda *_, **__: store)
 
     with pytest.raises(SpotifyAuthError, match=r"not logged in; run `uyecat auth login --scope \S"):
         async with app_context(settings, auth=AuthMode.user):

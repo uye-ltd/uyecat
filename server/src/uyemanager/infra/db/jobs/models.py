@@ -36,6 +36,9 @@ from uyemanager.jobs.models import (
     StopRequest,
     WaitReason,
 )
+from uyemanager.jobs.notices import (
+    NoticeKind,
+)
 
 # The catalog is built by the worker itself, not by a step of a job.
 _SOURCES = tuple(source for source in TASK_KINDS if source is not TaskSource.catalog)
@@ -218,5 +221,39 @@ class RequestUsageRow(Base):
 
     __table_args__ = (
         CheckConstraint(one_of("source", _SOURCES), name="source"),
+        {"schema": OPS_SCHEMA},
+    )
+
+
+class NotificationRow(Base):
+    """The outbox of the messages to the user. ``error`` is in our own words."""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    # Names the event, so that it is told once.
+    event_key: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(Text)
+    title: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    path: Mapped[str] = mapped_column(Text)
+    silent: Mapped[bool]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    next_attempt_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    dropped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+    error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("event_key"),
+        CheckConstraint(one_of("kind", NoticeKind), name="kind"),
+        Index(
+            "ix_notifications_pending",
+            "next_attempt_at",
+            postgresql_where=text("sent_at IS NULL AND dropped_at IS NULL"),
+        ),
         {"schema": OPS_SCHEMA},
     )

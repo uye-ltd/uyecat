@@ -1,6 +1,7 @@
 """Postgres-backed storage for the user's OAuth authorization."""
 
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 
 from sqlalchemy import delete, func, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -15,8 +16,14 @@ from uyecat.infra.spotify.user_auth import (
 from uyemanager.domain.spotify_account import (
     SpotifyAccount,
 )
+from uyemanager.infra.db.jobs.outbox import (
+    SqlAlchemyNoticeRepository,
+)
 from uyemanager.infra.db.models import (
     OAuthTokenRow,
+)
+from uyemanager.jobs.notices import (
+    login_lost,
 )
 
 
@@ -27,8 +34,12 @@ class SqlAlchemyTokenStore:
     happens to be running.
     """
 
-    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self, session_factory: async_sessionmaker[AsyncSession], *, notify: bool = False
+    ) -> None:
+        """With *notify* a refused renewal is put into the outbox."""
         self._session_factory = session_factory
+        self._notify = notify
 
     async def load(self, client_id: str) -> UserToken | None:
         async with self._session_factory() as session:
@@ -80,6 +91,9 @@ class SqlAlchemyTokenStore:
                 token = await change(stored)
             except SpotifyRenewalError:
                 if row is not None:
+                    if row.renewal_failed_at is None:
+                        notices = SqlAlchemyNoticeRepository(session, enabled=self._notify)
+                        await notices.add(login_lost(row.obtained_at, datetime.now(UTC)))
                     row.renewal_failed_at = func.now()
                     await session.commit()
                 raise

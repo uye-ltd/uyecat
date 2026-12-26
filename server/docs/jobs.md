@@ -17,13 +17,14 @@ the web client uses.
 | `request_usage` | Requests per source and hour, those of large steps apart |
 | `catalog_build` | One row: a build that was asked for, the lease of the worker that builds, the last end |
 | `reparse` | One row: [parsing stored responses again](#parsing-stored-responses-again), its lease and progress |
+| `notifications` | The outbox of the [messages to the user](#messages-to-the-user) |
 
 `ops.tasks` stays the record of what was done. A step refers to its task, and the task is stored
 before the step first runs, so that a run cut off at any point is resumed rather than started over.
 
 The state of a job is not a column. It follows from its steps, and there is no second copy to disagree.
 
-`db reset` keeps `settings` and drops the queue and the usage counts. `db downgrade` below
+`db reset` keeps `settings` and drops the queue, the usage counts and the outbox. `db downgrade` below
 `ab1200000023` drops the queue.
 
 ## Goals and what they do
@@ -108,8 +109,8 @@ connections between transactions, and for a role that may only read and write ro
 ## The worker
 
 `uyecat worker` (`src/uyemanager/worker/`) runs until it is stopped. It has a loop for each source, one
-for the [catalog builds](#catalog-builds), one that [parses stored responses again](#parsing-stored-responses-again)
-and one that calls `recover` and `start_due`. They run side by
+for the [catalog builds](#catalog-builds), one that [parses stored responses again](#parsing-stored-responses-again),
+one that [sends messages](#messages-to-the-user) and one that calls `recover` and `start_due`. They run side by
 side in one process and share only the way to stop. A turn that fails is logged and tried again after a
 pause that grows to a minute, so a database that is away is waited for. Several workers may run at once.
 
@@ -178,6 +179,39 @@ request to a source and fills in attributes only, after which the catalog is due
 The row `ops.reparse` holds the request, the lease and the progress, so one runs at a time; asking again
 while it does changes nothing. A run keeps no bookmark: one whose worker stopped is started over by the
 next, and one whose worker died is counted as failed. A failure answers the request.
+
+## Messages to the user
+
+With `UYECAT_NOTIFY_URL` and `UYECAT_NOTIFY_SECRET` set, the user is told in Telegram through
+`POST /messages` of the tg-alerter service. Without them nothing is sent and nothing is put aside for
+later. "Needs attention" in the web client is the primary place and works without them.
+
+| Message | When | Sound |
+| --- | --- | --- |
+| Job failed | A step fails for good; not the later steps that fail only because it did | yes |
+| Job finished | A job that succeeded or ended `partial` ran at least `notify_long_job_minutes` (30), counted from the start of its first step, waits included. A repeat only if its tasks saw a release no task had seen before | no |
+| Spotify login needed | Spotify refuses to renew the login, once per login. A missing scope of the player alone is no event | yes |
+| Catalog build failed | The first failure of a row of builds, also of a worker that died | yes |
+| Parsing stored responses failed | A reparse fails | yes |
+| Test | The user asks on the Settings page (`POST /api/v1/notifications/test`) | yes |
+
+Cancelled jobs and short successful ones end in silence. Kinds are switched off with the settings
+`notify_failures`, `notify_finished` and `notify_login`.
+
+**Names.** A message leaves this server, and stored Discogs data is shown by the web client alone. So a
+job is named by what the user typed; if that is nothing or a link, by the name of the Spotify or
+Bandcamp entry the user confirmed; otherwise by its goal only. No message holds a name or title from
+Discogs, the text of an error, a token or the address of a service. An error is told as one of a few
+kinds (`jobs/errors.py`). Keep it so when adding a message (`jobs/notices.py`).
+
+**Delivery.** A message is written to `ops.notifications` in the transaction of its event, under a key
+that names the event, so it is put in once however many workers there are. The worker claims one with
+`SKIP LOCKED`, moving its next attempt a minute ahead, sends it with no transaction open and notes the
+end. A service that is away is tried again after 30 seconds, doubling up to 15 minutes, or when it
+asks; answers 400, 413 and 422 drop the message; after 24 hours it expires. The id of the row is the
+key tg-alerter posts once, so a message claimed by a worker that died may be sent again; tg-alerter
+remembers keys in memory only, so after its restart such a repeat would show twice. Rows go after 30
+days. The addresses of links come from `UYECAT_NOTIFY_WEB_URL`; without it messages have none.
 
 ## Repeats
 

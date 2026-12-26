@@ -128,6 +128,9 @@ from uyemanager.domain.spotify_account import (
     PlayerTokens,
     SpotifyAccount,
 )
+from uyemanager.infra.alerter import (
+    open_alerter,
+)
 from uyemanager.infra.db.bandcamp.uow import (
     SqlAlchemyBandcampUnitOfWork,
 )
@@ -184,6 +187,10 @@ from uyemanager.jobs.build_queue import (
 )
 from uyemanager.jobs.manage import (
     ManageJobsUseCase,
+)
+from uyemanager.jobs.outbox import (
+    NotificationSender,
+    NotificationsUseCase,
 )
 from uyemanager.jobs.ports import (
     JobUnitOfWorkFactory,
@@ -309,7 +316,7 @@ async def app_context(
     engine = create_engine(settings.db)
     try:
         session_factory = create_session_factory(engine)
-        token_store = SqlAlchemyTokenStore(session_factory)
+        token_store = SqlAlchemyTokenStore(session_factory, notify=settings.notify.configured)
         user_tokens = UserTokenProvider(http, settings.api, token_store, required_scopes=scopes)
         tokens: TokenProvider = (
             user_tokens
@@ -480,7 +487,7 @@ async def jobs_context(settings: Settings) -> AsyncIterator[JobsContext]:
         session_factory = create_session_factory(engine)
 
         def uow_factory() -> SqlAlchemyJobUnitOfWork:
-            return SqlAlchemyJobUnitOfWork(session_factory)
+            return SqlAlchemyJobUnitOfWork(session_factory, notify=settings.notify.configured)
 
         def catalog_uow_factory() -> SqlAlchemyCatalogUnitOfWork:
             return SqlAlchemyCatalogUnitOfWork(session_factory)
@@ -499,6 +506,21 @@ async def jobs_context(settings: Settings) -> AsyncIterator[JobsContext]:
         )
     finally:
         await engine.dispose()
+
+
+@asynccontextmanager
+async def notification_sender(
+    settings: Settings, uow_factory: JobUnitOfWorkFactory
+) -> AsyncIterator[NotificationSender | None]:
+    """Open the sender of the messages to the user; none when no service is configured."""
+    notify = settings.notify
+    if not (notify.url and notify.secret):
+        yield None
+        return
+    async with open_alerter(
+        notify.url, notify.secret.get_secret_value(), web_url=notify.web_url or ""
+    ) as messenger:
+        yield NotificationSender(uow_factory, messenger)
 
 
 @asynccontextmanager
@@ -587,7 +609,7 @@ async def _preview(
             user_tokens = UserTokenProvider(
                 spotify_http,
                 settings.api,
-                SqlAlchemyTokenStore(session_factory),
+                SqlAlchemyTokenStore(session_factory, notify=settings.notify.configured),
                 required_scopes=_PREVIEW_SCOPES,
             )
             app_tokens = ClientCredentialsTokenProvider(spotify_http, settings.api)
@@ -613,7 +635,7 @@ async def _preview(
                     ),
                     TaskSource.bandcamp: BandcampPreview(fetcher, parser),
                 },
-                lambda: SqlAlchemyJobUnitOfWork(session_factory),
+                lambda: SqlAlchemyJobUnitOfWork(session_factory, notify=settings.notify.configured),
                 allow_undocumented=settings.api.allow_undocumented,
                 rates={
                     TaskSource.spotify: settings.api.requests_per_second,
@@ -644,6 +666,7 @@ class ApiContext:
     decide: DecideMatchUseCase
     decisions: ListDecisionsUseCase
     own: CurationUseCase
+    notifications: NotificationsUseCase
     spotify: SpotifyLoginUseCase
     player: PlayerTokens
     # None without Keycloak: no access token is accepted.
@@ -664,12 +687,12 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
         session_factory = create_session_factory(engine)
 
         def uow_factory() -> SqlAlchemyJobUnitOfWork:
-            return SqlAlchemyJobUnitOfWork(session_factory)
+            return SqlAlchemyJobUnitOfWork(session_factory, notify=settings.notify.configured)
 
         def catalog_uow_factory() -> SqlAlchemyCatalogUnitOfWork:
             return SqlAlchemyCatalogUnitOfWork(session_factory)
 
-        token_store = SqlAlchemyTokenStore(session_factory)
+        token_store = SqlAlchemyTokenStore(session_factory, notify=settings.notify.configured)
 
         async def account() -> SpotifyAccount | None:
             return await token_store.account(settings.api.client_id)
@@ -730,6 +753,9 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
                 decide=DecideMatchUseCase(catalog_uow_factory),
                 decisions=ListDecisionsUseCase(catalog_uow_factory),
                 own=CurationUseCase(curation_uow_factory),
+                notifications=NotificationsUseCase(
+                    uow_factory, configured=settings.notify.configured
+                ),
                 spotify=login,
                 player=player,
                 identities=identities,

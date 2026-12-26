@@ -22,6 +22,11 @@ from uyemanager.jobs.models import (
     StopRequest,
     Subject,
 )
+from uyemanager.jobs.notices import (
+    Notice,
+    OutboxState,
+    OutgoingMessage,
+)
 from uyemanager.jobs.reparse import (
     ReparseRecord,
 )
@@ -106,6 +111,10 @@ class JobRepository(Protocol):
         """Let the steps held by a daily ceiling be looked at again."""
         ...
 
+    async def found_new(self, job_id: UUID, since: datetime) -> bool:
+        """Whether its tasks saw a release that no task had seen before then."""
+        ...
+
     async def add_events(self, events: Sequence[JobEvent]) -> None: ...
 
     async def events(self, job_id: UUID | None, *, after_id: int, limit: int) -> list[JobEvent]:
@@ -163,6 +172,32 @@ class ReparseRepository(Protocol):
         ...
 
 
+class NoticeRepository(Protocol):
+    """The outbox of the messages to the user."""
+
+    async def add(self, notice: Notice) -> None:
+        """Put a message in, unless its event is in already or no message is to be sent."""
+        ...
+
+    async def expire(self, now: datetime) -> None:
+        """Give up on messages that are too old, and forget those long over."""
+        ...
+
+    async def claim(self, now: datetime, *, until: datetime) -> OutgoingMessage | None:
+        """Take the next message due, counting the attempt; nobody else gets it until then."""
+        ...
+
+    async def delivered(self, message: OutgoingMessage, now: datetime) -> None: ...
+
+    async def drop(self, message: OutgoingMessage, now: datetime, error: str) -> None: ...
+
+    async def postpone(
+        self, message: OutgoingMessage, now: datetime, *, until: datetime, error: str
+    ) -> None: ...
+
+    async def state(self) -> OutboxState: ...
+
+
 class JobUnitOfWork(TaskUnitOfWork, Protocol):
     @property
     def jobs(self) -> JobRepository: ...
@@ -181,6 +216,9 @@ class JobUnitOfWork(TaskUnitOfWork, Protocol):
 
     @property
     def hidden(self) -> HiddenRepository: ...
+
+    @property
+    def notices(self) -> NoticeRepository: ...
 
 
 type JobUnitOfWorkFactory = Callable[[], JobUnitOfWork]

@@ -7,7 +7,7 @@ history of runs:
 
 | Schema | Contents | Filled by |
 |---|---|---|
-| `ops` | `tasks`: every run of every source, and every catalog build; the [job queue](jobs.md), its settings and the state of the builds | all of them |
+| `ops` | `tasks`: every run of every source, and every catalog build; the [job queue](jobs.md), its settings, the state of the builds and the outbox of [messages](jobs.md#messages-to-the-user) | all of them |
 | `spotify` | Everything from Spotify, its provenance and your login | `scrape`, `library`, `auth` |
 | `discogs` | Discogs artists, labels, masters and releases | `discogs` |
 | `bandcamp` | Bandcamp accounts and releases | `bandcamp` |

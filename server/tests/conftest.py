@@ -15,6 +15,7 @@ from uyecat_tests.public_hosts import offline_names
 from uyemanager.core.settings import (
     DbSettings,
     KeycloakSettings,
+    NotifySettings,
     ScrapeSettings,
     ServerSettings,
     Settings,
@@ -58,4 +59,5 @@ def make_settings(
         worker=WorkerSettings(_env_file=None),  # type: ignore[call-arg]
         server=ServerSettings(_env_file=None),  # type: ignore[call-arg]
         keycloak=KeycloakSettings(_env_file=None),  # type: ignore[call-arg]
+        notify=NotifySettings(_env_file=None),  # type: ignore[call-arg]
     )

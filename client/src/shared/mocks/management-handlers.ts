@@ -1,6 +1,7 @@
 import { http, HttpResponse } from 'msw';
 
 import type {
+  NotificationsOut,
   ReparseOut,
   ScanSettingsChange,
   ScanSettingsValues,
@@ -17,6 +18,10 @@ const DEFAULTS: ScanSettingsValues = {
   slice_requests: 200,
   stale_after_days: 30,
   catalog_max_age_hours: 24,
+  notify_failures: true,
+  notify_finished: true,
+  notify_login: true,
+  notify_long_job_minutes: 30,
 };
 
 /** An invented login, whose return address is on the page's own origin. */
@@ -35,6 +40,14 @@ export function createSpotifyLogin(changes: Partial<SpotifyLoginOut> = {}): Spot
   };
 }
 
+const QUIET: NotificationsOut = {
+  configured: true,
+  pending: 0,
+  last_sent_at: null,
+  error: null,
+  error_at: null,
+};
+
 const IDLE: ReparseOut = {
   requested_at: null,
   running_since: null,
@@ -49,7 +62,14 @@ export function createManagementHandlers(api: string) {
   let login = createSpotifyLogin();
   let settings = { ...DEFAULTS };
   let reparse = IDLE;
+  let notifications = QUIET;
   return [
+    http.get(`${api}/notifications`, () => HttpResponse.json(notifications)),
+    http.post(`${api}/notifications/test`, () => {
+      // Sent at once: there is no worker to wait for.
+      notifications = { ...QUIET, last_sent_at: new Date().toISOString() };
+      return HttpResponse.json({ ...notifications, pending: 1 }, { status: 202 });
+    }),
     http.get(`${api}/spotify/login`, () => HttpResponse.json(login)),
     http.post(`${api}/spotify/login`, () =>
       HttpResponse.json({ authorize_url: 'https://accounts.spotify.com/authorize?state=mock' }),

@@ -128,6 +128,12 @@ import type {
   MeProfileData,
   MeProfileErrors,
   MeProfileResponses,
+  NotificationsSendTestData,
+  NotificationsSendTestErrors,
+  NotificationsSendTestResponses,
+  NotificationsShowData,
+  NotificationsShowErrors,
+  NotificationsShowResponses,
   OverviewShowData,
   OverviewShowErrors,
   OverviewShowResponses,
@@ -276,6 +282,8 @@ import {
   zMatchesUndecideQuery,
   zMatchesUndecideResponse,
   zMeProfileResponse,
+  zNotificationsSendTestResponse,
+  zNotificationsShowResponse,
   zOverviewShowResponse,
   zPreviewCandidatesBody,
   zPreviewCandidatesResponse,
@@ -1265,6 +1273,58 @@ export const meProfile = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zMeProfileResponse.parseAsync(data),
     url: '/api/v1/me',
+    ...options,
+  });
+
+/**
+ * Show
+ *
+ * Return whether messages to Telegram are configured and how they go.
+ */
+export const notificationsShow = <ThrowOnError extends boolean = false>(
+  options?: Options<NotificationsShowData, ThrowOnError>,
+): RequestResult<NotificationsShowResponses, NotificationsShowErrors, ThrowOnError> =>
+  (options?.client ?? client).get<
+    NotificationsShowResponses,
+    NotificationsShowErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zNotificationsShowResponse.parseAsync(data),
+    url: '/api/v1/notifications',
+    ...options,
+  });
+
+/**
+ * Send Test
+ *
+ * Ask the worker to send a test message.
+ */
+export const notificationsSendTest = <ThrowOnError extends boolean = false>(
+  options?: Options<NotificationsSendTestData, ThrowOnError>,
+): RequestResult<NotificationsSendTestResponses, NotificationsSendTestErrors, ThrowOnError> =>
+  (options?.client ?? client).post<
+    NotificationsSendTestResponses,
+    NotificationsSendTestErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zNotificationsSendTestResponse.parseAsync(data),
+    url: '/api/v1/notifications/test',
     ...options,
   });
 

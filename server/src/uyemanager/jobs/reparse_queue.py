@@ -13,7 +13,11 @@ from uyemanager.jobs.errors import (
 from uyemanager.jobs.models import (
     LeaseLostError,
 )
+from uyemanager.jobs.notices import (
+    reparse_failed,
+)
 from uyemanager.jobs.ports import (
+    JobUnitOfWork,
     JobUnitOfWorkFactory,
 )
 from uyemanager.jobs.reparse import (
@@ -81,7 +85,7 @@ class ReparseQueue:
             if record.heartbeat_at is not None:
                 if now - record.heartbeat_at > LEASE:
                     # One that kills its worker must not be started for ever.
-                    await uow.reparse.save(end(record, now, WORKER_LOST))
+                    await self._ended(uow, record, now, WORKER_LOST)
                     await uow.commit()
                     log.warning("reparse taken back from a lost worker")
                 return None
@@ -105,18 +109,30 @@ class ReparseQueue:
     async def finish(
         self, owner: str, done: int, total: int | None, error: str | None = None
     ) -> None:
-        await self._change(
-            owner,
-            lambda record: end(replace(record, done=done, total=total), self._clock(), error),
-        )
+        async with self._uow_factory() as uow:
+            record = replace(await self._held(uow, owner), done=done, total=total)
+            await self._ended(uow, record, self._clock(), error)
+            await uow.commit()
 
     async def give_back(self, owner: str) -> None:
         await self._change(owner, give_back)
 
     async def _change(self, owner: str, change: Callable[[ReparseRecord], ReparseRecord]) -> None:
         async with self._uow_factory() as uow:
-            record = await uow.reparse.read(lock=True)
-            if record.lease_owner != owner:
-                raise LeaseLostError("the reparse was taken back")
-            await uow.reparse.save(change(record))
+            await uow.reparse.save(change(await self._held(uow, owner)))
             await uow.commit()
+
+    @staticmethod
+    async def _held(uow: JobUnitOfWork, owner: str) -> ReparseRecord:
+        record = await uow.reparse.read(lock=True)
+        if record.lease_owner != owner:
+            raise LeaseLostError("the reparse was taken back")
+        return record
+
+    @staticmethod
+    async def _ended(
+        uow: JobUnitOfWork, record: ReparseRecord, now: datetime, error: str | None
+    ) -> None:
+        await uow.reparse.save(end(record, now, error))
+        if error:
+            await uow.notices.add(reparse_failed(now))

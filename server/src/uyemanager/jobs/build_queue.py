@@ -29,7 +29,11 @@ from uyemanager.jobs.errors import (
 from uyemanager.jobs.models import (
     LeaseLostError,
 )
+from uyemanager.jobs.notices import (
+    build_failed,
+)
 from uyemanager.jobs.ports import (
+    JobUnitOfWork,
     JobUnitOfWorkFactory,
 )
 from uyemanager.jobs.settings import (
@@ -169,7 +173,10 @@ class BuildQueue:
         await self._change(owner, lambda record: replace(record, heartbeat_at=self._clock()))
 
     async def finish(self, owner: str, error: str | None = None) -> None:
-        await self._change(owner, lambda record: end(record, self._clock(), error))
+        async with self._uow_factory() as uow:
+            record = await self._held(uow, owner)
+            await self._ended(uow, record, self._clock(), error)
+            await uow.commit()
 
     async def give_back(self, owner: str) -> None:
         """Hand back a build that was stopped, for whoever comes next to start it over."""
@@ -191,14 +198,27 @@ class BuildQueue:
         """Count the build of a worker that died as failed, or one that kills it would go on so."""
         async with self._uow_factory() as uow:
             if await uow.builds.read(lock=True) == seen:
-                await uow.builds.save(end(seen, now, WORKER_LOST))
+                await self._ended(uow, seen, now, WORKER_LOST)
                 await uow.commit()
                 log.warning("catalog build taken back from a lost worker")
 
     async def _change(self, owner: str, change: Callable[[BuildRecord], BuildRecord]) -> None:
         async with self._uow_factory() as uow:
-            record = await uow.builds.read(lock=True)
-            if record.lease_owner != owner:
-                raise LeaseLostError("the catalog build was taken back")
-            await uow.builds.save(change(record))
+            await uow.builds.save(change(await self._held(uow, owner)))
             await uow.commit()
+
+    @staticmethod
+    async def _held(uow: JobUnitOfWork, owner: str) -> BuildRecord:
+        record = await uow.builds.read(lock=True)
+        if record.lease_owner != owner:
+            raise LeaseLostError("the catalog build was taken back")
+        return record
+
+    @staticmethod
+    async def _ended(
+        uow: JobUnitOfWork, record: BuildRecord, now: datetime, error: str | None
+    ) -> None:
+        await uow.builds.save(end(record, now, error))
+        # Builds are tried again by themselves; only the first failure of a row is news.
+        if error and not record.failures:
+            await uow.notices.add(build_failed(now))

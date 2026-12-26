@@ -59,6 +59,10 @@ class ScanSettingsValues(BaseModel):
     slice_requests: int = Field(description=_help("slice_requests"))
     stale_after_days: int = Field(description=_help("stale_after_days"))
     catalog_max_age_hours: int = Field(description=_help("catalog_max_age_hours"))
+    notify_failures: bool = Field(description=_help("notify_failures"))
+    notify_finished: bool = Field(description=_help("notify_finished"))
+    notify_login: bool = Field(description=_help("notify_login"))
+    notify_long_job_minutes: int = Field(description=_help("notify_long_job_minutes"))
 
 
 class ScanSettingsOut(ScanSettingsValues):
@@ -82,6 +86,10 @@ class ScanSettingsChange(BaseModel):
     slice_requests: int | None = None
     stale_after_days: int | None = None
     catalog_max_age_hours: int | None = None
+    notify_failures: bool | None = None
+    notify_finished: bool | None = None
+    notify_login: bool | None = None
+    notify_long_job_minutes: int | None = None
 
 
 class BuildOut(BaseModel):

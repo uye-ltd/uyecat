@@ -10,8 +10,21 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import aliased
 
+from uyecat.domain.bandcamp import (
+    BandcampEntityType,
+)
+from uyecat.domain.discogs import (
+    DiscogsEntityType,
+)
 from uyecat.domain.models import (
+    EntityType,
     TaskSource,
+)
+from uyemanager.infra.db.bandcamp.models import (
+    BandcampTaskEntityRow,
+)
+from uyemanager.infra.db.discogs.models import (
+    DiscogsTaskEntityRow,
 )
 from uyemanager.infra.db.jobs import (
     mappers,
@@ -24,6 +37,10 @@ from uyemanager.infra.db.jobs.models import (
     ReparseRow,
     RequestUsageRow,
     SettingRow,
+)
+from uyemanager.infra.db.models import (
+    TaskEntityRow,
+    TaskRow,
 )
 from uyemanager.infra.db.repository_base import (
     SqlWriteBase,
@@ -225,6 +242,30 @@ class SqlAlchemyJobRepository(SqlWriteBase):
         await self._session.execute(
             update(JobStepRow).where(JobStepRow.id.in_(ids)).values(not_before=now)
         )
+
+    async def found_new(self, job_id: UUID, since: datetime) -> bool:
+        steps = select(JobStepRow.task_id).where(JobStepRow.job_id == job_id)
+        # A step that walks many artists has a task of its own for each.
+        tasks = select(TaskRow.id).where(or_(TaskRow.id.in_(steps), TaskRow.parent_id.in_(steps)))
+
+        def brought(row: type[Any], kinds: tuple[str, ...]) -> ColumnElement[bool]:
+            seen, earlier = aliased(row), aliased(row)
+            return exists().where(
+                seen.task_id.in_(tasks),
+                seen.entity_type.in_(kinds),
+                ~exists().where(
+                    earlier.entity_type == seen.entity_type,
+                    earlier.entity_id == seen.entity_id,
+                    earlier.first_seen_at < since,
+                ),
+            )
+
+        releases = or_(
+            brought(TaskEntityRow, (EntityType.album,)),
+            brought(DiscogsTaskEntityRow, (DiscogsEntityType.release,)),
+            brought(BandcampTaskEntityRow, (BandcampEntityType.album, BandcampEntityType.track)),
+        )
+        return bool(await self._session.scalar(select(releases)))
 
     async def add_events(self, events: Sequence[JobEvent]) -> None:
         if events:

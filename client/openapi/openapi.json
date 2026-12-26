@@ -2794,6 +2794,65 @@
         "title": "NamedTrackArtist",
         "type": "object"
       },
+      "NotificationsOut": {
+        "properties": {
+          "configured": {
+            "description": "Whether an address and a secret of tg-alerter are set",
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of the last failed attempt, unless one went since",
+            "title": "Error"
+          },
+          "error_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error At"
+          },
+          "last_sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sent At"
+          },
+          "pending": {
+            "description": "Messages that wait to be sent",
+            "title": "Pending",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "configured",
+          "pending",
+          "last_sent_at",
+          "error",
+          "error_at"
+        ],
+        "title": "NotificationsOut",
+        "type": "object"
+      },
       "OptionType": {
         "enum": [
           "flag",
@@ -3824,6 +3883,50 @@
             ],
             "title": "Large Job Requests"
           },
+          "notify_failures": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify Failures"
+          },
+          "notify_finished": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify Finished"
+          },
+          "notify_login": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify Login"
+          },
+          "notify_long_job_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify Long Job Minutes"
+          },
           "slice_requests": {
             "anyOf": [
               {
@@ -3901,6 +4004,26 @@
             "title": "Large Job Requests",
             "type": "integer"
           },
+          "notify_failures": {
+            "description": "Send a message when a job, a build or a reparse has failed",
+            "title": "Notify Failures",
+            "type": "boolean"
+          },
+          "notify_finished": {
+            "description": "Send a silent message when a long job has finished",
+            "title": "Notify Finished",
+            "type": "boolean"
+          },
+          "notify_login": {
+            "description": "Send a message when Spotify refuses to renew the login",
+            "title": "Notify Login",
+            "type": "boolean"
+          },
+          "notify_long_job_minutes": {
+            "description": "A job that ran at least this long is a long one",
+            "title": "Notify Long Job Minutes",
+            "type": "integer"
+          },
           "slice_requests": {
             "description": "Requests a step may send before others get a turn",
             "title": "Slice Requests",
@@ -3932,6 +4055,10 @@
           "slice_requests",
           "stale_after_days",
           "catalog_max_age_hours",
+          "notify_failures",
+          "notify_finished",
+          "notify_login",
+          "notify_long_job_minutes",
           "defaults"
         ],
         "title": "ScanSettingsOut",
@@ -3973,6 +4100,26 @@
             "title": "Large Job Requests",
             "type": "integer"
           },
+          "notify_failures": {
+            "description": "Send a message when a job, a build or a reparse has failed",
+            "title": "Notify Failures",
+            "type": "boolean"
+          },
+          "notify_finished": {
+            "description": "Send a silent message when a long job has finished",
+            "title": "Notify Finished",
+            "type": "boolean"
+          },
+          "notify_login": {
+            "description": "Send a message when Spotify refuses to renew the login",
+            "title": "Notify Login",
+            "type": "boolean"
+          },
+          "notify_long_job_minutes": {
+            "description": "A job that ran at least this long is a long one",
+            "title": "Notify Long Job Minutes",
+            "type": "integer"
+          },
           "slice_requests": {
             "description": "Requests a step may send before others get a turn",
             "title": "Slice Requests",
@@ -4003,7 +4150,11 @@
           "large_job_requests",
           "slice_requests",
           "stale_after_days",
-          "catalog_max_age_hours"
+          "catalog_max_age_hours",
+          "notify_failures",
+          "notify_finished",
+          "notify_login",
+          "notify_long_job_minutes"
         ],
         "title": "ScanSettingsValues",
         "type": "object"
@@ -11609,6 +11760,215 @@
         "summary": "Profile",
         "tags": [
           "me"
+        ]
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "description": "Return whether messages to Telegram are configured and how they go.",
+        "operationId": "notifications-show",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Show",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/test": {
+      "post": {
+        "description": "Ask the worker to send a test message.",
+        "operationId": "notifications-send_test",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Send Test",
+        "tags": [
+          "notifications"
         ]
       }
     },

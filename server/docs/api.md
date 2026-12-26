@@ -105,6 +105,12 @@ data. Stored responses are bounded in size, and of a Bandcamp page only what it 
 [parsing the stored responses again](jobs.md#parsing-stored-responses-again): the worker does it, never
 a request of the API.
 
+## Notifications
+
+`GET /notifications` says whether [messages to Telegram](jobs.md#messages-to-the-user) are configured,
+how many wait and what failed last. `POST /notifications/test` puts a test message into the outbox
+for the worker to send; 409 without a configured service.
+
 ## Polling
 
 Poll `GET /api/v1/overview`: the head of the queue with progress, the sources, the catalog build and

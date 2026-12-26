@@ -53,6 +53,9 @@ from uyemanager.jobs.models import (
     JobStateError,
     SourceBusyError,
 )
+from uyemanager.jobs.outbox import (
+    NotificationsOffError,
+)
 from uyemanager.jobs.settings import (
     InvalidSettingError,
 )
@@ -81,6 +84,7 @@ _CONFLICT = _Mapped(409, "conflict")
 
 _ERRORS: Final[Mapping[type[ScraperError], _Mapped]] = {
     JobNotFoundError: _NOT_FOUND,
+    NotificationsOffError: _CONFLICT,
     ArtistNotFoundError: _NOT_FOUND,
     BandcampNotFoundError: _NOT_FOUND,
     UnknownSourceKeyError: _NOT_FOUND,
