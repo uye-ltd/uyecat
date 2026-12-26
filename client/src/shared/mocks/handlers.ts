@@ -2,6 +2,8 @@ import { http, HttpResponse } from 'msw';
 
 import type { Me } from '@/shared/api';
 
+import { createReleases, createStatistics } from './collection-data';
+import { createJobHandlers, createJobStore } from './jobs-handlers';
 import { createOverview } from './overview-data';
 import { problem } from './problem';
 
@@ -10,6 +12,7 @@ const EDITOR: Me = { username: 'demo', roles: ['editor'] };
 /** Handlers implementing `openapi/openapi.json` for an editor who is signed in until `/auth/logout`. */
 export function createHandlers(baseUrl = '') {
   let signedIn = true;
+  const store = createJobStore();
   const api = `${baseUrl}/api/v1`;
   return [
     // Without a session every endpoint refuses; with one, the handlers below answer.
@@ -21,6 +24,11 @@ export function createHandlers(baseUrl = '') {
       signedIn = false;
       return new HttpResponse(null, { status: 204 });
     }),
-    http.get(`${api}/overview`, () => HttpResponse.json(createOverview())),
+    http.get(`${api}/overview`, () => HttpResponse.json(createOverview(store.jobs))),
+    http.get(`${api}/statistics`, () => HttpResponse.json(createStatistics())),
+    http.get(`${api}/releases`, () =>
+      HttpResponse.json({ items: createReleases(), next_cursor: null }),
+    ),
+    ...createJobHandlers(api, store),
   ];
 }
