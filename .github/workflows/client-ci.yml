@@ -1,0 +1,108 @@
+name: Client CI
+
+on:
+  push:
+    branches: [main, dev]
+    paths:
+      - 'client/**'
+      - '.github/workflows/client-ci.yml'
+  pull_request:
+    branches: [main, dev]
+    paths:
+      - 'client/**'
+      - '.github/workflows/client-ci.yml'
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-client-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          working_directory: client
+          # Hook-only tools (actionlint, hadolint, gitleaks) are not needed in CI.
+          install_args: node pnpm
+      - id: store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+        working-directory: client
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('client/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+        working-directory: client
+        env:
+          LEFTHOOK: '0'
+      - run: pnpm check
+        working-directory: client
+      - run: pnpm build
+        working-directory: client
+      - run: pnpm deps:audit
+        working-directory: client
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: client
+      - run: pnpm test:e2e
+        working-directory: client
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: coverage
+          path: client/coverage/
+          retention-days: 7
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build --tag uyecat-client:ci client
+      - name: Reject an invalid API origin
+        run: |
+          if docker run --rm -e APP_API_BASE_URL='https://x; script-src *' uyecat-client:ci; then
+            echo "The container started with an invalid APP_API_BASE_URL" >&2
+            exit 1
+          fi
+      # No server here: the tests use the mocks of the bundle.
+      - run: docker run --detach --name client --publish 8042:8080 -e APP_ENABLE_MOCKS=true uyecat-client:ci
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          working_directory: client
+          # Hook-only tools (actionlint, hadolint, gitleaks) are not needed in CI.
+          install_args: node pnpm
+      - id: store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+        working-directory: client
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.store.outputs.path }}
+          key: pnpm-store-${{ runner.os }}-${{ hashFiles('client/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+        working-directory: client
+        env:
+          LEFTHOOK: '0'
+      - run: pnpm exec playwright install --with-deps chromium
+        working-directory: client
+      # The E2E suite against nginx, including the security headers.
+      - run: pnpm test:e2e
+        working-directory: client
+        env:
+          E2E_BASE_URL: http://localhost:8042
+      - if: always()
+        run: docker logs client
+      - uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: uyecat-client:ci
+          exit-code: '1'
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true

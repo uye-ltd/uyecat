@@ -1,8 +1,8 @@
-# Git hooks. Install with `lefthook install`; run one by hand with `lefthook run pre-commit`.
-# The tools are not pinned here yet: `mise use -g lefthook actionlint hadolint gitleaks`, plus uv.
+# Git hooks. Install with `(cd client && pnpm exec lefthook install)`; run one by hand with
+# `(cd client && pnpm exec lefthook run pre-commit)`. The tools are pinned in client/mise.toml.
 # Globs match repository-relative paths and `*` also matches `/`. `root` runs a job in that
 # directory, keeps only staged files under it, and passes {staged_files} relative to it.
-# There is no commit-msg job yet: commitlint will come with the client.
+rc: client/scripts/hooks-env.sh
 
 pre-commit:
   parallel: true
@@ -21,6 +21,33 @@ pre-commit:
             glob: '*.{py,pyi}'
             run: uv run --quiet ruff check --force-exclude --fix {staged_files}
             stage_fixed: true
+    - name: client-format
+      group:
+        piped: true
+        jobs:
+          - name: eslint
+            root: client/
+            glob: '*.{ts,tsx,mjs}'
+            run: pnpm exec eslint --max-warnings 0 --no-warn-ignored --fix {staged_files}
+            stage_fixed: true
+          - name: prettier
+            root: client/
+            glob: '*.{ts,tsx,js,mjs,json,css,md,yml,yaml,html}'
+            run: pnpm exec prettier --write --ignore-unknown {staged_files}
+            stage_fixed: true
+    - name: stylelint
+      root: client/
+      glob: 'client/src/*.css'
+      run: pnpm exec stylelint --fix {staged_files}
+      stage_fixed: true
+    - name: typecheck
+      root: client/
+      glob: '*.{ts,tsx,css}'
+      run: pnpm typecheck
+    - name: steiger
+      root: client/
+      glob: 'client/src/*'
+      run: pnpm lint:arch
     - name: uv-lock
       root: server/
       glob: '*{pyproject.toml,uv.lock}'
@@ -40,3 +67,8 @@ pre-commit:
             echo "$file is larger than 500 KB"; exit 1
           fi
         done
+
+commit-msg:
+  jobs:
+    - name: commitlint
+      run: pnpm --dir client exec commitlint --edit {1}

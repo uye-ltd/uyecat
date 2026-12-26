@@ -1,11 +1,13 @@
 ---
 name: check
-description: Run the full local verification suite of server/ (format, lint, import contracts, types, tests with coverage, the library on its own) and report results. Use before handing work back or when asked to verify changes.
+description: Run the full local verification suite of server/ (format, lint, import contracts, types, tests with coverage, the library on its own) and of client/ (pnpm check, E2E, build) for what changed, and report results. Use before handing work back or when asked to verify changes.
 ---
 
 # Verify changes
 
-Run in `server/`:
+## Server
+
+Run in `server/`, when `server/` changed:
 
 ```bash
 uv run poe check                # fmt-check, lint, lint-imports, typecheck, test (80% coverage), test-lib
@@ -21,6 +23,16 @@ docker compose config --quiet && docker compose build
 
 Database tests need Docker. The whole suite takes several minutes; `poe quick` (lint, import
 contracts, types) and `poe test-fast -k <name>` serve while iterating.
+
+## Client
+
+Run in `client/`, when `client/` or `client/openapi/openapi.json` changed:
+
+```bash
+pnpm check       # fmt:check, typecheck, lint, lint:css, lint:arch, lint:dead, api:check, test (90% coverage)
+pnpm test:e2e    # when routes, pages, styles, index.html or the build changed
+pnpm build       # when vite.config.ts, dependencies or entry points changed
+```
 
 Rules:
 

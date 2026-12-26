@@ -60,7 +60,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker compose config --quiet
       - run: docker compose -f compose.dev.yaml config --quiet
-      - run: docker compose build
+      # The client image is built by client-ci.
+      - run: docker compose build app
       - run: docker run --rm uyecat:local --help
       # The API starts without a database: it is alive, and lets nobody in.
       - name: Smoke-test the API
