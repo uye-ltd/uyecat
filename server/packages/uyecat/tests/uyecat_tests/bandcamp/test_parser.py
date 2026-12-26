@@ -17,6 +17,7 @@ from uyecat.domain.errors import (
 )
 from uyecat.infra.bandcamp.parser import (
     HtmlBandcampParser,
+    embedded_data,
     parse_listing,
     parse_release,
 )
@@ -622,3 +623,17 @@ def test_parser_object_exposes_all_three_ports() -> None:
     assert parser.parse_listing(document("listing")) is not None
     assert parser.parse_account(document("account")) is not None
     assert parser.parse_search_page(search_document(load("search_html"))).hits
+
+
+def test_only_what_a_page_shows_is_given_out_for_reading() -> None:
+    body = (
+        '<script type="application/ld+json">{"name": "Five"}</script>'
+        """<div data-band='{"id": 1, "name": "Label"}'></div>"""
+        """<div data-tralbum='{"trackinfo": [{"file": "https://play.example/x"}]}'></div>"""
+    )
+
+    assert embedded_data(body) == {
+        "ld_json": [{"name": "Five"}],
+        "band": {"id": 1, "name": "Label"},
+    }
+    assert embedded_data("<html></html>") == {}

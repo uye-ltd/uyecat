@@ -1278,3 +1278,23 @@ class HtmlBandcampParser:
 
     def parse_search_page(self, document: BandcampDocument) -> BandcampSearchPage:
         return parse_search_page(document)
+
+
+def embedded_data(body: str) -> dict[str, Any]:
+    """Return what a stored page says about what it shows: its JSON-LD and ``data-band``.
+
+    For showing to a person. The rest of a page is left out on purpose: it holds the session of
+    whoever fetched it and, in ``data-tralbum``, addresses that play the tracks.
+    """
+    try:
+        scan = _scan(BandcampDocument(url="", body=body, content_type="", fetched_at=None))
+    except BandcampParseError:
+        return {}
+    found: dict[str, Any] = {}
+    if documents := _json_ld_documents(scan.json_ld):
+        found["ld_json"] = documents
+    for raw in scan.bands:
+        if isinstance(band := _readable_json(raw), dict) and band:
+            found["band"] = band
+            break
+    return found
