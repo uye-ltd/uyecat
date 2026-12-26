@@ -9,7 +9,7 @@
   ],
   "project": ["src/**/*.{ts,tsx}", "scripts/**/*.ts", "tests/**/*.{ts,tsx}"],
   "ignore": ["src/shared/api/generated/**"],
-  "ignoreDependencies": ["@commitlint/cli"],
+  "ignoreDependencies": ["@commitlint/cli", "lefthook"],
   "rules": {
     "types": "off",
     "nsTypes": "off",
