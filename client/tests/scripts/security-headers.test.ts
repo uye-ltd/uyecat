@@ -26,6 +26,10 @@ describe('readSecurityHeaders', () => {
     expect(readSecurityHeaders()['Content-Security-Policy']).toContain("connect-src 'self';");
   });
 
+  it('sends the referrer policy of an ordinary page', () => {
+    expect(readSecurityHeaders()['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
+  });
+
   it('allows cover images from the hosts of the sources and no other', () => {
     const policy = readSecurityHeaders()['Content-Security-Policy'];
 

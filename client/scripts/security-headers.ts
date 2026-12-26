@@ -28,5 +28,10 @@ export function parseSecurityHeaders(
 
 /** Headers the production nginx sends, for `vite preview`; the page origin is the only API origin. */
 export function readSecurityHeaders(): Record<string, string> {
-  return parseSecurityHeaders(readFileSync(SNIPPET, 'utf8'), { CSP_CONNECT_SRC: "'self'" });
+  // nginx chooses the referrer policy by the path; the preview sends that of every page but one.
+  const snippet = readFileSync(SNIPPET, 'utf8').replace(
+    '$uye_referrer_policy',
+    'strict-origin-when-cross-origin',
+  );
+  return parseSecurityHeaders(snippet, { CSP_CONNECT_SRC: "'self'" });
 }
