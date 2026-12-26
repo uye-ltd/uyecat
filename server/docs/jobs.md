@@ -3,8 +3,8 @@
 A job is a wish: "all releases of this artist", "the artists I follow and everything they released".
 It becomes steps, each of them one [task](data_model.md#tasks-schema-ops) of one source. The code is in
 `src/uyemanager/jobs/`, the tables in the schema `ops`. Runs started from the command line are tasks
-without a job. The [worker](#the-worker) runs the steps. Jobs are made through the [API](api.md); the
-interface for it comes in a later stage.
+without a job. The [worker](#the-worker) runs the steps. Jobs are made through the [API](api.md), which
+the web client uses.
 
 ## Tables
 
