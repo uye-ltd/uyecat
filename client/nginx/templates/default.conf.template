@@ -10,6 +10,13 @@ map $http_x_forwarded_proto $uye_forwarded_proto {
     "" $scheme;
 }
 
+# Spotify returns to the callback page with the code of a login in its query: what that page loads
+# must not carry it on as a referrer.
+map $request_uri $uye_referrer_policy {
+    default strict-origin-when-cross-origin;
+    ~^/spotify/callback no-referrer;
+}
+
 server {
     listen 8080;
     listen [::]:8080;
@@ -28,6 +35,14 @@ server {
         access_log off;
         default_type text/plain;
         return 200 "ok\n";
+    }
+
+    # The query of this page is the code of a Spotify login: it stays out of the log.
+    location = /spotify/callback {
+        access_log off;
+        try_files /index.html =404;
+        add_header Cache-Control "no-cache" always;
+        include /tmp/nginx/snippets/security-headers.conf;
     }
 
     # Runtime configuration written at container start.
