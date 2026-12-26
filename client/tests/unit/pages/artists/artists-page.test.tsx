@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it } from 'vitest';
 
+import { createArtistDetail, createArtists } from '@/shared/mocks/catalog-data';
 import { createStatistics } from '@/shared/mocks/collection-data';
 import { createOverview } from '@/shared/mocks/overview-data';
 import { problem } from '@/shared/mocks/problem';
@@ -133,5 +134,52 @@ describe('the list of labels', () => {
     expect(queries.at(-1)?.has('library')).toBe(false);
     expect(rows(list)).toHaveLength(2);
     expect(list).toHaveTextContent('2 saved albums');
+  });
+});
+
+describe('an artist known only from releases', () => {
+  it('says how many releases are known, not that none are stored', async () => {
+    const dependencies = mockDependencies();
+    const [first] = createArtists();
+    const found = {
+      ...first!,
+      coverage: [
+        {
+          source: 'spotify' as const,
+          state: 'not_collected' as const,
+          stored: 0,
+          listed: null,
+          missing: null,
+          known: 2,
+        },
+      ],
+    };
+    const detail = createArtistDetail(found);
+    server.use(
+      http.get(`${API}/artists`, () => HttpResponse.json({ items: [found], next_cursor: null })),
+      http.get(`${API}/artists/1`, () =>
+        HttpResponse.json({
+          ...detail,
+          completeness: [
+            {
+              ...detail.completeness[0]!,
+              state: 'not_collected',
+              releases_stored: 0,
+              releases_listed: null,
+              releases_missing: null,
+              releases_known: 2,
+            },
+          ],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp('/artists', dependencies);
+    const list = await table();
+    expect(list).toHaveTextContent('2 known');
+    await user.click(within(list).getByRole('link', { name: 'Glass Orchard' }));
+    const completeness = await screen.findByRole('region', { name: 'Completeness' });
+    expect(completeness).toHaveTextContent('Not collected in full');
+    expect(completeness).toHaveTextContent('2 releases known from other releases');
   });
 });

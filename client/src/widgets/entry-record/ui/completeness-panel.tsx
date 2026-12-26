@@ -21,7 +21,15 @@ const STATES: Readonly<
 
 const releases = (count: number) => `${formatCount(count)} ${count === 1 ? 'release' : 'releases'}`;
 
-function counts({ releases_stored, releases_listed, releases_missing }: Completeness): string {
+/** Nothing was collected of it, but other jobs brought releases the source has a record of. */
+const onlyKnown = ({ releases_stored, releases_listed, releases_known }: Completeness) =>
+  releases_listed === null && (releases_stored ?? 0) === 0 && releases_known > 0;
+
+function counts(found: Completeness): string {
+  const { releases_stored, releases_listed, releases_missing, releases_known } = found;
+  if (onlyKnown(found)) {
+    return `${releases(releases_known)} known from other releases`;
+  }
   if (releases_listed !== null) {
     const got = releases_listed - (releases_missing ?? 0);
     return `${formatCount(got)} of ${releases(releases_listed)} listed`;
@@ -41,7 +49,10 @@ export function CompletenessPanel({
     <Panel title="Completeness">
       <ul className={styles.rows}>
         {completeness.map((found) => {
-          const { tone, text } = STATES[found.state];
+          const { tone, text } =
+            found.state === 'not_collected' && onlyKnown(found)
+              ? { tone: STATES.not_collected.tone, text: 'Not collected in full' }
+              : STATES[found.state];
           const name = sourceName(found.source);
           return (
             <li key={`${found.source} ${found.key ?? ''}`} className={styles.row} aria-label={name}>

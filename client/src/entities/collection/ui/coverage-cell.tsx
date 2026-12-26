@@ -17,9 +17,13 @@ const MARKS: Readonly<Record<Coverage['state'], Completeness | null>> = {
 };
 
 /** "49 of 49" where the source has a listing, else what is stored. */
-function counted({ state, stored, listed, missing }: Coverage): string {
+function counted({ state, stored, listed, missing, known }: Coverage): string {
   if (state === 'unlinked') {
     return 'not linked';
+  }
+  // Releases that other jobs brought, of an entry whose own have not been collected.
+  if (listed === null && stored === 0 && known > 0) {
+    return `${formatCount(known)} known`;
   }
   return listed === null
     ? formatCount(stored)
