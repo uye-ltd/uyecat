@@ -1,8 +1,8 @@
 # HTTP API
 
 `uyecat serve` (`src/uyemanager/api/`) is what the web client talks to: jobs, scan settings, the
-state of the sources and of the catalog build. It runs no scans itself; the
-[worker](jobs.md#the-worker) does.
+state of the sources and of the catalog build, the collection, the match review and statistics. It
+runs no scans itself; the [worker](jobs.md#the-worker) does.
 
 ```bash
 uv run uyecat serve            # http://127.0.0.1:8040, from server/, with the database of server/.env
@@ -43,6 +43,39 @@ maps the errors.
 
 A preview asks several sources, so it answers 200 and says of each one why it could not, in
 `problem.kind`: `login`, `quota` (with `retry_at`) or `error`.
+
+## The collection
+
+| Routes | What they give |
+| --- | --- |
+| `/artists`, `/labels` | Lists with search, filters and order; `/{id}` says what each source has given and what a job can still load |
+| `/artists/{id}/collaborators`, `/labels/{id}/artists` | Who is credited together, who releases on a label |
+| `/releases` | Albums as works, also of one artist or label; `/{id}` gives editions, tracks, credits and why the records are one |
+| `/tracks` | Recordings of Spotify and Bandcamp; `/{id}` the releases that list one |
+| `/search` | The best matches of every kind for one search field |
+| `/library/...` | Followed artists, saved albums and tracks, playlists of the Spotify library |
+| `/records`, `/records/entry` | The stored responses of a source record; the entry it belongs to now |
+| `/matches`, `/matches/decisions` | Suggested matches and the decisions made |
+| `/statistics` | Size of the database, rows and records, the last build |
+
+Reads see one state of the database and wait for nobody, a catalog build included. Before the first
+build the catalog is empty; the library is read from what the scans stored.
+
+**Pages.** A list takes `limit` (at most 200) and `cursor`, the `next_cursor` of the page before; a
+null one ends the list. A cursor serves the list and order it came from, anything else is 422. Rows
+added while paging make no row appear twice or go missing. Lists give no total, except the number of
+suggestions.
+
+**What a client may keep.** Ids of entries survive a rebuild while their records stay together. A
+merge or a split retires some (404), and `db reset` starts them again. A source key (`source:key`)
+lasts: keep that, and ask `/records/entry` for the id it has now.
+
+**Decisions** name two source keys and take effect with the next build: the answer carries the state
+of the build.
+
+**Discogs data.** Whatever carries a name lists its `sources`, and with Discogs among them
+`discogs_fetched_at`: show the date with it ([why](catalog.md#discogs-data)). Tracks have no Discogs
+data. Stored responses are bounded in size, and of a Bandcamp page only what it shows is given.
 
 ## Polling
 

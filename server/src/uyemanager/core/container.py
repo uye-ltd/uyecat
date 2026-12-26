@@ -95,6 +95,15 @@ from uyecat.infra.spotify.user_auth import (
     UserAuthenticator,
     UserTokenProvider,
 )
+from uyemanager.app.browse import (
+    BrowseCatalogUseCase,
+    BrowseLibraryUseCase,
+)
+from uyemanager.app.decide import (
+    DecideMatchUseCase,
+    ListDecisionsUseCase,
+    ReviewMatchesUseCase,
+)
 from uyemanager.core.settings import (
     KeycloakSettings,
     Settings,
@@ -107,6 +116,9 @@ from uyemanager.domain.ports import (
 )
 from uyemanager.infra.db.bandcamp.uow import (
     SqlAlchemyBandcampUnitOfWork,
+)
+from uyemanager.infra.db.browse.uow import (
+    SqlAlchemyBrowseUnitOfWork,
 )
 from uyemanager.infra.db.catalog.uow import (
     SqlAlchemyCatalogUnitOfWork,
@@ -535,6 +547,11 @@ class ApiContext:
     builds: CatalogBuildsUseCase
     preview: PreviewJobUseCase
     status: StatusUseCase
+    catalog: BrowseCatalogUseCase
+    collection: BrowseLibraryUseCase
+    review: ReviewMatchesUseCase
+    decide: DecideMatchUseCase
+    decisions: ListDecisionsUseCase
     # None without Keycloak: no access token is accepted.
     identities: IdentityVerifier | None
     database_answers: Callable[[], Awaitable[bool]]
@@ -579,6 +596,10 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
         builds = CatalogBuildsUseCase(
             uow_factory, catalog_uow_factory, status_age=_BUILD_STATUS_AGE
         )
+
+        def browse_uow_factory() -> SqlAlchemyBrowseUnitOfWork:
+            return SqlAlchemyBrowseUnitOfWork(session_factory)
+
         status = StatusUseCase(
             uow_factory,
             builds,
@@ -600,6 +621,11 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
                 builds=builds,
                 preview=preview,
                 status=status,
+                catalog=BrowseCatalogUseCase(browse_uow_factory),
+                collection=BrowseLibraryUseCase(browse_uow_factory),
+                review=ReviewMatchesUseCase(catalog_uow_factory, discogs=True),
+                decide=DecideMatchUseCase(catalog_uow_factory),
+                decisions=ListDecisionsUseCase(catalog_uow_factory),
                 identities=identities,
                 database_answers=database_answers,
             )

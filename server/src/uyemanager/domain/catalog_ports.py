@@ -18,6 +18,7 @@ from uyemanager.domain.catalog import (
     SourceInfo,
     SourceKey,
     SourceSnapshot,
+    StoredDecision,
     TrackAssignment,
     TrackClaim,
     TrackRelease,
@@ -122,15 +123,33 @@ class DecisionRepository(Protocol):
     """The user's decisions, and what is needed to make them. Never writes the catalog."""
 
     async def pending(
-        self, kind: CatalogKind | None, limit: int
-    ) -> tuple[int, Sequence[PendingPair]]:
-        """Return how many undecided suggestions there are, and the best *limit* of them."""
+        self, kind: CatalogKind | None, limit: int, cursor: str | None = None
+    ) -> tuple[int, Sequence[PendingPair], str | None]:
+        """Return the number of undecided suggestions, the best *limit* of them, and a cursor.
+
+        The cursor continues after them, and is ``None`` when there are no more.
+        """
+        ...
+
+    async def decided(
+        self, kind: CatalogKind | None, limit: int, cursor: str | None = None
+    ) -> tuple[Sequence[StoredDecision], str | None]:
+        """Return the decisions made, the latest first, and the cursor of the next ones."""
         ...
 
     async def describe(
         self, kind: CatalogKind, keys: Iterable[SourceKey]
     ) -> Mapping[SourceKey, SourceInfo]:
-        """Describe entities for display. Discogs keys are never described: see the docs."""
+        """Describe entities for display. Discogs keys are passed over: see ``describe_discogs``."""
+        ...
+
+    async def describe_discogs(
+        self, kind: CatalogKind, keys: Iterable[SourceKey]
+    ) -> Mapping[SourceKey, SourceInfo]:
+        """Describe Discogs entities, each with its fetch date.
+
+        Only for the private web interface: nothing else may show stored Discogs content.
+        """
         ...
 
     async def exists(self, kind: CatalogKind, key: SourceKey) -> bool:

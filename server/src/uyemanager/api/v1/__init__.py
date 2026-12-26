@@ -9,14 +9,23 @@ from uyemanager.api.errors import (
     problem_responses,
 )
 from uyemanager.api.v1 import (
+    artists,
     build,
     goals,
     jobs,
+    labels,
+    library,
+    matches,
     me,
     overview,
     preview,
+    records,
+    releases,
+    search,
     settings,
     sources,
+    statistics,
+    tracks,
 )
 
 router = APIRouter(
@@ -24,5 +33,23 @@ router = APIRouter(
     dependencies=[Depends(get_editor)],
     responses=problem_responses(401, 403, 422, 500, 503),
 )
-for module in (me, goals, preview, jobs, settings, build, sources, overview):
+for module in (
+    me,
+    goals,
+    preview,
+    jobs,
+    settings,
+    build,
+    sources,
+    overview,
+    artists,
+    labels,
+    releases,
+    tracks,
+    search,
+    library,
+    matches,
+    records,
+    statistics,
+):
     router.include_router(module.router)

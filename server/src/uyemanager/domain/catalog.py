@@ -156,12 +156,25 @@ class PendingPair:
 
 @dataclass(frozen=True, slots=True)
 class SourceInfo:
-    """What may be shown about a Spotify or Bandcamp entity. There is none for Discogs."""
+    """What is shown about an entity of a source.
+
+    ``fetched_at`` is given for Discogs, whose data is only ever shown with it.
+    """
 
     name: str
     artists: str = ""
     year: int | None = None
     url: str | None = None
+    fetched_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StoredDecision:
+    """A decision as it is stored. ``applied`` says that a build has run since."""
+
+    decision: MatchDecision
+    decided_at: datetime
+    applied: bool
 
 
 @dataclass(frozen=True, slots=True)

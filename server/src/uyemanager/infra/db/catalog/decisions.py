@@ -1,20 +1,24 @@
 """The user's decisions about matches, and what they are shown to make them.
 
-**Discogs content is not read here.** Its terms forbid showing data older than six hours, so
-``describe`` has no query for it and drops its keys; ``exists`` only answers yes or no.
+**Discogs content is read by ``describe_discogs`` alone**, which only the web interface may call:
+it gives every description its fetch date. ``describe``, which the command line shows, has no query
+for Discogs and drops its keys; ``exists`` only answers yes or no.
 """
 
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
     ColumnElement,
+    Integer,
     Select,
     and_,
     case,
     delete,
     exists,
+    false,
     func,
     literal,
     or_,
@@ -51,6 +55,7 @@ from uyemanager.domain.catalog import (
     PendingPair,
     SourceInfo,
     SourceKey,
+    StoredDecision,
 )
 from uyemanager.domain.matching import (
     year_of,
@@ -60,8 +65,15 @@ from uyemanager.infra.db.bandcamp.models import (
     BandcampReleaseRow,
     BandcampTrackRow,
 )
+from uyemanager.infra.db.browse.keyset import (
+    read_page,
+)
+from uyemanager.infra.db.browse.provenance import (
+    provenance,
+)
 from uyemanager.infra.db.catalog.models import (
     CatalogArtistLinkRow,
+    CatalogBuildStateRow,
     CatalogGroupLinkRow,
     CatalogLabelLinkRow,
     CatalogMatchDecisionRow,
@@ -70,6 +82,7 @@ from uyemanager.infra.db.catalog.models import (
 from uyemanager.infra.db.discogs.models import (
     DiscogsArtistRow,
     DiscogsLabelRow,
+    DiscogsReleaseArtistRow,
     DiscogsReleaseRow,
 )
 from uyemanager.infra.db.models import (
@@ -149,8 +162,8 @@ class SqlAlchemyDecisionRepository:
     # -- review ------------------------------------------------------------------------------
 
     async def pending(
-        self, kind: CatalogKind | None, limit: int
-    ) -> tuple[int, Sequence[PendingPair]]:
+        self, kind: CatalogKind | None, limit: int, cursor: str | None = None
+    ) -> tuple[int, Sequence[PendingPair], str | None]:
         links = union_all(
             *(
                 _pending_links(each, rank)
@@ -159,29 +172,128 @@ class SqlAlchemyDecisionRepository:
             )
         ).subquery()
         total = await self._session.scalar(select(func.count()).select_from(links)) or 0
-        rows = await self._session.execute(
-            select(links)
-            .order_by(
-                links.c.confidence.desc(),
-                links.c.rank,
-                links.c.source,
-                links.c.source_key,
-                links.c.matched_source,
-                links.c.matched_key,
-            )
-            .limit(limit)
+        # All ascending, so that one row comparison finds the place; the confidence turned round.
+        surest = -func.cast(func.round(links.c.confidence * 100), Integer)
+        rows, following = await read_page(
+            self._session,
+            select(links),
+            order="pending",
+            by=[
+                (surest, int),
+                (links.c.rank, int),
+                (links.c.source, str),
+                (links.c.source_key, str),
+                (links.c.matched_source, str),
+                (links.c.matched_key, str),
+            ],
+            descending=False,
+            cursor=cursor,
+            limit=limit,
         )
-        return total, [
-            PendingPair(
-                kind=CatalogKind(row.kind),
-                first=SourceKey(CatalogSource(row.source), row.source_key),
-                second=SourceKey(CatalogSource(row.matched_source), row.matched_key),
-                method=MatchMethod(row.method),
-                # Stored as REAL; more digits would be noise.
-                confidence=round(row.confidence, 2),
+        return (
+            total,
+            [
+                PendingPair(
+                    kind=CatalogKind(row.kind),
+                    first=SourceKey(CatalogSource(row.source), row.source_key),
+                    second=SourceKey(CatalogSource(row.matched_source), row.matched_key),
+                    method=MatchMethod(row.method),
+                    # Stored as REAL; more digits would be noise.
+                    confidence=round(row.confidence, 2),
+                )
+                for row in rows
+            ],
+            following,
+        )
+
+    async def decided(
+        self, kind: CatalogKind | None, limit: int, cursor: str | None = None
+    ) -> tuple[Sequence[StoredDecision], str | None]:
+        row = CatalogMatchDecisionRow
+        built_at = select(CatalogBuildStateRow.built_at).scalar_subquery()
+        statement = select(row, func.coalesce(row.decided_at < built_at, false()).label("applied"))
+        if kind is not None:
+            statement = statement.where(row.entity_type == kind.value)
+        keys = (row.entity_type, row.left_source, row.left_key, row.right_source, row.right_key)
+        rows, following = await read_page(
+            self._session,
+            statement,
+            order="decided",
+            by=[(row.decided_at.expression, datetime), *((k.expression, str) for k in keys)],
+            descending=True,
+            cursor=cursor,
+            limit=limit,
+        )
+        return [
+            StoredDecision(
+                MatchDecision(
+                    CatalogKind(found.entity_type),
+                    SourceKey(CatalogSource(found.left_source), found.left_key),
+                    SourceKey(CatalogSource(found.right_source), found.right_key),
+                    Decision(found.decision),
+                ),
+                found.decided_at,
+                applied,
             )
-            for row in rows
-        ]
+            for found, applied in ((r[0], r.applied) for r in rows)
+        ], following
+
+    async def describe_discogs(
+        self, kind: CatalogKind, keys: Iterable[SourceKey]
+    ) -> Mapping[SourceKey, SourceInfo]:
+        wanted = [key for key in keys if key.source is CatalogSource.discogs]
+        stored = await provenance(self._session, kind, wanted)
+        releases: dict[SourceKey, int] = {}
+        if kind in (CatalogKind.group, CatalogKind.release):
+            releases = await self._discogs_editions(wanted)
+        artists, years = await self._discogs_facts(releases.values())
+        return {
+            key: SourceInfo(
+                name=record.name,
+                artists=artists.get(releases.get(key, 0), ""),
+                year=years.get(releases.get(key, 0)),
+                url=record.url,
+                fetched_at=record.fetched_at,
+            )
+            for key, record in stored.items()
+        }
+
+    async def _discogs_editions(self, keys: Sequence[SourceKey]) -> dict[SourceKey, int]:
+        """Name a release that stands for each key: itself, or one edition of a master."""
+        found: dict[SourceKey, int] = {}
+        masters: dict[int, SourceKey] = {}
+        for key in keys:
+            form, _, number = key.key.rpartition(":")
+            if form == "master":
+                masters[int(number)] = key
+            else:
+                found[key] = int(number)
+        release = DiscogsReleaseRow
+        rows = await self._session.execute(
+            select(release.master_id, func.min(release.id))
+            .where(release.master_id.in_(masters), release.is_stub.is_(False))
+            .group_by(release.master_id)
+        )
+        return found | {masters[master]: edition for master, edition in rows}
+
+    async def _discogs_facts(
+        self, release_ids: Iterable[int]
+    ) -> tuple[dict[int, str], dict[int, int]]:
+        """Return the main artists and the year of releases."""
+        ids = list(release_ids)
+        credit, release = DiscogsReleaseArtistRow, DiscogsReleaseRow
+        artists = await self._session.execute(
+            select(
+                credit.release_id,
+                func.string_agg(credit.name, aggregate_order_by(literal(", "), credit.position)),
+            )
+            .where(credit.release_id.in_(ids), credit.is_extra.is_(False))
+            .group_by(credit.release_id)
+        )
+        years = await self._session.execute(
+            select(release.id, release.year).where(release.id.in_(ids), release.year.is_not(None))
+        )
+        return dict(artists.tuples().all()), {key: year for key, year in years.tuples() if year}
 
     async def describe(
         self, kind: CatalogKind, keys: Iterable[SourceKey]

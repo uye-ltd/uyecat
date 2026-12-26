@@ -300,6 +300,8 @@ class FakeCatalogState:
 
     def __init__(self) -> None:
         self.now = BuildState()
+        # Set by who reads or makes match decisions.
+        self.decisions: object = None
 
     @property
     def uows(self) -> CatalogUnitOfWorkFactory:
@@ -311,6 +313,9 @@ class FakeCatalogState:
 
     async def state(self) -> BuildState:
         return self.now
+
+    async def commit(self) -> None:
+        pass
 
     async def __aenter__(self) -> Self:
         return self

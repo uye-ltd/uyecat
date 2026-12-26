@@ -92,9 +92,12 @@ class CatalogBuildsUseCase:
             await uow.commit()
         return await self.show()
 
-    async def show(self) -> BuildOverview:
+    async def show(self, *, fresh: bool = False) -> BuildOverview:
+        """Return how builds go. With *fresh* whether one is due is looked up anew."""
         async with self._uow_factory() as uow:
             record = await uow.builds.read()
+        if fresh:
+            self._seen = None
         status = await self._status_after(record.finished_at)
         return BuildOverview(
             built_at=status.built_at,

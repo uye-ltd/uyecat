@@ -87,6 +87,7 @@ src/uyemanager/
     decide.py                    ReviewMatchesUseCase / DecideMatchUseCase — match decisions
     deepen.py                    DeepenUseCase — full catalogue per owed artist, in slices
     library_status.py            What is stored, and what a deepen with the same options owes
+    browse.py                    What the interface reads: collection, library, records, statistics
     backfill.py                  Backfill use cases, one per source — bounded replay of raw_payloads
     resume.py                    Stored-task validation and resume through the use cases
     queries.py                   SearchArtists / ShowArtist / ShowTask / Stats use cases
@@ -98,6 +99,7 @@ src/uyemanager/
     matching.py, clustering.py, resolution.py  Pairwise rules, constrained union-find, their order
     track_matching.py            The same for tracks
     versions.py                  Title versions (live, remix, reissue)
+    browse.py, browse_ports.py   Read models of the interface and the ports that fill them
     source_keys.py               `source:key` as the user types it; page URLs built from a key
     ports.py                     Ports of the application alone
   jobs/
@@ -121,6 +123,8 @@ src/uyemanager/
                                  tracks (build), differences (writes only what differs),
                                  decisions (review, match_decisions), uow
     db/jobs/                     models (schema `ops`), mappers, repository, uow
+    db/browse/                   The queries of the interface: read-only, one state per request,
+                                 keyset cursors (keyset.py)
     db/source_provenance.py      task_entities of the sources keyed by their own ids
     db/reset_stash.py            What `db reset` carries across: logins, match decisions, settings
     db/migrations.py             `upgrade head` from inside the program, under a lock

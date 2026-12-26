@@ -8,6 +8,10 @@ from typing import Any
 import httpx
 from fastapi import FastAPI
 
+from tests.api.collection import (
+    FakeBrowse,
+    FakeDecisions,
+)
 from tests.api.realm import (
     FakeRealm,
 )
@@ -33,6 +37,15 @@ from uyecat.domain.models import (
 )
 from uyemanager.api.main import (
     create_app,
+)
+from uyemanager.app.browse import (
+    BrowseCatalogUseCase,
+    BrowseLibraryUseCase,
+)
+from uyemanager.app.decide import (
+    DecideMatchUseCase,
+    ListDecisionsUseCase,
+    ReviewMatchesUseCase,
 )
 from uyemanager.core.container import (
     ApiContext,
@@ -98,6 +111,8 @@ class FakeSource:
 class World:
     database: FakeJobDatabase = field(default_factory=FakeJobDatabase)
     catalog: FakeCatalogState = field(default_factory=FakeCatalogState)
+    browse: FakeBrowse = field(default_factory=FakeBrowse)
+    decisions: FakeDecisions = field(default_factory=FakeDecisions)
     clock: Clock = field(default_factory=Clock)
     realm: FakeRealm = field(default_factory=FakeRealm)
     database_up: bool = True
@@ -125,6 +140,7 @@ class World:
         async def database_answers() -> bool:
             return self.database_up
 
+        self.catalog.decisions = self.decisions
         builds = CatalogBuildsUseCase(self.database, self.catalog.uows, clock=self.clock)
         self.context = ApiContext(
             manage=ManageJobsUseCase(self.database, defaults=DEFAULTS, clock=self.clock),
@@ -144,6 +160,11 @@ class World:
                 rate_limits=rate_limits,
                 clock=self.clock,
             ),
+            catalog=BrowseCatalogUseCase(self.browse.uow),
+            collection=BrowseLibraryUseCase(self.browse.uow),
+            review=ReviewMatchesUseCase(self.catalog.uows, discogs=True),
+            decide=DecideMatchUseCase(self.catalog.uows),
+            decisions=ListDecisionsUseCase(self.catalog.uows),
             identities=self.realm.verifier(),
             database_answers=database_answers,
         )

@@ -31,6 +31,10 @@ from uyemanager.api.problems import (
     Problem,
     problem_response,
 )
+from uyemanager.domain.browse import (
+    EntryNotFoundError,
+    InvalidCursorError,
+)
 from uyemanager.infra.keycloak import (
     IdentityUnavailableError,
 )
@@ -71,6 +75,8 @@ _ERRORS: Final[Mapping[type[ScraperError], _Mapped]] = {
     ArtistNotFoundError: _NOT_FOUND,
     BandcampNotFoundError: _NOT_FOUND,
     UnknownSourceKeyError: _NOT_FOUND,
+    EntryNotFoundError: _NOT_FOUND,
+    InvalidCursorError: _INVALID,
     InvalidJobError: _INVALID,
     InvalidSettingError: _INVALID,
     InvalidArtistRefError: _INVALID,
