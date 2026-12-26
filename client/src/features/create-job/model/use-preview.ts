@@ -68,19 +68,30 @@ function usePrice(draft: Draft, spec: GoalSpec | undefined) {
   };
 }
 
-/** Whom each source knows by the name, and which of them the user means. */
-function useCandidates(draft: Draft, onFound: (chosen: Chosen) => void) {
+/**
+ * Whom each source knows by the name, and which of them the user means. A source in `known` is not
+ * asked: it has been found already, and a search by name could offer a namesake.
+ */
+function useCandidates(draft: Draft, known: Chosen, onFound: (chosen: Chosen) => void) {
   const repository = useJobRepository();
   const [found, setFound] = useState<Found | null>(null);
   const find = useMutation({
-    mutationFn: async (asked: Draft) => ({
-      key: searchKey(asked),
-      candidates: await repository.findCandidates(
-        asked.goal,
-        [...asked.sources],
-        asked.query.trim(),
-      ),
-    }),
+    mutationFn: async (asked: Draft) => {
+      const unknown = asked.sources.filter((source) => known[source] === undefined);
+      const found =
+        unknown.length === 0
+          ? []
+          : await repository.findCandidates(asked.goal, unknown, asked.query.trim());
+      return {
+        key: searchKey(asked),
+        candidates: asked.sources.flatMap((source): Candidates[] => {
+          const subject = known[source];
+          return subject === undefined
+            ? found.filter((answer) => answer.source === source)
+            : [{ source, found: [subject], problem: null }];
+        }),
+      };
+    },
     onSuccess: ({ key, candidates }) => {
       const chosen = firstOfEach(candidates);
       setFound({ key, candidates, chosen });
@@ -149,9 +160,9 @@ function firstError(...errors: readonly (Error | null)[]): Error | null {
  * What the sources answer before a job is made: whom each one knows by the name, and what the
  * confirmed ones would cost. An answer counts only for the draft it was asked for.
  */
-export function usePreview(draft: Draft, spec: GoalSpec | undefined) {
+export function usePreview(draft: Draft, spec: GoalSpec | undefined, known: Chosen = {}) {
   const cost = usePrice(draft, spec);
-  const names = useCandidates(draft, cost.priceFor);
+  const names = useCandidates(draft, known, cost.priceFor);
   const { current } = names;
   const { candidates, chosen } = current ?? NOTHING;
   const ready = answered(spec, current);

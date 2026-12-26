@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
+import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
-import { collectionQueries, useCollectionRepository } from '@/entities/collection';
+import { collectionQueries, EntryLink, useCollectionRepository } from '@/entities/collection';
 import type { Release } from '@/entities/collection';
 import { formatMoment } from '@/shared/lib/time';
 import { Panel, QueryView, sourceName } from '@/shared/ui';
@@ -23,7 +24,16 @@ function Entry({ release }: { readonly release: Release }): ReactNode {
   return (
     <li className={styles.item}>
       <span className={styles.what}>
-        <b>{artists.map(({ name }) => name).join(', ')}</b>
+        <b>
+          {artists.map((artist, place) => (
+            <Fragment key={artist.id ?? artist.name}>
+              {place > 0 && ', '}
+              <EntryLink kind="artist" id={artist.id}>
+                {artist.name}
+              </EntryLink>
+            </Fragment>
+          ))}
+        </b>
         <span className={styles.note}>
           {title}, {TYPES[type]}
         </span>

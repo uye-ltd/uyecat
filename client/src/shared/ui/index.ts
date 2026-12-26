@@ -8,6 +8,7 @@ export { DataTable, type DataTableColumn } from './data-table';
 export { Dialog } from './dialog';
 export { EmptyState } from './empty-state';
 export { ErrorState } from './error-state';
+export { LoadMore } from './load-more';
 export { Panel } from './panel';
 export { ProgressBar } from './progress-bar';
 export { QueryView, type ViewedQuery } from './query-view';

@@ -1,6 +1,6 @@
 # Architecture
 
-Feature-Sliced Design: `app` > `pages` > `widgets` > `features` > `entities` > `shared`. A layer imports only the layers below it, through their public API; ESLint (`boundaries`) and Steiger enforce it. There are no widgets yet.
+Feature-Sliced Design: `app` > `pages` > `widgets` > `features` > `entities` > `shared`. A layer imports only the layers below it, through their public API; ESLint (`boundaries`) and Steiger enforce it. `shared/lib/navigation` gives the layers below `pages` a link, `AppLink`, which `app` draws with the router.
 
 Entities define repository ports; HTTP adapters implement them over the client generated from `openapi/openapi.json`. `app/composition` binds them and tests replace them.
 
@@ -19,6 +19,14 @@ A section appears in the navigation once its page exists. The names and order ar
 | 2     | Queue      | `/jobs`     |
 | 2     | Matches    | `/matches`  |
 | 2     | Settings   | `/settings` |
+
+## Collection screens
+
+- What a list shows (search, filters, order) is in its address; pages of a list are cached for half an hour, so going back returns to the same place.
+- Catalog ids can retire when the catalog is rebuilt. The page of an entry keeps the key of one of its source records in the address (`?key=`) and follows it with `/records/entry`; without one it says so and offers search.
+- A job offered by a page opens `/jobs/new` with the prefill of the API in the address: it is previewed at once and started only by the user. A source the prefill names is not searched by name again.
+- Discogs data is shown with the date it was fetched, and its names stay out of document titles.
+- `/` reaches the search field of the page or the search page; Ctrl or Cmd+K the search page.
 
 ## Session
 

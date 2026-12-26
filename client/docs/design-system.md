@@ -21,7 +21,8 @@ Direction "Matrix": dense tables, hairline borders, flat boxes, one accent. Ligh
 | `Dialog`, `ConfirmDialog`                        | Short forms; a question before what cannot be undone           |
 | `Tabs`                                           | Views of one object                                            |
 | `Panel`                                          | A box with a heading: every block of a page                    |
-| `DataTable`                                      | The matrix of rows; `numeric` columns go to the end            |
+| `DataTable`                                      | The matrix of rows; `numeric`, `sorted`, `optional` columns    |
+| `LoadMore`                                       | The key that reads the next page of a list                     |
 | `SourceBadge`, `sourceName`                      | A source by name                                               |
 | `CompletenessMark`                               | ● complete, ◐ partial, ○ not loaded, – not found               |
 | `Status`                                         | A state in words with its glyph                                |

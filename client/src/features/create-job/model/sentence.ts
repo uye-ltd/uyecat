@@ -109,6 +109,34 @@ export const EMPTY_DRAFT: Draft = {
   repeat: null,
 };
 
+/** A job filled in elsewhere: what to do, from where, and whom each source was found to know. */
+export interface Prefill {
+  readonly goal: Goal;
+  readonly sources: readonly SourceId[];
+  readonly query: string;
+  readonly subjects: Partial<Record<SourceId, Subject>>;
+}
+
+interface Subject {
+  readonly key: string;
+  readonly name: string;
+  readonly url: string;
+}
+
+export function draftOf({ goal, sources, query }: Prefill): Draft {
+  return { ...EMPTY_DRAFT, goal, sources, query };
+}
+
+/** The confirmed subjects of a prefill as candidates of their sources. */
+export function knownOf({ subjects }: Prefill): Partial<Record<SourceId, Candidate>> {
+  return Object.fromEntries(
+    Object.entries(subjects).map(([source, subject]) => [
+      source,
+      { ...subject, detail: '', image_url: '', followers: null, genres: [] },
+    ]),
+  );
+}
+
 /** The draft moved to another goal; its options start over, and its name stays where it fits. */
 export function withGoal(draft: Draft, spec: GoalSpec, before: GoalSpec | undefined): Draft {
   return {

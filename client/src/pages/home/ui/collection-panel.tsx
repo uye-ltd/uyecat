@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
 import { collectionQueries, useCollectionRepository } from '@/entities/collection';
@@ -60,6 +61,19 @@ const ENTRIES = [
   ['tracks', 'Tracks'],
 ] as const;
 
+/** The number of one kind, leading to its list where there is one. */
+function Count({ of, value }: { readonly of: string; readonly value: number }): ReactNode {
+  const words = formatCount(value);
+  if (of !== 'artists' && of !== 'labels') {
+    return words;
+  }
+  return (
+    <Link to={`/${of}`} aria-label={`${words} ${of}`}>
+      {words}
+    </Link>
+  );
+}
+
 /** How much is collected, and whether the catalog is behind what the scans stored. */
 export function CollectionPanel({ build }: { readonly build: CatalogBuild }): ReactNode {
   const size = useQuery(collectionQueries.size(useCollectionRepository(), build.built_at));
@@ -71,7 +85,9 @@ export function CollectionPanel({ build }: { readonly build: CatalogBuild }): Re
             {ENTRIES.map(([key, label]) => (
               <div key={key} className={styles.pair}>
                 <dt>{label}</dt>
-                <dd>{formatCount(entries[key])}</dd>
+                <dd>
+                  <Count of={key} value={entries[key]} />
+                </dd>
               </div>
             ))}
             <dt>Database</dt>

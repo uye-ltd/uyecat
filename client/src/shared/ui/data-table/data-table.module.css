@@ -56,4 +56,9 @@
     padding-left: var(--space-15);
     white-space: normal;
   }
+
+  .head[data-optional],
+  .cell[data-optional] {
+    display: none;
+  }
 }

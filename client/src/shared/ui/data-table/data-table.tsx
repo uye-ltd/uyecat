@@ -8,6 +8,10 @@ export interface DataTableColumn<Row> {
   readonly cell: (row: Row) => ReactNode;
   /** Numbers and times go to the end, in the condensed face. */
   readonly numeric?: boolean | undefined;
+  /** Set on the column the rows are ordered by. */
+  readonly sorted?: 'ascending' | 'descending' | undefined;
+  /** Left out on a phone, where another column has to say it. */
+  readonly optional?: boolean | undefined;
 }
 
 export interface DataTableProps<Row> {
@@ -28,8 +32,18 @@ export function DataTable<Row>({ label, columns, rows, rowKey }: DataTableProps<
         <thead>
           <tr>
             {columns.map((column) => (
-              <th key={column.id} scope="col" className={styles.head} data-numeric={column.numeric}>
+              <th
+                key={column.id}
+                scope="col"
+                className={styles.head}
+                data-numeric={column.numeric}
+                data-optional={column.optional}
+                aria-sort={column.sorted}
+              >
                 {column.header}
+                {column.sorted !== undefined && (
+                  <span aria-hidden="true">{column.sorted === 'ascending' ? ' ▲' : ' ▼'}</span>
+                )}
               </th>
             ))}
           </tr>
@@ -38,7 +52,12 @@ export function DataTable<Row>({ label, columns, rows, rowKey }: DataTableProps<
           {rows.map((row) => (
             <tr key={rowKey(row)} className={styles.row}>
               {columns.map((column) => (
-                <td key={column.id} className={styles.cell} data-numeric={column.numeric}>
+                <td
+                  key={column.id}
+                  className={styles.cell}
+                  data-numeric={column.numeric}
+                  data-optional={column.optional}
+                >
                   {column.cell(row)}
                 </td>
               ))}

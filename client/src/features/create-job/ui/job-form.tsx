@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { jobQueries, useJobRepository } from '@/entities/job';
@@ -8,8 +8,17 @@ import { getErrorMessage } from '@/shared/api';
 import { Button, ErrorState, Panel, Spinner, VisuallyHidden } from '@/shared/ui';
 
 import { totalWords } from '../model/price';
-import { EMPTY_DRAFT, includedSources, needsName, specOf, toRequest } from '../model/sentence';
-import type { Draft } from '../model/sentence';
+import {
+  draftOf,
+  EMPTY_DRAFT,
+  includedSources,
+  knownOf,
+  needsName,
+  searchKey,
+  specOf,
+  toRequest,
+} from '../model/sentence';
+import type { Draft, Prefill } from '../model/sentence';
 import { useCreateJob } from '../model/use-create-job';
 import { usePreview } from '../model/use-preview';
 import type { Preview } from '../model/use-preview';
@@ -101,16 +110,38 @@ function Answers({
   );
 }
 
+/** Asks for the preview of a prefilled job, once. */
+function usePreviewAtOnce(wanted: boolean, run: () => void): void {
+  const asked = useRef(false);
+  const ask = useEffectEvent(run);
+  useEffect(() => {
+    if (wanted && !asked.current) {
+      asked.current = true;
+      ask();
+    }
+  }, [wanted]);
+}
+
+/** The subjects of a prefill hold while the sentence still asks for what it was filled with. */
+function stillKnown(draft: Draft, prefill: Prefill | undefined) {
+  return prefill !== undefined && searchKey(draft) === searchKey(draftOf(prefill))
+    ? knownOf(prefill)
+    : {};
+}
+
 function Form({
   goals,
+  prefill,
   onCreated,
 }: {
   readonly goals: readonly GoalSpec[];
+  readonly prefill: Prefill | undefined;
   readonly onCreated: (job: Job) => void;
 }): ReactNode {
-  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const [draft, setDraft] = useState(() => (prefill ? draftOf(prefill) : EMPTY_DRAFT));
   const spec = specOf(goals, draft.goal);
-  const preview = usePreview(draft, spec);
+  const preview = usePreview(draft, spec, stillKnown(draft, prefill));
+  usePreviewAtOnce(prefill !== undefined && spec !== undefined, preview.run);
   if (spec === undefined) {
     return <p className={styles.empty}>The server offers no jobs.</p>;
   }
@@ -156,8 +187,14 @@ function Form({
   );
 }
 
-/** A new job written as a sentence, previewed, and started. */
-export function JobForm({ onCreated }: { readonly onCreated: (job: Job) => void }): ReactNode {
+/** A new job written as a sentence, previewed, and started. A `prefill` is previewed at once. */
+export function JobForm({
+  prefill,
+  onCreated,
+}: {
+  readonly prefill?: Prefill | undefined;
+  readonly onCreated: (job: Job) => void;
+}): ReactNode {
   const goals = useQuery(jobQueries.goals(useJobRepository()));
   return (
     <Panel title="New job" aside="Nothing runs until you press Start">
@@ -171,7 +208,9 @@ export function JobForm({ onCreated }: { readonly onCreated: (job: Job) => void 
           }}
         />
       )}
-      {goals.data !== undefined && <Form goals={goals.data} onCreated={onCreated} />}
+      {goals.data !== undefined && (
+        <Form goals={goals.data} prefill={prefill} onCreated={onCreated} />
+      )}
     </Panel>
   );
 }

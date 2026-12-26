@@ -12,6 +12,7 @@ import {
   Dialog,
   EmptyState,
   ErrorState,
+  LoadMore,
   MultiSelect,
   Panel,
   ProgressBar,
@@ -191,6 +192,14 @@ const ROWS = [
 ] as const;
 
 /** Every shared component in one place, for development and the accessibility tests. */
+const MORE = {
+  hasNextPage: true,
+  isFetchingNextPage: false,
+  isFetchNextPageError: false,
+  error: null,
+  fetchNextPage: () => undefined,
+};
+
 export function KitPage(): ReactNode {
   return (
     <div className={styles.page}>
@@ -244,6 +253,11 @@ export function KitPage(): ReactNode {
                   ]}
                 />
               ),
+            },
+            {
+              value: 'more',
+              label: 'More',
+              content: <LoadMore query={MORE} />,
             },
             {
               value: 'empty',

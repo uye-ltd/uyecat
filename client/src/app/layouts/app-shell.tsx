@@ -1,13 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation } from '@tanstack/react-router';
+import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import type { LinkProps } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
+import { collectionQueries, useCollectionRepository } from '@/entities/collection';
 import { overviewQueries, useOverviewRepository } from '@/entities/overview';
 import { APP_NAME } from '@/shared/config';
 import { useTheme } from '@/shared/lib/theme';
-import { formatCount } from '@/shared/lib/time';
+import { formatCompact, formatCount } from '@/shared/lib/time';
 import { Button } from '@/shared/ui';
 
 import { SignOutButton } from './sign-out-button';
@@ -22,9 +23,68 @@ interface Section {
 // The sections of the frame, in the groups the rules divide. A section is listed once its page
 // exists: see docs/architecture.md for the ones to come.
 const GROUPS: readonly (readonly Section[])[] = [
-  [{ to: '/', label: 'Dashboard' }],
+  [
+    { to: '/', label: 'Dashboard' },
+    { to: '/search', label: 'Search' },
+    { to: '/artists', label: 'Artists' },
+    { to: '/labels', label: 'Labels' },
+  ],
   [{ to: '/jobs', label: 'Queue' }],
 ];
+
+const isTyping = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || target.matches('input, textarea, select, [role="combobox"]'));
+
+/** Which search a key asks for: the one of the page, the search page, or none. */
+function searchKeyOf(event: KeyboardEvent): 'here' | 'page' | null {
+  const modified = event.ctrlKey || event.metaKey;
+  if (modified) {
+    return event.key.toLowerCase() === 'k' ? 'page' : null;
+  }
+  return event.key === '/' && !isTyping(event.target) ? 'here' : null;
+}
+
+/** "/" leads to the search field of the page or to the search page; Ctrl or Cmd+K to the latter. */
+function useSearchKeys(): void {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const asked = searchKeyOf(event);
+      if (asked === null) {
+        return;
+      }
+      event.preventDefault();
+      const field = document.querySelector<HTMLInputElement>('main input[type="search"]');
+      if (asked === 'here' && field !== null) {
+        field.focus();
+      } else {
+        void navigate({ to: '/search' });
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [navigate]);
+}
+
+/** The numbers shown beside the sections that list things. */
+function useCounts(): Partial<Record<string, string>> {
+  const jobs = useQuery(overviewQueries.current(useOverviewRepository())).data;
+  const builtAt = jobs?.build.built_at ?? null;
+  const size = useQuery(collectionQueries.size(useCollectionRepository(), builtAt)).data;
+  const total = jobs?.counts.total ?? 0;
+  return {
+    ...(total > 0 ? { '/jobs': formatCount(total) } : {}),
+    ...(size
+      ? {
+          '/artists': formatCompact(size.entries.artists),
+          '/labels': formatCompact(size.entries.labels),
+        }
+      : {}),
+  };
+}
 
 /** Moves the focus to the page after a change of it, as a loaded document would start. */
 function usePageFocus(): RefObject<HTMLElement | null> {
@@ -50,7 +110,8 @@ export function AppShell({
 }): ReactNode {
   const { theme, toggle } = useTheme();
   const page = usePageFocus();
-  const jobs = useQuery(overviewQueries.current(useOverviewRepository())).data?.counts.total;
+  const counts = useCounts();
+  useSearchKeys();
   return (
     <div className={styles.shell}>
       <a href="#content" className={styles.skip}>
@@ -63,12 +124,12 @@ export function AppShell({
         <nav aria-label="Main" className={styles.nav}>
           {GROUPS.map((group) => (
             <ul key={group[0]?.label} className={styles.group}>
-              {group.map(({ to, label }) => (
+              {group.map(({ to = '/', label }) => (
                 <li key={to}>
                   <Link to={to} activeOptions={{ exact: to === '/' }} className={styles.section}>
                     {label}
-                    {to === '/jobs' && jobs !== undefined && jobs > 0 && (
-                      <span className={styles.count}>{` ${formatCount(jobs)}`}</span>
+                    {counts[to] !== undefined && (
+                      <span className={styles.count}>{` ${counts[to]}`}</span>
                     )}
                   </Link>
                 </li>

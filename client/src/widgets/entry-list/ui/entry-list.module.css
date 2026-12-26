@@ -1,0 +1,72 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.count {
+  color: var(--color-text-muted);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.search {
+  flex: 1 1 var(--width-side);
+  max-width: var(--width-side);
+}
+
+.legend {
+  color: var(--color-text-muted);
+}
+
+.table {
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+}
+
+.name {
+  font-weight: var(--weight-strong);
+}
+
+.fetched,
+.former {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.phone {
+  display: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+@media (width <= 31.25rem) {
+  .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .legend {
+    display: none;
+  }
+
+  .phone {
+    display: block;
+  }
+
+  /* The whole cell is the target of a finger. */
+  .name {
+    display: block;
+    padding: var(--space-15) 0 0;
+  }
+}

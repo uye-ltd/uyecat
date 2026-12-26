@@ -160,8 +160,18 @@
     background-color: var(--color-surface);
   }
 
+  /* Five keys in one row: the groups dissolve into it, and the counts stay on wider screens. */
+  .group {
+    display: contents;
+  }
+
+  .count {
+    display: none;
+  }
+
   .section {
     justify-content: center;
+    padding-inline: var(--space-2);
     border-top: 3px solid transparent;
     border-bottom: none;
   }

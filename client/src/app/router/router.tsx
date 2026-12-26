@@ -6,18 +6,28 @@ import {
   lazyRouteComponent,
   useNavigate,
   useParams,
+  useSearch,
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
+import type { Prefill } from '@/entities/collection';
 import { HomePage } from '@/pages/home';
 import { NotFoundPage } from '@/pages/not-found';
 import { APP_NAME } from '@/shared/config';
 import { Spinner } from '@/shared/ui';
+import { parseEntrySearch } from '@/widgets/entry-list';
 
 import type { AppDependencies } from '../composition/dependencies';
 import { RootLayout } from '../layouts/root-layout';
 import { RouteError } from '../layouts/route-error';
 import { SessionGate } from '../layouts/session-gate';
+
+import {
+  parseArtistSearch,
+  parsePrefillSearch,
+  parseQuerySearch,
+  parseRecordSearch,
+} from './search';
 
 /** `head` option that sets the document title; the deepest matched route wins. */
 const title = (page?: string) => () => ({
@@ -88,6 +98,162 @@ const jobRoute = createRoute({
   }),
 });
 
+const LazyArtistsPage = lazyRouteComponent(() => import('@/pages/artists'), 'ArtistsPage');
+const LazyArtistPage = lazyRouteComponent(() => import('@/pages/artist'), 'ArtistPage');
+const LazyLabelsPage = lazyRouteComponent(() => import('@/pages/labels'), 'LabelsPage');
+const LazyLabelPage = lazyRouteComponent(() => import('@/pages/label'), 'LabelPage');
+const LazySearchPage = lazyRouteComponent(() => import('@/pages/search'), 'SearchPage');
+const LazyNewJobPage = lazyRouteComponent(() => import('@/pages/new-job'), 'NewJobPage');
+
+// The titles name the kind of page only: a name of the catalog may come from Discogs.
+const artistsRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/artists',
+  head: title('Artists'),
+  validateSearch: (raw: Record<string, unknown>) => parseEntrySearch('artist', raw),
+  component: lazyPage(LazyArtistsPage, function ArtistsRoute() {
+    const search = useSearch({ from: '/session/artists' });
+    const navigate = useNavigate();
+    return (
+      <LazyArtistsPage
+        search={search}
+        onSearchChange={(next) => {
+          void navigate({ to: '/artists', search: next, replace: true });
+        }}
+      />
+    );
+  }),
+});
+
+const labelsRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/labels',
+  head: title('Labels'),
+  validateSearch: (raw: Record<string, unknown>) => parseEntrySearch('label', raw),
+  component: lazyPage(LazyLabelsPage, function LabelsRoute() {
+    const search = useSearch({ from: '/session/labels' });
+    const navigate = useNavigate();
+    return (
+      <LazyLabelsPage
+        search={search}
+        onSearchChange={(next) => {
+          void navigate({ to: '/labels', search: next, replace: true });
+        }}
+      />
+    );
+  }),
+});
+
+const artistRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/artists/$artistId',
+  head: title('Artist'),
+  validateSearch: parseArtistSearch,
+  component: lazyPage(LazyArtistPage, function ArtistRoute() {
+    const { artistId } = useParams({ from: '/session/artists/$artistId' });
+    const search = useSearch({ from: '/session/artists/$artistId' });
+    const navigate = useNavigate();
+    const show = (id: string, next: typeof search) => {
+      void navigate({
+        to: '/artists/$artistId',
+        params: { artistId: id },
+        search: next,
+        replace: true,
+      });
+    };
+    return (
+      <LazyArtistPage
+        key={artistId}
+        artistId={Number(artistId)}
+        recordKey={search.key}
+        type={search.type}
+        onTypeChange={(type) => {
+          show(artistId, { ...search, type });
+        }}
+        onRecordKey={(key) => {
+          show(artistId, { ...search, key });
+        }}
+        onMoved={(id) => {
+          show(String(id), search);
+        }}
+      />
+    );
+  }),
+});
+
+const labelRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/labels/$labelId',
+  head: title('Label'),
+  validateSearch: parseRecordSearch,
+  component: lazyPage(LazyLabelPage, function LabelRoute() {
+    const { labelId } = useParams({ from: '/session/labels/$labelId' });
+    const search = useSearch({ from: '/session/labels/$labelId' });
+    const navigate = useNavigate();
+    const show = (id: string, next: typeof search) => {
+      void navigate({
+        to: '/labels/$labelId',
+        params: { labelId: id },
+        search: next,
+        replace: true,
+      });
+    };
+    return (
+      <LazyLabelPage
+        key={labelId}
+        labelId={Number(labelId)}
+        recordKey={search.key}
+        onRecordKey={(key) => {
+          show(labelId, { key });
+        }}
+        onMoved={(id) => {
+          show(String(id), search);
+        }}
+      />
+    );
+  }),
+});
+
+const searchRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/search',
+  head: title('Search'),
+  validateSearch: parseQuerySearch,
+  component: lazyPage(LazySearchPage, function SearchRoute() {
+    const { q = '' } = useSearch({ from: '/session/search' });
+    const navigate = useNavigate();
+    return (
+      <LazySearchPage
+        q={q}
+        onSearch={(next) => {
+          void navigate({
+            to: '/search',
+            search: next === '' ? {} : { q: next },
+            replace: true,
+          });
+        }}
+      />
+    );
+  }),
+});
+
+const newJobRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/jobs/new',
+  head: title('New job'),
+  validateSearch: parsePrefillSearch,
+  component: lazyPage(LazyNewJobPage, function NewJobRoute() {
+    const search = useSearch({ from: '/session/jobs/new' });
+    const openJob = useOpenJob();
+    return (
+      <LazyNewJobPage
+        prefill={search.goal === undefined ? undefined : (search as Prefill)}
+        onCreated={openJob}
+      />
+    );
+  }),
+});
+
 // Component samples; the condition also keeps their chunk out of production builds.
 const kitRoutes = import.meta.env.DEV
   ? [
@@ -108,7 +274,19 @@ const notFoundRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  sessionRoute.addChildren([homeRoute, queueRoute, jobRoute, notFoundRoute, ...kitRoutes]),
+  sessionRoute.addChildren([
+    homeRoute,
+    searchRoute,
+    artistsRoute,
+    artistRoute,
+    labelsRoute,
+    labelRoute,
+    queueRoute,
+    newJobRoute,
+    jobRoute,
+    notFoundRoute,
+    ...kitRoutes,
+  ]),
 ]);
 
 /** Creates the application router; tests pass a memory history. */

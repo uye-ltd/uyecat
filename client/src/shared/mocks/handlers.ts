@@ -2,7 +2,8 @@ import { http, HttpResponse } from 'msw';
 
 import type { Me } from '@/shared/api';
 
-import { createReleases, createStatistics } from './collection-data';
+import { createCatalogHandlers } from './catalog-handlers';
+import { createStatistics } from './collection-data';
 import { createJobHandlers, createJobStore } from './jobs-handlers';
 import { createOverview } from './overview-data';
 import { problem } from './problem';
@@ -26,9 +27,7 @@ export function createHandlers(baseUrl = '') {
     }),
     http.get(`${api}/overview`, () => HttpResponse.json(createOverview(store.jobs))),
     http.get(`${api}/statistics`, () => HttpResponse.json(createStatistics())),
-    http.get(`${api}/releases`, () =>
-      HttpResponse.json({ items: createReleases(), next_cursor: null }),
-    ),
+    ...createCatalogHandlers(api),
     ...createJobHandlers(api, store),
   ];
 }

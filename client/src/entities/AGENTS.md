@@ -7,5 +7,5 @@ Domain types, a repository port, its HTTP adapter and query options.
 - `session` reads `/api/v1/me`: 401 is a signed-out visitor, 403 an account without the role.
 - `overview` reads `/api/v1/overview` again after `poll_after_seconds`, not while the tab is hidden. A mutation that changes jobs or the build invalidates `overviewQueries`.
 - `job` holds goals, previews, jobs and their words; what is unfinished is polled while the queue or a job is open.
-- `collection` reads the size of what is stored and what was added last.
+- `collection` reads artists, labels, their releases, search and the size of what is stored.
 - May import only shared, and other entities only through `@x`.

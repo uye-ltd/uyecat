@@ -1,0 +1,5 @@
+.note {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
