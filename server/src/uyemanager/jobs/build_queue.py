@@ -23,6 +23,9 @@ from uyemanager.jobs.builds import (
     request,
     start,
 )
+from uyemanager.jobs.errors import (
+    WORKER_LOST,
+)
 from uyemanager.jobs.models import (
     LeaseLostError,
 )
@@ -34,7 +37,6 @@ from uyemanager.jobs.settings import (
 )
 from uyemanager.jobs.work_queue import (
     LEASE,
-    WORKER_LOST,
 )
 
 log = structlog.get_logger(__name__)

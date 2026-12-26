@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Annotated, Any, Self
 from uuid import UUID
@@ -17,6 +17,10 @@ from uyemanager.api.v1.schemas.goals import (
     OptionOut,
     SubjectOut,
     option_out,
+)
+from uyemanager.jobs.errors import (
+    StepErrorKind,
+    error_kind,
 )
 from uyemanager.jobs.models import (
     Depth,
@@ -61,7 +65,8 @@ class StepOut(BaseModel):
     not_before: datetime | None
     stop_request: StopRequest | None = Field(description="Asked of a running step")
     counters: dict[str, int]
-    error: str | None
+    error: str | None = Field(description="The raw text of the last failure")
+    error_kind: StepErrorKind | None = Field(description="What that failure was, to say in words")
     started_at: datetime | None
     finished_at: datetime | None
     task_id: UUID | None
@@ -87,6 +92,7 @@ class StepOut(BaseModel):
             stop_request=step.stop_request,
             counters=dict(step.counters),
             error=step.error,
+            error_kind=error_kind(step.error) if step.error else None,
             started_at=step.started_at,
             finished_at=step.finished_at,
             task_id=step.task_id,
@@ -161,13 +167,18 @@ class JobRepeat(BaseModel):
     repeat: Repeat | None = Field(description="Null stops the repeat")
 
 
+def _with_kind(data: Mapping[str, Any]) -> dict[str, Any]:
+    error = data.get("error")
+    return {**data, "error_kind": error_kind(error)} if isinstance(error, str) else dict(data)
+
+
 class JobEventOut(BaseModel):
     id: int
     job_id: UUID
     kind: EventKind
     at: datetime
     data: dict[str, Any] = Field(
-        description="Of a step: source, kind, error, and state or reason and until"
+        description="Of a step: source, kind, error with error_kind, and state or reason and until"
     )
 
     @classmethod
@@ -178,7 +189,7 @@ class JobEventOut(BaseModel):
             job_id=event.job_id,
             kind=event.kind,
             at=event.at,
-            data=dict(event.data),
+            data=_with_kind(event.data),
         )
 
 

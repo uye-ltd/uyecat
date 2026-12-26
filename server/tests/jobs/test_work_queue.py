@@ -17,6 +17,9 @@ from uyecat.domain.models import (
     TaskSource,
     TaskStatus,
 )
+from uyemanager.jobs.errors import (
+    WORKER_LOST,
+)
 from uyemanager.jobs.manage import (
     ManageJobsUseCase,
 )
@@ -40,7 +43,6 @@ from uyemanager.jobs.usage import (
 )
 from uyemanager.jobs.work_queue import (
     LEASE,
-    WORKER_LOST,
     Lease,
     WorkQueue,
 )

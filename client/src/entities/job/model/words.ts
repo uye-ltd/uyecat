@@ -1,7 +1,7 @@
 import { formatCount, formatMoment } from '@/shared/lib/time';
 
 import { isOver } from './job';
-import type { Depth, Goal, Job, JobState, JobStep, SourceId } from './job';
+import type { Depth, ErrorKind, Goal, Job, JobState, JobStep, SourceId } from './job';
 
 type Tone = 'ok' | 'warning' | 'danger' | 'muted';
 
@@ -140,4 +140,22 @@ const COUNTERS: Readonly<Record<string, string>> = {
 export function counterLabel(key: string): string {
   const words = key.replaceAll('_', ' ');
   return COUNTERS[key] ?? `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
+}
+
+const ERRORS: Readonly<Record<Exclude<ErrorKind, 'other'>, (source: string) => string>> = {
+  unreachable: (source) => `${source} could not be reached.`,
+  source_error: (source) => `${source} failed to answer properly.`,
+  quota: (source) => `${source} refused: too many requests.`,
+  login: (source) => `${source} did not accept the login or token.`,
+  not_found: (source) => `${source} has nothing at this address.`,
+  playlists_unread: () => 'Some playlists could not be read.',
+  worker_lost: () => 'The worker stopped in the middle of the step.',
+  no_progress: () => 'The step made no progress with the requests it was given.',
+  earlier_step: () => 'Not run, because an earlier step failed.',
+  unexpected: () => 'Something unexpected broke; the server log says more.',
+};
+
+/** What went wrong in plain words, or null when only the raw text says it. */
+export function errorWords(kind: ErrorKind | null | undefined, source: string): string | null {
+  return kind === null || kind === undefined || kind === 'other' ? null : ERRORS[kind](source);
 }

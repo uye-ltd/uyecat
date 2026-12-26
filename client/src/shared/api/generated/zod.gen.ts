@@ -621,18 +621,6 @@ export const zSourceLogin = z.object({
 export const zSourceName = z.enum(['spotify', 'discogs', 'bandcamp']);
 
 /**
- * AttentionOut
- */
-export const zAttentionOut = z.object({
-  goal: zGoal.nullable(),
-  job_id: z.uuid().nullable(),
-  kind: zAttentionKind,
-  message: z.string(),
-  name: z.string().nullable(),
-  source: zSourceName.nullable(),
-});
-
-/**
  * CandidatesQuery
  */
 export const zCandidatesQuery = z.object({
@@ -840,6 +828,36 @@ export const zSourceCost = z.object({
  */
 export const zCostList = z.object({
   items: z.array(zSourceCost),
+});
+
+/**
+ * StepErrorKind
+ */
+export const zStepErrorKind = z.enum([
+  'unreachable',
+  'source_error',
+  'quota',
+  'login',
+  'not_found',
+  'playlists_unread',
+  'worker_lost',
+  'no_progress',
+  'earlier_step',
+  'unexpected',
+  'other',
+]);
+
+/**
+ * AttentionOut
+ */
+export const zAttentionOut = z.object({
+  error_kind: zStepErrorKind.nullable(),
+  goal: zGoal.nullable(),
+  job_id: z.uuid().nullable(),
+  kind: zAttentionKind,
+  message: z.string(),
+  name: z.string().nullable(),
+  source: zSourceName.nullable(),
 });
 
 /**
@@ -1223,6 +1241,7 @@ export const zStepOut = z.object({
   counters: z.record(z.string(), z.int()),
   done: z.int(),
   error: z.string().nullable(),
+  error_kind: zStepErrorKind.nullable(),
   estimated_requests: z.int().nullable(),
   finished_at: z.iso.datetime().nullable(),
   id: z.int(),

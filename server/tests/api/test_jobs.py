@@ -216,6 +216,7 @@ async def test_the_overview_holds_what_is_polled(client: httpx.AsyncClient, worl
         {
             "kind": "failed_job",
             "message": "no token",
+            "error_kind": "login",
             "source": "discogs",
             "job_id": job["id"],
             "goal": "artist_releases",

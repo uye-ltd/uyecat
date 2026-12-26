@@ -33,12 +33,14 @@ from uyecat.infra.spotify.errors import (
     SpotifyApiError,
     SpotifyUndocumentedError,
 )
+from uyemanager.jobs.errors import (
+    NOTHING_NEW,
+)
 from uyemanager.jobs.transitions import (
     Outcome,
     Result,
 )
 from uyemanager.worker.outcomes import (
-    NOTHING_NEW,
     SHORTEST_QUOTA_WAIT,
     outcome_of_error,
     outcome_of_report,

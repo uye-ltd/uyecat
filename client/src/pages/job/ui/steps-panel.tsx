@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import { counterLabel, progressText, stepStatus } from '@/entities/job';
+import { counterLabel, errorWords, progressText, stepStatus } from '@/entities/job';
 import type { Job, JobStep, SourceId } from '@/entities/job';
 import type { SourceState } from '@/entities/overview';
 import { formatCount } from '@/shared/lib/time';
@@ -21,6 +21,22 @@ function Counters({ counters }: { readonly counters: JobStep['counters'] }): Rea
         </div>
       ))}
     </dl>
+  );
+}
+
+/** What went wrong in words, with the raw text behind them. */
+function ErrorText({ step }: { readonly step: JobStep }): ReactNode {
+  const words = errorWords(step.error_kind, sourceName(step.source));
+  return words === null ? (
+    <p>{step.error}</p>
+  ) : (
+    <>
+      <p>{words}</p>
+      <details>
+        <summary>Details</summary>
+        {step.error}
+      </details>
+    </>
   );
 }
 
@@ -53,7 +69,7 @@ function Step({
       </p>
       {step.error !== null && (
         <div className={styles.error}>
-          <p>{step.error}</p>
+          <ErrorText step={step} />
           <p>
             {step.state === 'failed' ? advice(step.source, state) : 'It is tried again by itself.'}
           </p>

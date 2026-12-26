@@ -57,7 +57,8 @@ describe('the page of a job', () => {
 
     const discogs = await screen.findByRole('region', { name: 'Discogs' });
 
-    expect(discogs).toHaveTextContent('Discogs answered 404 for the artist');
+    expect(discogs).toHaveTextContent('Discogs has nothing at this address.');
+    expect(discogs).toHaveTextContent('404 /artists/1: Resource not found.');
     expect(discogs).toHaveTextContent('Run the job again');
     expect(screen.queryByRole('button', { name: /^Cancel:/ })).not.toBeInTheDocument();
   });
@@ -169,7 +170,7 @@ describe('the page of a job', () => {
       expect(within(log).getByText(words)).toBeVisible();
     }
     expect(screen.getByRole('region', { name: 'About this job' })).toHaveTextContent(
-      'full tracks; include groups: album',
+      'Every track is read for its ISRC',
     );
   });
 

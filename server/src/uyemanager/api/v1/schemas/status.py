@@ -18,6 +18,10 @@ from uyemanager.app.build_catalog import (
 from uyemanager.jobs.build_queue import (
     BuildOverview,
 )
+from uyemanager.jobs.errors import (
+    StepErrorKind,
+    error_kind,
+)
 from uyemanager.jobs.models import (
     Depth,
     Goal,
@@ -229,6 +233,7 @@ class JobCounts(BaseModel):
 class AttentionOut(BaseModel):
     kind: AttentionKind
     message: str
+    error_kind: StepErrorKind | None = Field(description="Of a failed job, what went wrong")
     source: SourceName | None
     job_id: UUID | None
     goal: Goal | None
@@ -240,6 +245,9 @@ class AttentionOut(BaseModel):
         return cls(
             kind=attention.kind,
             message=attention.message,
+            error_kind=error_kind(attention.message)
+            if attention.kind is AttentionKind.failed_job
+            else None,
             source=SourceName.of(attention.source) if attention.source else None,
             job_id=job.id if job else None,
             goal=job.request.goal if job else None,

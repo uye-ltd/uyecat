@@ -1,5 +1,5 @@
-import { jobState } from '@/entities/job';
-import type { JobEvent, JobState, JobStep, SourceId } from '@/entities/job';
+import { errorWords, jobState } from '@/entities/job';
+import type { ErrorKind, JobEvent, JobState, JobStep, SourceId } from '@/entities/job';
 import type { SourceState } from '@/entities/overview';
 import { formatMoment } from '@/shared/lib/time';
 import { sourceName } from '@/shared/ui';
@@ -50,7 +50,9 @@ const EVENTS: Readonly<Record<JobEvent['kind'], (data: JobEvent['data']) => stri
     `waits until ${formatMoment(text(data['until']))}: ${REASONS[text(data['reason'])] ?? ''}`,
   step_finished: (data) => {
     const error = text(data['error']);
-    return `${stateWords(data['state'])}${error === '' ? '' : `: ${error}`}`;
+    const kind = data['error_kind'] as ErrorKind | undefined;
+    const why = errorWords(kind, sourceName(text(data['source']) as SourceId)) ?? error;
+    return `${stateWords(data['state'])}${error === '' ? '' : `: ${why}`}`;
   },
   paused: () => 'Paused by you',
   continued: () => 'Continued by you',
@@ -67,4 +69,44 @@ export function eventWords({ kind, data }: JobEvent): string {
   const source = text(data['source']);
   const words = EVENTS[kind](data);
   return source === '' ? words : `${sourceName(source as SourceId)}: ${words}`;
+}
+
+const GROUPS: Readonly<Record<string, string>> = {
+  album: 'albums',
+  single: 'singles and EPs',
+  compilation: 'compilations',
+  appears_on: 'appearances',
+};
+
+const listed = (values: unknown): string =>
+  (Array.isArray(values) ? values : [values])
+    .map((value) => GROUPS[String(value)] ?? String(value))
+    .join(', ');
+
+const FLAGS: Readonly<Record<string, string>> = {
+  full_tracks: 'Every track is read for its ISRC',
+  refetch: 'What is stored is fetched again',
+  exact: 'The label name must match exactly',
+  strict: 'Only releases credited to exactly this name',
+};
+
+const VALUES: Readonly<Record<string, (value: unknown) => string>> = {
+  include_groups: (value) => `Collects ${listed(value)}`,
+  scope: (value) =>
+    value === 'primary'
+      ? 'Releases of the first artist credited'
+      : 'Releases of every artist credited',
+  year_from: (value) => `From ${String(value)}`,
+  year_to: (value) => `Up to ${String(value)}`,
+};
+
+/** The options of a job, one sentence for each that says something. */
+export function optionWords(chosen: Readonly<Record<string, unknown>>): string[] {
+  return Object.entries(chosen).flatMap(([name, value]) => {
+    if (value === null || value === false) {
+      return [];
+    }
+    const words = VALUES[name]?.(value) ?? (value === true ? FLAGS[name] : undefined);
+    return [words ?? `${name.replaceAll('_', ' ')}: ${JSON.stringify(value).replaceAll('_', ' ')}`];
+  });
 }

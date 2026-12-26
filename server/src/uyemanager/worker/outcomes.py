@@ -22,6 +22,9 @@ from uyecat.domain.models import (
 from uyemanager.app.resume import (
     ResumeReport,
 )
+from uyemanager.jobs.errors import (
+    NOTHING_NEW,
+)
 from uyemanager.jobs.transitions import (
     Outcome,
     Result,
@@ -30,7 +33,6 @@ from uyemanager.jobs.transitions import (
 # A refusal without a time, or with one that is over by now, must not be answered by asking again
 # at once.
 SHORTEST_QUOTA_WAIT: Final = timedelta(minutes=5)
-NOTHING_NEW: Final = "all requests of a slice were spent without a result"
 
 
 def outcome_of_report(

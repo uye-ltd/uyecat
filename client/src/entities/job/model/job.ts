@@ -23,6 +23,7 @@ export type GoalOption = GoalOut['sources'][number]['options'][number];
 export type SourceId = JobOut['sources'][number];
 export type Depth = NonNullable<JobOut['depth']>;
 export type Repeat = NonNullable<JobOut['repeat']>;
+export type ErrorKind = NonNullable<StepOut['error_kind']>;
 export type Candidate = SubjectOut;
 export type Candidates = CandidateList['items'][number];
 export type SourceCost = CostList['items'][number];

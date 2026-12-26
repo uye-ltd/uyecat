@@ -24,6 +24,9 @@ from uyecat.domain.models import (
     TaskSource,
     TaskStatus,
 )
+from uyemanager.jobs.errors import (
+    WORKER_LOST,
+)
 from uyemanager.jobs.models import (
     EventKind,
     Job,
@@ -64,7 +67,6 @@ log = structlog.get_logger(__name__)
 
 # A worker reports several times within this; one that has not is taken for dead.
 LEASE: Final = timedelta(minutes=2)
-WORKER_LOST: Final = "the worker stopped without a word"
 
 
 @dataclass(frozen=True, slots=True)

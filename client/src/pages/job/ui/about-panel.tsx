@@ -4,6 +4,8 @@ import type { Job, SourceId } from '@/entities/job';
 import { formatCount, formatMoment } from '@/shared/lib/time';
 import { Panel, sourceName } from '@/shared/ui';
 
+import { optionWords } from './words';
+
 import styles from './job-page.module.css';
 
 /** Whom or what each source takes the job to be about. */
@@ -38,16 +40,6 @@ function requests({ steps }: Job, source: SourceId): string {
   return `${formatCount(spent)} sent, ${against}`;
 }
 
-function options({ options: chosen }: Job, source: SourceId): string {
-  return Object.entries(chosen[source] ?? {})
-    .filter(([, value]) => value !== null && value !== false)
-    .map(([name, value]) => {
-      const words = name.replaceAll('_', ' ');
-      return value === true ? words : `${words}: ${String(value).replaceAll('_', ' ')}`;
-    })
-    .join('; ');
-}
-
 /** What was asked, when, and what it has cost. */
 export function AboutPanel({ job }: { readonly job: Job }): ReactNode {
   return (
@@ -59,7 +51,11 @@ export function AboutPanel({ job }: { readonly job: Job }): ReactNode {
             <dd>
               <Subject job={job} source={source} />
               <span className={styles.note}>Requests: {requests(job, source)}</span>
-              <span className={styles.note}>{options(job, source)}</span>
+              {optionWords(job.options[source] ?? {}).map((words) => (
+                <span key={words} className={styles.note}>
+                  {words}
+                </span>
+              ))}
             </dd>
           </div>
         ))}

@@ -41,8 +41,12 @@ maps the errors.
 | 503 | `source_quota` | A source refuses requests until `retry_at` |
 | 503 | `source_unavailable`, `database_unavailable`, `identity_unavailable` | Try again later |
 
+A failed step keeps the raw text of its error in `error`, and `error_kind` says what it was
+(`unreachable`, `source_error`, `quota`, `login`, `not_found`, ...) so that a client can put it in its
+own words; events and `attention` carry the same.
+
 A preview asks several sources, so it answers 200 and says of each one why it could not, in
-`problem.kind`: `login`, `quota` (with `retry_at`) or `error`. A candidate comes with what tells namesakes
+`problem.kind`: `login`, `quota` (with `retry_at`), `disabled` (this server does not do it) or `error`. A candidate comes with what tells namesakes
 apart, where the source says it: a picture, followers, genres. None of it is stored with the job.
 
 ## The collection

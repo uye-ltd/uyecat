@@ -3,6 +3,7 @@ export type {
   Candidate,
   Candidates,
   Depth,
+  ErrorKind,
   Goal,
   GoalOption,
   GoalSpec,
@@ -26,6 +27,7 @@ export type { JobSubject, StepLike } from './model/words';
 export {
   counterLabel,
   currentSteps,
+  errorWords,
   jobState,
   jobTitle,
   progressText,

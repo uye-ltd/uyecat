@@ -100,6 +100,7 @@ export function createOverview(
       .map((job) => ({
         kind: 'failed_job',
         message: job.steps.find((step) => step.state === 'failed')?.error ?? 'failed',
+        error_kind: job.steps.find((step) => step.state === 'failed')?.error_kind ?? null,
         source: job.sources[0] ?? null,
         job_id: job.id,
         goal: job.goal,

@@ -18,6 +18,10 @@ export type AttentionKind = 'failed_job' | 'login_required' | 'build_failed';
  * AttentionOut
  */
 export type AttentionOut = {
+  /**
+   * Of a failed job, what went wrong
+   */
+  error_kind: StepErrorKind | null;
   goal: Goal | null;
   /**
    * Job Id
@@ -857,7 +861,7 @@ export type JobEventOut = {
   /**
    * Data
    *
-   * Of a step: source, kind, error, and state or reason and until
+   * Of a step: source, kind, error with error_kind, and state or reason and until
    */
   data: {
     [key: string]: unknown;
@@ -2215,6 +2219,22 @@ export type StatisticsOut = {
 };
 
 /**
+ * StepErrorKind
+ */
+export type StepErrorKind =
+  | 'unreachable'
+  | 'source_error'
+  | 'quota'
+  | 'login'
+  | 'not_found'
+  | 'playlists_unread'
+  | 'worker_lost'
+  | 'no_progress'
+  | 'earlier_step'
+  | 'unexpected'
+  | 'other';
+
+/**
  * StepOut
  *
  * One task of one source.
@@ -2232,8 +2252,14 @@ export type StepOut = {
   done: number;
   /**
    * Error
+   *
+   * The raw text of the last failure
    */
   error: string | null;
+  /**
+   * What that failure was, to say in words
+   */
+  error_kind: StepErrorKind | null;
   /**
    * Estimated Requests
    */

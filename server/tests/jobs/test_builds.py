@@ -30,6 +30,9 @@ from uyemanager.jobs.builds import (
     BuildRecord,
     is_time,
 )
+from uyemanager.jobs.errors import (
+    WORKER_LOST,
+)
 from uyemanager.jobs.manage import (
     ManageJobsUseCase,
 )
@@ -42,7 +45,6 @@ from uyemanager.jobs.transitions import (
 )
 from uyemanager.jobs.work_queue import (
     LEASE,
-    WORKER_LOST,
     WorkQueue,
 )
 

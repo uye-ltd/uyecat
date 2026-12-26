@@ -33,6 +33,7 @@ function createStep(values: Partial<StepOut> & Pick<StepOut, 'id' | 'source' | '
     stop_request: null,
     counters: {},
     error: null,
+    error_kind: null,
     started_at: null,
     finished_at: null,
     task_id: null,
@@ -163,7 +164,8 @@ export function createJobs(): JobOut[] {
           done: 12,
           total: 40,
           requests: 15,
-          error: 'Discogs answered 404 for the artist',
+          error: '404 /artists/1: Resource not found.',
+          error_kind: 'not_found',
           finished_at: at(-1),
         }),
       ],
@@ -240,7 +242,8 @@ export function queuedJob(request: JobCreate, number: number): JobOut {
 export function eventsOf(job: JobOut): JobEventOut[] {
   const entries: [JobEventOut['kind'], Record<string, unknown>][] = [['created', {}]];
   for (const step of job.steps) {
-    const data = { source: step.source, kind: step.kind, error: step.error };
+    const { source, kind, error, error_kind } = step;
+    const data = { source, kind, error, error_kind };
     if (step.state === 'waiting') {
       entries.push(['step_waiting', { ...data, reason: step.wait_reason, until: step.not_before }]);
     } else if (step.finished_at !== null) {

@@ -21,6 +21,17 @@
       },
       "AttentionOut": {
         "properties": {
+          "error_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepErrorKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Of a failed job, what went wrong"
+          },
           "goal": {
             "anyOf": [
               {
@@ -75,6 +86,7 @@
         "required": [
           "kind",
           "message",
+          "error_kind",
           "source",
           "job_id",
           "goal",
@@ -1590,7 +1602,7 @@
           },
           "data": {
             "additionalProperties": true,
-            "description": "Of a step: source, kind, error, and state or reason and until",
+            "description": "Of a step: source, kind, error with error_kind, and state or reason and until",
             "title": "Data",
             "type": "object"
           },
@@ -4004,6 +4016,23 @@
         "title": "StatisticsOut",
         "type": "object"
       },
+      "StepErrorKind": {
+        "enum": [
+          "unreachable",
+          "source_error",
+          "quota",
+          "login",
+          "not_found",
+          "playlists_unread",
+          "worker_lost",
+          "no_progress",
+          "earlier_step",
+          "unexpected",
+          "other"
+        ],
+        "title": "StepErrorKind",
+        "type": "string"
+      },
       "StepOut": {
         "description": "One task of one source.",
         "properties": {
@@ -4027,7 +4056,19 @@
                 "type": "null"
               }
             ],
+            "description": "The raw text of the last failure",
             "title": "Error"
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepErrorKind"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What that failure was, to say in words"
           },
           "estimated_requests": {
             "anyOf": [
@@ -4181,6 +4222,7 @@
           "stop_request",
           "counters",
           "error",
+          "error_kind",
           "started_at",
           "finished_at",
           "task_id"

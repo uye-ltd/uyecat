@@ -110,7 +110,7 @@ test('a failed job says why and runs again', async ({ page }) => {
     .click();
 
   await expect(page.getByRole('region', { name: 'Discogs' })).toContainText(
-    'Discogs answered 404 for the artist',
+    'Discogs has nothing at this address.',
   );
   await expectAccessible(page);
   await page.getByRole('button', { name: /^Run again:/ }).click();

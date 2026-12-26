@@ -389,6 +389,7 @@ export type {
   StatisticsShowErrors,
   StatisticsShowResponse,
   StatisticsShowResponses,
+  StepErrorKind,
   StepOut,
   StepProgress,
   StopRequest,
