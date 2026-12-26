@@ -155,7 +155,7 @@ function SourceRecordOf({
           )}
         </h3>
         {request !== null && (
-          <PlayButton request={request} label={`Play this edition, ${record.key}`}>
+          <PlayButton request={request} label="Play this edition">
             Play this edition
           </PlayButton>
         )}

@@ -6,7 +6,7 @@ import type { ButtonProps } from '@/shared/ui';
 import type { PlayRequest } from '../model/player';
 import { usePlayer } from '../model/player-context';
 
-/** Key that plays; with `children` it says what, without them it is an icon named by `label`. */
+/** Key that plays, named by `label`; without `children` it is an icon alone. */
 export function PlayButton({
   request,
   label,
@@ -24,7 +24,7 @@ export function PlayButton({
     <Button
       size={size}
       square={children === undefined}
-      aria-label={children === undefined ? label : undefined}
+      aria-label={label}
       onClick={() => {
         player.play(request);
       }}
