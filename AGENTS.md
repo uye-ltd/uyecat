@@ -45,8 +45,9 @@ lefthook install                         # Git hooks, see local development
 
 - The library imports neither the application nor a database or a CLI; dependencies inside each
   package point inwards.
-- Stored Discogs data is never displayed, in the catalog included: the API terms forbid showing data
-  more than six hours behind the site ([Catalog](server/AGENTS.md#catalog)).
+- Stored Discogs data is shown only by the private web interface and its API, always with the date
+  it was fetched. It never reaches `published`, `public` or the command line
+  ([Catalog](server/AGENTS.md#catalog)).
 - The schema `published` is a contract with other projects: only add to it.
 - The local database and `catalog.match_decisions` are the user's data. Never recreate the
   `postgres` container or its volume, and never print or change either `.env` file.

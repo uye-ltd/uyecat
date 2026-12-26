@@ -60,10 +60,14 @@ quote stored data. The token is in neither `params` nor `error`. `task resume` g
 
 ## Terms of use and what is shown
 
-The API terms do not allow showing data that lags the site by more than **six hours**. This
-project stores Discogs data and never displays it: the collecting commands print counters and
-ids, `catalog review` prints an id and a link to the Discogs page, and nothing reads stored
-Discogs content back out to a user. That includes the `catalog` schema, which is built from it. Only `discogs search` prints
-Discogs content, and it is live. Every stored row has `fetched_at`, so if display is ever added
-the age of each value is known and anything older than six hours can be refetched or hidden.
-Caching for the application's own use is a separate allowance in the terms.
+The API terms limit showing data that lags the site by more than **six hours**. Caching for the
+application's own use is a separate allowance in the terms.
+
+Stored data is usually older than that. By the owner's decision the private web interface, a service
+for one user, shows it anyway, and every answer that carries Discogs data says when it was fetched
+(every stored row has `fetched_at`). The `catalog` schema is built from Discogs too, so the same
+holds for it.
+
+Everywhere else stored Discogs content stays inside: the collecting commands print counters and ids,
+`catalog review` prints an id and a link to the Discogs page, errors and logs do not quote it, and
+`published` and `public` hold none. `discogs search` prints Discogs content, and it is live.

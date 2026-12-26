@@ -131,13 +131,21 @@ stored.
   and `decisions_unmatched` (an entity that is not in the catalog now, such as a Discogs artist
   known from technical credits only). Both stay stored.
 
-## Why Discogs names are not shown
+## Discogs data
 
-The Discogs API terms forbid showing data that lags the site by more than six hours. This project
-stores Discogs data and does not display it. The review prints the Discogs id, the method, the
-confidence and a link to the page, next to the Spotify or Bandcamp name; open the link to
-compare. For the same reason there is no command that prints a catalog entry: the discography
-views are for queries inside the database, and nothing in `public` reads them.
+The Discogs API terms limit showing data that lags the site by more than six hours. Stored data is
+usually older. By the owner's decision the web interface shows it nevertheless: it is a private
+service for one user. Whatever it shows from Discogs comes with its source and the date it was
+fetched.
+
+That is the only place:
+
+- `published` and `public.blue_tracks`, which other projects read, hold no Discogs data.
+- The command line does not print it. `catalog review` prints the Discogs id, the method, the
+  confidence and a link to the page, next to the Spotify or Bandcamp name; open the link to
+  compare. There is no command that prints a catalog entry, and nothing in `public` reads the
+  discography views.
+- Errors and logs do not quote it.
 
 ## Known limits
 

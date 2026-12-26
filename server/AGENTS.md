@@ -202,11 +202,13 @@ The views `catalog.artist_discography` (one row per artist and group) and
 `catalog.label_discography` (one row per label, release and catalogue number) exist in migration
 `ab1200000010` only. Each list is its own lateral subquery so that joins cannot multiply rows.
 
-**Stored Discogs data is never displayed**, because the API terms forbid showing data more than six
-hours behind the site. This covers `catalog` too, since its names and titles may come from Discogs.
-So there are no `catalog artist|label` commands, `catalog review` shows a Discogs id and link only,
-and `describe` in `infra/db/catalog/decisions.py` has no query for Discogs. Keep it that way in
-text, JSON, errors and logs. See [Catalog](docs/catalog.md).
+**Showing Discogs data.** The API terms limit showing data that lags the site by more than six hours.
+By the owner's decision the web interface, a private service for one user, shows stored Discogs data
+anyway, and the API behind it always says when what it gives was fetched. That holds for `catalog`
+too, since its names and titles may come from Discogs. Nowhere else: not in `published` or `public`,
+which other projects read, not on the command line (no `catalog artist|label` commands, and
+`catalog review` shows a Discogs id and link only), and not in errors or logs. See
+[Catalog](docs/catalog.md#discogs-data).
 
 The `track*` tables are the exception, and are for display: `infra/db/catalog/tracks.py` fills them
 from `spotify` and `bandcamp` alone and must never read `discogs` or the other `catalog` tables, whose

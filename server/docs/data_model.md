@@ -309,7 +309,8 @@ release children `release_artists`, `release_labels` (with `catno`), `release_fo
 - **Odd values.** NUL characters are removed from every response, stored payload included, as
   PostgreSQL holds none. A year, quantity, id or duration too large for its column is NULL; the
   payload keeps the number.
-- `fetched_at` records data age; nothing from Discogs is displayed.
+- `fetched_at` records data age; whatever [shows Discogs data](catalog.md#discogs-data) shows this
+  date with it.
 
 ## Bandcamp (schema `bandcamp`)
 
@@ -377,8 +378,9 @@ Track links have no `pending` rows.
 
 ### Views
 
-Both are plain views over the tables above and need no refreshing. They contain Discogs content,
-so they are for queries inside the database, [not for display](catalog.md#why-discogs-names-are-not-shown).
+Both are plain views over the tables above and need no refreshing. They contain Discogs content
+without its fetch date, so they are for queries inside the database,
+[not for display](catalog.md#discogs-data).
 
 `catalog.artist_discography` has one row per `(artist_id, group_id)`: `artist_name`, `title`,
 `type`, `year`, `role`, `editions` (how many releases the group has), `labels` (distinct names over

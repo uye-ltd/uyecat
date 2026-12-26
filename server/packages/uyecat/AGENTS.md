@@ -171,4 +171,5 @@ is not asked again until `--force`. A 404 in the middle of a listing closes it a
 `partial` with `listing_pages_missing`. Only role `Main` is collected unless `--all-roles`. Each run
 is a task in `ops.tasks`; `discogs.sync_state` is only the bookmark. Discogs refuses anonymous
 requests, so the manager's `discogs_context` fails without a token, before a task exists; pass `needs_token=False`
-for offline work. Discogs data is stored, never displayed; see [the Discogs API notes](../../docs/discogs_api.md).
+for offline work. The library prints and logs no stored Discogs content; the application shows it in
+its private web interface only, see [the Discogs API notes](../../docs/discogs_api.md).
