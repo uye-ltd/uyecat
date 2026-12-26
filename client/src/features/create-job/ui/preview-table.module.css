@@ -1,0 +1,49 @@
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.price {
+  display: grid;
+  min-width: 0;
+}
+
+.change {
+  justify-self: end;
+}
+
+.number {
+  font-family: var(--font-condensed);
+  font-size: var(--font-size-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.problem {
+  overflow-wrap: anywhere;
+}
+
+@media (width <= 48rem) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .row > :nth-child(2),
+  .price {
+    grid-column: 1 / -1;
+  }
+
+  /* The button goes beside the name of the source. */
+  .change {
+    grid-area: 1 / 2;
+  }
+}
