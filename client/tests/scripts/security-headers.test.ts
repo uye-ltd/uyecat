@@ -23,11 +23,27 @@ describe('parseSecurityHeaders', () => {
 
 describe('readSecurityHeaders', () => {
   it('returns the production CSP with the page origin as the API origin', () => {
-    expect(readSecurityHeaders()['Content-Security-Policy']).toContain("connect-src 'self';");
+    expect(readSecurityHeaders()['Content-Security-Policy']).toContain("default-src 'self';");
   });
 
   it('sends the referrer policy of an ordinary page', () => {
     expect(readSecurityHeaders()['Referrer-Policy']).toBe('strict-origin-when-cross-origin');
+  });
+
+  it('allows the Spotify player its script, frame and calls, and nothing more', () => {
+    const policy = readSecurityHeaders()['Content-Security-Policy'] ?? '';
+    const directives = Object.fromEntries(
+      policy.split(';').map((part) => {
+        const [name = '', ...sources] = part.trim().split(' ');
+        return [name, sources.join(' ')];
+      }),
+    );
+
+    expect(directives['script-src']).toBe("'self' https://sdk.scdn.co");
+    expect(directives['frame-src']).toBe('https://sdk.scdn.co');
+    expect(directives['connect-src']).toBe("'self' https://api.spotify.com");
+    expect(directives['style-src']).toBe("'self'");
+    expect(directives).not.toHaveProperty('media-src');
   });
 
   it('allows cover images from the hosts of the sources and no other', () => {

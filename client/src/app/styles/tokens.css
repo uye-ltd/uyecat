@@ -49,6 +49,11 @@
   --size-bottom-bar: 3.5rem;
   --size-bottom-room: 4.5rem;
 
+  /* The player at the foot of the page, and the room a page leaves for it. */
+  --size-player: 3.25rem;
+  --size-player-room: calc(var(--size-player) + var(--space-8));
+  --size-player-room-phone: calc(var(--size-bottom-room) + var(--size-player) + var(--space-6));
+
   --radius-sm: 3px;
   --radius-full: 999px;
 

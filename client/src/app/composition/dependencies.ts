@@ -12,6 +12,8 @@ import { createHttpMatchRepository } from '@/entities/match';
 import type { MatchRepository } from '@/entities/match';
 import { createHttpOverviewRepository } from '@/entities/overview';
 import type { OverviewRepository } from '@/entities/overview';
+import { createHttpPlayerTokenRepository, createPlayer } from '@/entities/playback';
+import type { Player } from '@/entities/playback';
 import { createHttpSettingsRepository } from '@/entities/scan-setting';
 import type { SettingsRepository } from '@/entities/scan-setting';
 import { createHttpSessionRepository, sessionQueries } from '@/entities/session';
@@ -35,6 +37,7 @@ export interface AppDependencies {
   readonly curationRepository: CurationRepository;
   readonly settingsRepository: SettingsRepository;
   readonly spotifyRepository: SpotifyRepository;
+  readonly player: Player;
   /** What Spotify sent back, when the application was opened on the callback page. */
   readonly spotifyReturn: SpotifyReturn | null;
 }
@@ -104,6 +107,7 @@ export function createDependencies(
     curationRepository: createHttpCurationRepository(apiClient),
     settingsRepository: createHttpSettingsRepository(apiClient),
     spotifyRepository: createHttpSpotifyRepository(apiClient),
+    player: createPlayer(createHttpPlayerTokenRepository(apiClient)),
     spotifyReturn,
   };
 }

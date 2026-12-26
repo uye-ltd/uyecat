@@ -9,6 +9,7 @@ import { createJobHandlers, createJobStore } from './jobs-handlers';
 import { createLibraryHandlers } from './library-handlers';
 import { createManagementHandlers } from './management-handlers';
 import { createOverview } from './overview-data';
+import { createPlaybackHandlers } from './playback-handlers';
 import { problem } from './problem';
 import { createRecordHandlers } from './records-handlers';
 
@@ -46,5 +47,6 @@ export function createHandlers(baseUrl = '') {
     ...createLibraryHandlers(api),
     ...createJobHandlers(api, store),
     ...createManagementHandlers(api),
+    ...createPlaybackHandlers(api),
   ];
 }

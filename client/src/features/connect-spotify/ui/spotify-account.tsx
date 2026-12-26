@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { overviewQueries, useOverviewRepository } from '@/entities/overview';
+import { usePlayer } from '@/entities/playback';
 import { spotifyQueries, useSpotifyRepository } from '@/entities/spotify';
 import type { SpotifyLogin } from '@/entities/spotify';
 import { getErrorMessage } from '@/shared/api';
@@ -29,6 +30,17 @@ function Summary({ login }: { readonly login: SpotifyLogin }): ReactNode {
   );
 }
 
+/** A login made before the player serves the scans, but cannot play. */
+function PlayerAccess({ login }: { readonly login: SpotifyLogin }): ReactNode {
+  const { missing_player_scopes } = login;
+  return missing_player_scopes.length === 0 ? null : (
+    <p>
+      The player needs a new login: this one lacks {missing_player_scopes.join(', ')}. Scans work as
+      they are. Log in again to play here.
+    </p>
+  );
+}
+
 /** What the login allows, and what is wrong with it. */
 function State({ login }: { readonly login: SpotifyLogin }): ReactNode {
   const { logged_in, scopes, missing_scopes, renewal_failed_at } = login;
@@ -46,6 +58,7 @@ function State({ login }: { readonly login: SpotifyLogin }): ReactNode {
       {logged_in && missing_scopes.length > 0 && (
         <p>It lacks: {missing_scopes.join(', ')}. Log in again to grant them.</p>
       )}
+      <PlayerAccess login={login} />
     </>
   );
 }
@@ -77,12 +90,15 @@ const canReturnHere = (address: string | null): boolean =>
 function LogOut(): ReactNode {
   const repository = useSpotifyRepository();
   const overview = useOverviewRepository();
+  const player = usePlayer();
   const client = useQueryClient();
   const [asking, setAsking] = useState(false);
   const forget = useMutation({
     mutationFn: () => repository.forget(),
     onSuccess: async () => {
       setAsking(false);
+      // The player holds a token of the login that is gone.
+      player.reset();
       await client.invalidateQueries(spotifyQueries.login(repository));
       await client.invalidateQueries(overviewQueries.current(overview));
     },

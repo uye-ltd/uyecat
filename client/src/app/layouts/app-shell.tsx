@@ -10,6 +10,7 @@ import { APP_NAME } from '@/shared/config';
 import { useTheme } from '@/shared/lib/theme';
 import { formatCompact, formatCount } from '@/shared/lib/time';
 import { Button, Dialog } from '@/shared/ui';
+import { PlayerBar } from '@/widgets/player-bar';
 
 import { SignOutButton } from './sign-out-button';
 
@@ -206,6 +207,7 @@ export function AppShell({
       <main id="content" ref={page} tabIndex={-1} className={styles.main}>
         {children}
       </main>
+      <PlayerBar />
     </div>
   );
 }

@@ -28,7 +28,7 @@ pnpm api:generate / api:check    # the API client from openapi/openapi.json
 - Do not lower coverage thresholds, disable lint rules, relax boundaries or add suppressions only to pass checks. A necessary suppression names the rule and gives a reason.
 - A new runtime setting goes into `src/shared/config/schema.ts`, `.env.example`, `docs/configuration.md` and `nginx/entrypoint.d/16-runtime-config.envsh`; tests compare them.
 - Every setting reaches the browser: never put secrets there.
-- No requests to other hosts but the cover images the CSP allows. Fonts are self-hosted.
+- No requests to other hosts but the cover images and the Spotify player the CSP allows. Fonts are self-hosted.
 - Never show a request limit of a source: none tells it. Show the spend, the ceiling the user set and when a refusal ends.
 - Discogs data is shown with the date it was fetched (`discogs_fetched_at`).
 - Read [docs/architecture.md](docs/architecture.md), and [docs/design-system.md](docs/design-system.md) before visual work.

@@ -1,5 +1,8 @@
 # Included in every location: nginx drops inherited add_header directives when a location adds its own.
-add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src ${CSP_CONNECT_SRC} data: https://i.scdn.co https://f4.bcbits.com https://i.discogs.com; font-src 'self'; connect-src ${CSP_CONNECT_SRC}; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+# The three Spotify hosts are what the player takes and no more: the Web Playback SDK script, the
+# frame it opens for the audio (that frame has a policy of its own) and the call that starts playback.
+# One policy for every page: the player starts on any of them without a reload.
+add_header Content-Security-Policy "default-src 'self'; script-src 'self' https://sdk.scdn.co; frame-src https://sdk.scdn.co; style-src 'self'; img-src ${CSP_CONNECT_SRC} data: https://i.scdn.co https://f4.bcbits.com https://i.discogs.com; font-src 'self'; connect-src ${CSP_CONNECT_SRC} https://api.spotify.com; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
 add_header X-Content-Type-Options "nosniff" always;
 add_header Referrer-Policy "$uye_referrer_policy" always;
 add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;

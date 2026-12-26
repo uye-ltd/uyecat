@@ -70,6 +70,35 @@ Errors are RFC 9457 problems. `shared/api/errors.ts` is the one place that reads
 
 `/overview` says in `poll_after_seconds` when to ask again; `pollAfter` follows it. TanStack Query pauses polling while the tab is hidden.
 
+## Player
+
+Spotify plays in the browser through its Web Playback SDK (`entities/playback`, brought over from
+uyepress and reduced); `widgets/player-bar` is the bar at the foot of the frame.
+
+- One `Player` lives in the dependencies of the application, so it outlasts every change of page. The
+  SDK script, and with it the connection to Spotify, is loaded at the first play only.
+- The token comes from `POST /api/v1/spotify/player-token` and is kept in memory until shortly before
+  it runs out ([server](../../server/docs/auth.md#the-player)). The browser starts playback itself
+  with `PUT api.spotify.com/v1/me/player/play`, one request for each start, as uyepress does: the
+  device is the browser's, and the server would only relay. Pause, seek, previous, next and volume go
+  to the SDK, and its events say what plays; nothing is polled.
+- A request plays an album, playlist or artist of Spotify (`context`) or a list of tracks (`uris`),
+  and Spotify goes through it by itself. The saved tracks have no list to name, so up to 100 are sent
+  from the one pressed. Shuffle and repeat are left as the user has them.
+- The track in the bar links to its page where the list it came from knows one, else to that list.
+- What Spotify does not have is not embedded: a release or track of Bandcamp links to its page.
+- While the page has the focus, not a field, a key or a list, Space pauses and goes on and the left
+  and right arrows seek by 10 seconds. Not on `/matches`, which has keys of its own.
+- Every problem is said in the bar with a link to the same thing in Spotify, and to Settings when a
+  new login helps. A browser the SDK does not work in, a phone included, is such a problem.
+- To play, the user needs Spotify Premium, and a login made with the player's scopes: one made
+  before has to be repeated on the Settings page, once.
+
 ## Outside hosts
 
-The CSP allows images from `i.scdn.co`, `f4.bcbits.com` and `i.discogs.com`, and nothing else outside the page origin. The Spotify Web Playback SDK of the player will need exceptions for its script, frame and connections.
+The CSP allows images from `i.scdn.co`, `f4.bcbits.com` and `i.discogs.com`, and for the player the
+script and the frame of `sdk.scdn.co` and requests to `api.spotify.com`. Audio stays inside the
+frame, which has a policy of its own, so no `media-src` is opened. It is one policy for every page,
+since the player starts on any of them without a reload. `vite preview` sends the same headers from
+the same snippet; `pnpm dev` sends none. In mock mode the worker stands in for the SDK and the player
+API.

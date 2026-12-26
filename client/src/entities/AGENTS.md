@@ -10,6 +10,8 @@ Domain types, a repository port, its HTTP adapter and query options.
 - `collection` reads artists, labels, releases, tracks, the stored answers of the sources, search and the size of what is stored.
 - `library` reads the Spotify library and its playlists.
 - `spotify` holds the login to Spotify and takes what Spotify sends back out of the address.
+- `playback` is the player: the Web Playback SDK, the token it takes from the server and the keys
+  that start it.
 - `scan-setting` reads and changes what the worker goes by.
 - `match` reads, makes and forgets the decisions about which records are the same.
 - May import only shared, and other entities only through `@x`.

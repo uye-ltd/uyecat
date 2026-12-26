@@ -241,3 +241,14 @@
     padding: var(--space-2) var(--space-2) var(--size-bottom-room);
   }
 }
+
+/* Room under the page for the player. */
+.shell:has([data-player]) .main {
+  padding-bottom: var(--size-player-room);
+}
+
+@media (width <= 31.25rem) {
+  .shell:has([data-player]) .main {
+    padding-bottom: var(--size-player-room-phone);
+  }
+}

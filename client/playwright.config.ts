@@ -18,6 +18,10 @@ export default defineConfig({
   use: {
     baseURL: externalBaseUrl ?? `http://localhost:${String(PORT)}`,
     trace: 'retain-on-failure',
+    // No test reaches another host, Spotify included, even if a mock is missing.
+    launchOptions: {
+      args: ['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],
+    },
   },
   projects: [
     { name: 'chromium', testIgnore: KIT_SPEC, use: { ...devices['Desktop Chrome'] } },
