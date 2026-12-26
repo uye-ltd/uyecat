@@ -1,1 +1,1 @@
-export { formatCount, formatMoment } from './format';
+export { formatBytes, formatCount, formatDuration, formatMoment } from './format';

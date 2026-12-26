@@ -10,6 +10,7 @@ export { EmptyState } from './empty-state';
 export { ErrorState } from './error-state';
 export { Panel } from './panel';
 export { ProgressBar } from './progress-bar';
+export { QueryView, type ViewedQuery } from './query-view';
 export { RadioGroup } from './radio-group';
 export { MultiSelect, type Option, Select } from './select';
 export { type Source, SourceBadge, sourceName } from './source-badge';

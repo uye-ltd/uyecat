@@ -34,3 +34,33 @@ export function formatMoment(iso: string, now: Date = new Date()): string {
 export function formatCount(value: number): string {
   return count.format(value);
 }
+
+const UNITS: readonly (readonly [seconds: number, one: string, many: string])[] = [
+  [86_400, 'day', 'days'],
+  [3600, 'h', 'h'],
+  [60, 'min', 'min'],
+];
+
+/** A length of time, rounded up to the largest unit that fits: "22 min", "2 days". */
+export function formatDuration(seconds: number): string {
+  const unit = UNITS.find(([size]) => seconds >= size);
+  if (unit === undefined) {
+    return 'under a minute';
+  }
+  const [size, one, many] = unit;
+  const amount = Math.ceil(seconds / size);
+  return `${formatCount(amount)} ${amount === 1 ? one : many}`;
+}
+
+const BYTE_UNITS = ['B', 'kB', 'MB', 'GB', 'TB'] as const;
+
+/** A size on disk: "11.4 GB". */
+export function formatBytes(bytes: number): string {
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1000 && unit < BYTE_UNITS.length - 1) {
+    value /= 1000;
+    unit += 1;
+  }
+  return `${value.toFixed(unit === 0 || value >= 100 ? 0 : 1)} ${BYTE_UNITS[unit] ?? 'B'}`;
+}

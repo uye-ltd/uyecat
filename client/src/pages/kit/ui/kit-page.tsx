@@ -15,6 +15,7 @@ import {
   MultiSelect,
   Panel,
   ProgressBar,
+  QueryView,
   RadioGroup,
   Select,
   SourceBadge,
@@ -267,6 +268,17 @@ export function KitPage(): ReactNode {
             <Spinner />
           </div>
           <ErrorState title="Could not load" message="The server did not answer." />
+          <QueryView
+            query={{
+              data: 'Read before',
+              error: new Error('No answer'),
+              refetch: () => undefined,
+            }}
+            loading="Loading the sample"
+            failure="Could not load the sample"
+          >
+            {(data) => <p>{data}</p>}
+          </QueryView>
         </div>
       </Panel>
     </div>

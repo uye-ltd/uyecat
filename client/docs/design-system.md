@@ -28,6 +28,7 @@ Direction "Matrix": dense tables, hairline borders, flat boxes, one accent. Ligh
 | `ProgressBar`, `TickMeter`                       | Progress of a step (hatched while waiting); spend of a ceiling |
 | `useToast`                                       | A short message about what happened                            |
 | `EmptyState`, `ErrorState`, `Spinner`            | Nothing, a failure, loading                                    |
+| `QueryView`                                      | A query: loading, failed, or what it gives, marked when old    |
 | `CenteredScreen`, `VisuallyHidden`, `UiProvider` | Screens without the frame; hidden text; toasts and CSP         |
 
 `pnpm dev` shows them at `/_kit`.
