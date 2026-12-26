@@ -70,7 +70,7 @@ class BandcampError(ScraperError):
 
 
 class InvalidBandcampUrlError(BandcampError):
-    """The supplied account or release URL is not an absolute http(s) URL with a host."""
+    """The URL of an account or release is not one of a public web page that may be asked for."""
 
 
 class BandcampNotFoundError(BandcampError):

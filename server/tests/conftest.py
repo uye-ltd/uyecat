@@ -11,6 +11,7 @@ from uyecat_tests.helpers import (
     make_bandcamp_settings,
     make_discogs_settings,
 )
+from uyecat_tests.public_hosts import offline_names
 from uyemanager.core.settings import (
     DbSettings,
     KeycloakSettings,
@@ -36,6 +37,11 @@ def clean_root_logger() -> Generator[logging.Logger]:
 @pytest.fixture(autouse=True)
 def _no_ambient_discogs_env(monkeypatch: pytest.MonkeyPatch) -> None:
     drop_discogs_env(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
+def _no_name_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
+    offline_names(monkeypatch)
 
 
 def make_settings(

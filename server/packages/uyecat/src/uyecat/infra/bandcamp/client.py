@@ -27,6 +27,11 @@ from uyecat.infra.bandcamp.errors import (
     BandcampHttpError,
     BandcampRateLimitError,
 )
+from uyecat.infra.bandcamp.guard import (
+    Resolver,
+    check_public,
+    resolve_host,
+)
 from uyecat.infra.bandcamp.trawl import (
     TrawlClient,
 )
@@ -110,7 +115,9 @@ class BandcampHttpClient:
         sleep: Sleep = asyncio.sleep,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         trawl: TrawlClient | None = None,
+        resolve: Resolver | None = None,
     ) -> None:
+        self._resolve = resolve or resolve_host
         self._http = http
         self._settings = settings
         self._bucket = bucket or AsyncTokenBucket(settings.requests_per_second)
@@ -139,6 +146,11 @@ class BandcampHttpClient:
         await self._bucket.acquire()
         self._requests += 1
         document = await self._trawl.scrape(url, endpoint=endpoint)
+        # TRAWL follows redirects itself: what it reached is checked before it is believed.
+        try:
+            await self._check(document.url)
+        except httpx.ConnectError as exc:
+            raise BandcampHttpError(0, str(exc), endpoint) from exc
         return self._unchallenged(document, endpoint)
 
     async def _direct(self, url: str, endpoint: str) -> BandcampDocument:
@@ -181,6 +193,7 @@ class BandcampHttpClient:
         request = self._http.build_request("GET", url)
         seen = {request.url}
         for _ in range(MAX_REDIRECTS + 1):
+            await self._check(str(request.url))
             await self._bucket.acquire()
             self._requests += 1
             response = await self._http.send(request, follow_redirects=False)
@@ -194,6 +207,12 @@ class BandcampHttpClient:
         raise BandcampRedirectError(
             f"{url} redirects in a loop (accounts on their own domain do this)"
         )
+
+    async def _check(self, url: str) -> None:
+        try:
+            await check_public(url, self._resolve)
+        except OSError as exc:  # retried like any other failure to reach the host
+            raise httpx.ConnectError(f"cannot resolve the host of {url!r}") from exc
 
     def _document(self, response: httpx.Response) -> BandcampDocument:
         content_type = response.headers.get("content-type", "")

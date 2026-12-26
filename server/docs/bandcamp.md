@@ -66,6 +66,11 @@ under `server/src/`, and `tests/` is `server/tests/` or the tests of the library
   when a listing is paginated, and refuses a page that links to releases without readable item
   data instead of recording an empty listing. A release page without `data-tralbum` falls back
   to `data-embed` plus JSON-LD (metadata, date, label, UPC, tags and tracks when present).
+- Only public web servers are asked (`guard.py`), since an address may come from anybody: `https`,
+  a host name that resolves to public addresses alone, no port and no credentials. Every redirect is
+  checked before it is followed. Custom domains are allowed, so there is no list of hosts. An `http://`
+  URL is refused. The host is resolved again by the HTTP client, so a name that changes its address
+  in between would pass; TRAWL follows redirects itself, so only where it ended up is checked.
 - `UYECAT_BANDCAMP_*` settings (rate, timeout, retry ceiling, raw payloads, `user_agent`,
   `cookies`, `trawl_url`, `trawl_timeout`). An empty `user_agent` uses a browser-like default,
   because Bandcamp redirects a plain client back and forth between an account's own domain and
