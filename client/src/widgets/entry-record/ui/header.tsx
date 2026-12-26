@@ -2,12 +2,36 @@ import type { ReactNode } from 'react';
 
 import { DiscogsNote, formerWords, libraryWords, LoadLink } from '@/entities/collection';
 import type { EntryDetail, EntryKind } from '@/entities/collection';
+import { artistContext, PlayButton, spotifyId } from '@/entities/playback';
 import { formatMoment } from '@/shared/lib/time';
 import { sourceName } from '@/shared/ui';
 
 import { prefillOfAll } from '../model/prefill';
 
 import styles from './entry-record.module.css';
+
+/** Spotify plays the popular tracks of an artist; it has nothing of the kind for a label. */
+function PlayArtist({ detail }: { readonly detail: EntryDetail }): ReactNode {
+  const { entry, links } = detail;
+  const id = links
+    .filter((link) => link.kind === 'artist' && link.status !== 'pending')
+    .map(({ key }) => spotifyId(key))
+    .find((found) => found !== null);
+  if (id === undefined || entry.id === null) {
+    return null;
+  }
+  return (
+    <p>
+      <PlayButton
+        request={{ context: artistContext(id), page: `/artists/${String(entry.id)}` }}
+        label={`Play popular tracks of ${entry.name}`}
+        size="md"
+      >
+        Play popular tracks
+      </PlayButton>
+    </p>
+  );
+}
 
 /** The name, the pages of the sources, what the library has of it and the way to load the rest. */
 export function RecordHeader({
@@ -38,6 +62,7 @@ export function RecordHeader({
           ))}
         </ul>
       )}
+      <PlayArtist detail={detail} />
       <p>
         {libraryWords(library)}
         {former !== null && <span className={styles.note}> {former}.</span>}

@@ -2,9 +2,12 @@ import type { ReactNode } from 'react';
 
 import { TrackLink } from '@/entities/collection';
 import type { LibraryTrack } from '@/entities/library';
+import { PlayButton } from '@/entities/playback';
 import { formatLength, formatMoment } from '@/shared/lib/time';
 import { DataTable } from '@/shared/ui';
 import type { DataTableColumn } from '@/shared/ui';
+
+import { playFrom } from './play';
 
 import styles from './library-tracks.module.css';
 
@@ -48,20 +51,37 @@ const PLACE: DataTableColumn<LibraryTrack> = {
   cell: ({ position }) => (position === null ? '' : position + 1),
 };
 
-/** Tracks of the library: the saved ones, or with `ordered` those of a playlist in its order. */
+function playColumn(
+  tracks: readonly LibraryTrack[],
+  playlist: string | undefined,
+): DataTableColumn<LibraryTrack> {
+  return {
+    id: 'play',
+    header: 'Play',
+    cell: (track) => (
+      <PlayButton request={playFrom(track, tracks, playlist)} label={`Play ${track.title}`} />
+    ),
+  };
+}
+
+/** Tracks of the library: the saved ones, or with `playlist` those of it in its order. */
 export function LibraryTracks({
   label,
   tracks,
-  ordered = false,
+  playlist,
 }: {
   readonly label: string;
   readonly tracks: readonly LibraryTrack[];
-  readonly ordered?: boolean | undefined;
+  /** The id of the playlist at Spotify. */
+  readonly playlist?: string | undefined;
 }): ReactNode {
   return (
     <DataTable
       label={label}
-      columns={ordered ? [PLACE, ...COLUMNS] : COLUMNS}
+      columns={[
+        playColumn(tracks, playlist),
+        ...(playlist === undefined ? COLUMNS : [PLACE, ...COLUMNS]),
+      ]}
       rows={tracks}
       // A playlist may hold a track twice; its place tells the two apart.
       rowKey={(track) => `${track.spotify_id} ${String(track.position)}`}

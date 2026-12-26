@@ -3,8 +3,11 @@ import type { ReactNode } from 'react';
 
 import { DiscogsNote, EntryLink, RELEASE_TYPES } from '@/entities/collection';
 import type { Edition, EntryKind, Named, ReleaseDetail } from '@/entities/collection';
+import { ElsewhereLink, PlayButton } from '@/entities/playback';
 import { formatCount, formatMoment } from '@/shared/lib/time';
 import { Cover, sourceName } from '@/shared/ui';
+
+import { bandcampUrl, playOfRelease } from '../model/play';
 
 import styles from './release-page.module.css';
 
@@ -57,6 +60,26 @@ function LabelsAndGuests({ detail }: { readonly detail: ReleaseDetail }): ReactN
   );
 }
 
+function Listen({ detail }: { readonly detail: ReleaseDetail }): ReactNode {
+  const { release, editions } = detail;
+  const request = playOfRelease(release.id, editions);
+  if (request !== null) {
+    return (
+      <p>
+        <PlayButton request={request} label={`Play ${release.title}`} size="md">
+          Play
+        </PlayButton>
+      </p>
+    );
+  }
+  const url = bandcampUrl(editions);
+  return url === null ? null : (
+    <p>
+      <ElsewhereLink href={url} source="Bandcamp" className={styles.action} />
+    </p>
+  );
+}
+
 /** What the release is, whose, and where it is known from. */
 export function ReleaseHeader({ detail }: { readonly detail: ReleaseDetail }): ReactNode {
   const { release, editions } = detail;
@@ -72,6 +95,7 @@ export function ReleaseHeader({ detail }: { readonly detail: ReleaseDetail }): R
             <Names kind="artist" found={release.artists} />
           </p>
         )}
+        <Listen detail={detail} />
         <DiscogsNote at={release.discogs_fetched_at} />
         <p className={styles.note}>
           {[

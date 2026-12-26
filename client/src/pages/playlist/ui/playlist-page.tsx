@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { LoadLink } from '@/entities/collection';
 import { libraryQueries, useLibraryRepository } from '@/entities/library';
 import type { Playlist } from '@/entities/library';
+import { PlayButton, playlistContext } from '@/entities/playback';
 import { isApiError } from '@/shared/api';
 import { AppLink } from '@/shared/lib/navigation';
 import { formatCount } from '@/shared/lib/time';
@@ -31,6 +32,18 @@ function Header({ playlist }: { readonly playlist: Playlist }): ReactNode {
               ? 'The newest version is stored'
               : 'The newest version is not stored'}
           </Status>
+        </p>
+        <p>
+          <PlayButton
+            request={{
+              context: playlistContext(spotify_id),
+              page: `/library/playlists/${encodeURIComponent(spotify_id)}`,
+            }}
+            label={`Play ${name}`}
+            size="md"
+          >
+            Play
+          </PlayButton>
         </p>
         <p>
           <a href={address} target="_blank" rel="noreferrer">
@@ -73,7 +86,7 @@ function Tracks({ id }: { readonly id: string }): ReactNode {
             <p className={styles.empty}>No tracks of it are stored.</p>
           ) : (
             <>
-              <LibraryTracks label="Tracks of the playlist" tracks={tracks} ordered />
+              <LibraryTracks label="Tracks of the playlist" tracks={tracks} playlist={id} />
               <LoadMore query={list} />
             </>
           )

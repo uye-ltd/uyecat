@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import { EntryLink, LoadLink, ReleaseLink } from '@/entities/collection';
 import { libraryQueries, useLibraryRepository } from '@/entities/library';
 import type { FollowedArtist, Playlist, SavedAlbum } from '@/entities/library';
+import { albumContext, artistContext, PlayButton, playlistContext } from '@/entities/playback';
 import { AppLink } from '@/shared/lib/navigation';
 import { formatCount, formatMoment } from '@/shared/lib/time';
 import { Cover, DataTable, LoadMore, QueryView } from '@/shared/ui';
@@ -23,6 +24,19 @@ const notCollected = ({ releases_stored, collected_at }: FollowedArtist) =>
   releases_stored === 0 && collected_at === null;
 
 const ARTISTS: readonly DataTableColumn<FollowedArtist>[] = [
+  {
+    id: 'play',
+    header: 'Play',
+    cell: ({ spotify_id, artist_id, name }) => (
+      <PlayButton
+        request={{
+          context: artistContext(spotify_id),
+          page: artist_id === null ? '/library' : `/artists/${String(artist_id)}`,
+        }}
+        label={`Play popular tracks of ${name}`}
+      />
+    ),
+  },
   {
     id: 'name',
     header: 'Name',
@@ -73,6 +87,19 @@ const ARTISTS: readonly DataTableColumn<FollowedArtist>[] = [
 
 const ALBUMS: readonly DataTableColumn<SavedAlbum>[] = [
   {
+    id: 'play',
+    header: 'Play',
+    cell: ({ spotify_id, group_id, title }) => (
+      <PlayButton
+        request={{
+          context: albumContext(spotify_id),
+          page: group_id === null ? '/library?view=albums' : `/releases/${String(group_id)}`,
+        }}
+        label={`Play ${title}`}
+      />
+    ),
+  },
+  {
     id: 'cover',
     header: 'Cover',
     cell: ({ cover_url, title }) => <Cover src={cover_url} of={title} />,
@@ -109,6 +136,19 @@ const stored = ({ tracks_stored, total_tracks, items_current }: Playlist) =>
   `${formatCount(tracks_stored)} of ${formatCount(total_tracks)}${items_current ? '' : ', out of date'}`;
 
 const PLAYLISTS: readonly DataTableColumn<Playlist>[] = [
+  {
+    id: 'play',
+    header: 'Play',
+    cell: ({ spotify_id, name }) => (
+      <PlayButton
+        request={{
+          context: playlistContext(spotify_id),
+          page: `/library/playlists/${encodeURIComponent(spotify_id)}`,
+        }}
+        label={`Play ${name}`}
+      />
+    ),
+  },
   {
     id: 'cover',
     header: 'Cover',

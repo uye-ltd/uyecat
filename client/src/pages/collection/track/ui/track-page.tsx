@@ -13,6 +13,7 @@ import {
   useCollectionRepository,
 } from '@/entities/collection';
 import type { TrackDetail } from '@/entities/collection';
+import { ElsewhereLink, PlayButton, spotifyId, trackUri } from '@/entities/playback';
 import { isApiError } from '@/shared/api';
 import { formatLength, formatMoment } from '@/shared/lib/time';
 import { Cover, DataTable, Panel, QueryView, sourceName } from '@/shared/ui';
@@ -69,6 +70,35 @@ const APPEARANCES: readonly DataTableColumn<Appearance>[] = [
   },
 ];
 
+function Listen({ detail }: { readonly detail: TrackDetail }): ReactNode {
+  const { track, sources } = detail;
+  const id = sources.map(({ key }) => spotifyId(key)).find((found) => found !== null);
+  if (id !== undefined) {
+    const uri = trackUri(id);
+    return (
+      <p>
+        <PlayButton
+          request={{
+            uris: [uri],
+            page: `/tracks/${String(track.id)}`,
+            trackPages: { [uri]: `/tracks/${String(track.id)}` },
+          }}
+          label={`Play ${track.title}`}
+          size="md"
+        >
+          Play
+        </PlayButton>
+      </p>
+    );
+  }
+  const url = sources.find(({ key, url }) => key.startsWith('bandcamp:') && url !== null)?.url;
+  return url === undefined || url === null ? null : (
+    <p>
+      <ElsewhereLink href={url} source="Bandcamp" className={styles.inline} />
+    </p>
+  );
+}
+
 function Header({ detail }: { readonly detail: TrackDetail }): ReactNode {
   const { track, artist_entries, tags, labels } = detail;
   const facts = [
@@ -95,6 +125,7 @@ function Header({ detail }: { readonly detail: TrackDetail }): ReactNode {
             ))}
       </p>
       <p className={styles.note}>{facts.filter(Boolean).join(' · ')}</p>
+      <Listen detail={detail} />
       {labels.length > 0 && <p>Labels: {labels.join(', ')}</p>}
       {tags.length > 0 && <p>Tags: {tags.join(', ')}</p>}
       <p className={styles.note}>In the catalog since {formatMoment(track.added_at)}</p>

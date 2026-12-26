@@ -3,10 +3,14 @@ import type { ReactNode } from 'react';
 
 import { DiscogsNote, EntryLink, LoadLink, TrackLink } from '@/entities/collection';
 import type { Edition, EditionRecord, Release, SourceId } from '@/entities/collection';
+import { PlayButton, trackUri } from '@/entities/playback';
+import type { PlayRequest } from '@/entities/playback';
 import { AppLink } from '@/shared/lib/navigation';
 import { formatLength, formatMoment } from '@/shared/lib/time';
 import { Cover, DataTable, sourceName } from '@/shared/ui';
 import type { DataTableColumn } from '@/shared/ui';
+
+import { playOfRecord } from '../model/play';
 
 import styles from './release-page.module.css';
 
@@ -78,6 +82,20 @@ function columns(release: Release): DataTableColumn<Track>[] {
   ];
 }
 
+function playColumn(request: PlayRequest): DataTableColumn<Track> {
+  return {
+    id: 'play',
+    header: 'Play',
+    cell: ({ spotify_id, title }) =>
+      spotify_id === null ? null : (
+        <PlayButton
+          request={{ ...request, offset: trackUri(spotify_id) }}
+          label={`Play ${title}`}
+        />
+      ),
+  };
+}
+
 /** What is said of a record with no tracks, with the job that would load them. */
 function NoTracks({
   record,
@@ -123,6 +141,7 @@ function SourceRecordOf({
 }): ReactNode {
   const source = sourceOf(record.key);
   const name = sourceName(source);
+  const request = playOfRecord(release.id, record);
   return (
     <section aria-label={`${name} ${record.key}`}>
       <div className={styles.record}>
@@ -130,11 +149,16 @@ function SourceRecordOf({
           {record.url === null ? (
             name
           ) : (
-            <a href={record.url} target="_blank" rel="noreferrer">
+            <a href={record.url} target="_blank" rel="noreferrer" className={styles.inline}>
               {name}
             </a>
           )}
         </h3>
+        {request !== null && (
+          <PlayButton request={request} label={`Play this edition, ${record.key}`}>
+            Play this edition
+          </PlayButton>
+        )}
         <p className={styles.note}>
           {record.fetched_at === null
             ? 'Not fetched by itself: known from listings'
@@ -146,7 +170,7 @@ function SourceRecordOf({
       ) : (
         <DataTable
           label={`Tracks of ${record.key}`}
-          columns={columns(release)}
+          columns={request === null ? columns(release) : [playColumn(request), ...columns(release)]}
           rows={record.tracks}
           rowKey={(track) => track.position}
         />
