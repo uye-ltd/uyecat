@@ -50,6 +50,45 @@ services:
       migrate:
         condition: service_completed_successfully
 
+  # The HTTP API, behind the client. Without a Keycloak realm in server/.env it lets nobody in; for a
+  # local demo user set UYECAT_API_ENVIRONMENT=development and UYECAT_API_DEV_USER=demo in the shell.
+  server:
+    <<: *app
+    environment:
+      <<: *environment
+      # `migrate` has done it; a URL in .env points at the host's database.
+      UYECAT_DB_MIGRATION_URL: ""
+      UYECAT_API_HOST: 0.0.0.0
+      UYECAT_API_ALLOWED_HOSTS: ${UYECAT_API_ALLOWED_HOSTS:-server}
+      UYECAT_API_ENVIRONMENT: ${UYECAT_API_ENVIRONMENT:-production}
+      UYECAT_API_DEV_USER: ${UYECAT_API_DEV_USER:-}
+    command: ["serve"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8040/live', timeout=2)"]
+      interval: 5s
+      start_period: 30s
+      retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  # The web interface, on http://127.0.0.1:8042; it passes /api and /auth on to the server.
+  client:
+    image: uyecat-client:local
+    build:
+      context: client
+    ports:
+      - "127.0.0.1:${UYECAT_CLIENT_PORT:-8042}:8080"
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+
   # Runs the job queue. It spends the Spotify quota of the app, so it starts only when asked to:
   # docker compose --profile worker up -d worker
   worker:

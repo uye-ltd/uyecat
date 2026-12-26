@@ -1,0 +1,52 @@
+#!/bin/sh
+# Sourced by the nginx entrypoint before templates are rendered.
+# Writes /config.js from the APP_* settings in the schema and exports CSP_CONNECT_SRC for nginx.
+set -eu
+
+config_dir=${RUNTIME_CONFIG_DIR:-/tmp/runtime-config}
+# NGINX_ENVSUBST_OUTPUT_DIR must exist before 20-envsubst-on-templates.sh runs.
+mkdir -p "$config_dir" "$NGINX_ENVSUBST_OUTPUT_DIR"
+
+# The value goes into the CSP, so only an origin with a port in 1-65535 is accepted; same rule as
+# src/shared/config/schema.ts.
+if ! awk 'BEGIN {
+  value = ENVIRON["APP_API_BASE_URL"]
+  if (value == "") exit 0
+  if (value !~ "^https?://([A-Za-z0-9.-]+|\\[[0-9A-Fa-f:.]+\\])(:[0-9]+)?/?$") exit 1
+  port = value
+  sub(/\/$/, "", port)
+  if (port !~ /:[0-9]+$/) exit 0
+  sub(/.*:/, "", port)
+  exit !(port + 0 >= 1 && port + 0 <= 65535)
+}'; then
+  echo "APP_API_BASE_URL must be empty or an http(s) origin with a port in 1-65535 and no path, query, or fragment" >&2
+  exit 1
+fi
+
+# Only the settings declared in src/shared/config/schema.ts, sorted like scripts/runtime-config.ts;
+# other APP_* variables never reach the browser. Unset names are skipped. Values come from ENVIRON,
+# so newlines survive, and are escaped like JSON.stringify with `<` encoded for the script context.
+json=$(printf '%s\n' APP_API_BASE_URL APP_ENABLE_MOCKS APP_LOG_FORMAT APP_LOG_LEVEL | awk '
+  BEGIN {
+    for (i = 1; i < 32; i++) escape[sprintf("%c", i)] = sprintf("\\u%04x", i)
+    escape["\b"] = "\\b"; escape["\t"] = "\\t"; escape["\n"] = "\\n"
+    escape["\f"] = "\\f"; escape["\r"] = "\\r"
+    escape["\\"] = "\\\\"; escape["\""] = "\\\""; escape["<"] = "\\u003c"
+  }
+  $0 in ENVIRON {
+    value = ENVIRON[$0]
+    encoded = ""
+    for (i = 1; i <= length(value); i++) {
+      char = substr(value, i, 1)
+      encoded = encoded (char in escape ? escape[char] : char)
+    }
+    printf "%s\"%s\":\"%s\"", separator, substr($0, 5), encoded
+    separator = ","
+  }
+')
+printf 'window.__APP_CONFIG__ = {%s};\n' "$json" > "$config_dir/config.js"
+
+# The browser may call the configured API origin in addition to the page origin.
+api_base_url=${APP_API_BASE_URL:-}
+CSP_CONNECT_SRC="'self'${api_base_url:+ ${api_base_url%/}}"
+export CSP_CONNECT_SRC

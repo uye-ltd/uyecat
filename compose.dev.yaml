@@ -1,7 +1,10 @@
-# The API with hot reload and a database of its own, apart from the one of compose.yaml:
+# The API and the client with hot reload and a database of its own, apart from the one of
+# compose.yaml:
 #   docker compose -f compose.dev.yaml up --build
-# FastAPI http://127.0.0.1:8040 (/docs; sign in as the demo user at /auth/login).
-# The sources are mounted read-only and the server restarts on every change. The keys of the
+# Vite http://127.0.0.1:8041 (sign in as the demo user with the button), FastAPI
+# http://127.0.0.1:8040 (/docs).
+# The sources are mounted read-only: the server restarts and Vite updates the page on every change.
+# The keys of the
 # sources come from server/.env. The worker spends the quota those share with every other run, so it
 # starts only when asked to:
 #   docker compose -f compose.dev.yaml --profile worker up --build
@@ -55,6 +58,8 @@ services:
       UYECAT_DB_MIGRATION_URL: postgresql+asyncpg://uyecat:uyecat@postgres:5432/uyecat
       UYECAT_API_ENVIRONMENT: development
       UYECAT_API_DEV_USER: ${UYECAT_API_DEV_USER:-demo}
+      # The name Vite asks the server by.
+      UYECAT_API_ALLOWED_HOSTS: server
     command: ["serve", "--host", "0.0.0.0", "--port", "8040", "--reload"]
     ports:
       - "127.0.0.1:8040:8040"
@@ -65,6 +70,31 @@ services:
       retries: 10
     depends_on:
       postgres:
+        condition: service_healthy
+
+  client:
+    image: uyecat-client-dev:local
+    build:
+      context: client
+      target: development
+    environment:
+      DEV_API_PROXY_TARGET: http://server:8040
+    ports:
+      - "127.0.0.1:8041:8041"
+    volumes:
+      - ./client/index.html:/app/index.html:ro
+      - ./client/nginx:/app/nginx:ro
+      - ./client/public:/app/public:ro
+      - ./client/scripts:/app/scripts:ro
+      - ./client/src:/app/src:ro
+      - ./client/vite.config.ts:/app/vite.config.ts:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8041/"]
+      interval: 3s
+      start_period: 30s
+      retries: 10
+    depends_on:
+      server:
         condition: service_healthy
 
   worker:

@@ -1,0 +1,85 @@
+# Rendered by the nginx entrypoint (envsubst) into /tmp/nginx/default.conf.
+# Forwarding headers from the gateway are kept; the fallbacks apply to direct access.
+map $http_x_request_id $uye_request_id {
+    default $http_x_request_id;
+    "" $request_id;
+}
+
+map $http_x_forwarded_proto $uye_forwarded_proto {
+    default $http_x_forwarded_proto;
+    "" $scheme;
+}
+
+server {
+    listen 8080;
+    listen [::]:8080;
+    server_name _;
+    server_tokens off;
+
+    root /usr/share/nginx/html;
+    index index.html;
+    charset utf-8;
+
+    gzip on;
+    gzip_vary on;
+    gzip_types text/css application/javascript application/json image/svg+xml;
+
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Runtime configuration written at container start.
+    location = /config.js {
+        alias /tmp/runtime-config/config.js;
+        default_type text/javascript;
+        add_header Cache-Control "no-store" always;
+        include /tmp/nginx/snippets/security-headers.conf;
+    }
+
+    # Resolve the upstream per request (Docker DNS), so nginx starts without the server and follows
+    # its IP changes. A variable in proxy_pass sends the original URI, query included, unchanged.
+    resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
+    resolver_timeout 2s;
+    proxy_connect_timeout 3s;
+    set $api_upstream ${API_UPSTREAM};
+
+    # In production the gateway takes /auth/ and /api/ first; /auth/ here serves a local server.
+    location ~ ^/(api|auth)/ {
+        include /tmp/nginx/snippets/proxy-headers.conf;
+        proxy_pass $api_upstream;
+    }
+
+    location ~ ^/(live|ready)$ {
+        include /tmp/nginx/snippets/proxy-headers.conf;
+        proxy_pass $api_upstream;
+    }
+
+    # Internal to the container network; without this the SPA shell would answer 200.
+    location ~ ^/(internal|metrics)(/|$) {
+        return 404;
+    }
+
+    # Content-hashed bundles never change.
+    location ^~ /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        include /tmp/nginx/snippets/security-headers.conf;
+    }
+
+    # A missing static file is a 404, not the SPA fallback. Other paths, including ones with dots
+    # (`/reports/v1.2`, `/users/a@example.com`), are client-side routes.
+    location ~* \.(?:html|js|mjs|css|map|json|txt|xml|webmanifest|svg|png|jpe?g|gif|webp|avif|ico|woff2?|ttf)$ {
+        try_files $uri =404;
+        add_header Cache-Control "no-cache" always;
+        include /tmp/nginx/snippets/security-headers.conf;
+    }
+
+    # Client-side routes fall back to index.html, which must always be revalidated.
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache" always;
+        include /tmp/nginx/snippets/security-headers.conf;
+    }
+}
