@@ -1,0 +1,16 @@
+.title {
+  font-weight: var(--weight-strong);
+  white-space: normal;
+}
+
+.phone {
+  display: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+@media (width <= 31.25rem) {
+  .phone {
+    display: block;
+  }
+}

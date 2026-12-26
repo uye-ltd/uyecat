@@ -138,7 +138,9 @@ function Form({
   readonly prefill: Prefill | undefined;
   readonly onCreated: (job: Job) => void;
 }): ReactNode {
-  const [draft, setDraft] = useState(() => (prefill ? draftOf(prefill) : EMPTY_DRAFT));
+  const [draft, setDraft] = useState(() =>
+    prefill ? draftOf(prefill, specOf(goals, prefill.goal)) : EMPTY_DRAFT,
+  );
   const spec = specOf(goals, draft.goal);
   const preview = usePreview(draft, spec, stillKnown(draft, prefill));
   usePreviewAtOnce(prefill !== undefined && spec !== undefined, preview.run);

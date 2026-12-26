@@ -7,9 +7,11 @@ import {
   DiscogsNote,
   EntryLink,
   RELEASE_TYPES,
+  ReleaseLink,
   useCollectionRepository,
 } from '@/entities/collection';
-import type { Release, ReleaseQuery } from '@/entities/collection';
+import type { Release, ReleaseQuery, ReleaseSort } from '@/entities/collection';
+import { formatMoment } from '@/shared/lib/time';
 import { DataTable, LoadMore, QueryView, sourceName } from '@/shared/ui';
 import type { DataTableColumn } from '@/shared/ui';
 
@@ -27,45 +29,68 @@ function Artists({ release }: { readonly release: Release }): ReactNode {
   ));
 }
 
-const COLUMNS: readonly DataTableColumn<Release>[] = [
-  {
-    id: 'year',
-    header: 'Year',
-    sorted: 'descending',
-    cell: ({ year }) => year ?? '–',
-  },
-  {
-    // Releases have no page yet: a title is not a link.
-    id: 'title',
-    header: 'Title',
-    cell: (release) => (
-      <>
-        <span className={styles.title}>{release.title}</span>
-        <span className={styles.phone}>
-          {RELEASE_TYPES[release.type]} · {release.sources.map(sourceName).join(', ')}
-        </span>
-        <DiscogsNote at={release.discogs_fetched_at} />
-      </>
-    ),
-  },
-  { id: 'type', header: 'Type', optional: true, cell: ({ type }) => RELEASE_TYPES[type] },
-  {
-    id: 'artists',
-    header: 'Artists',
-    optional: true,
-    cell: (release) => <Artists release={release} />,
-  },
-  { id: 'editions', header: 'Editions', numeric: true, optional: true, cell: (r) => r.editions },
-  {
-    id: 'sources',
-    header: 'Sources',
-    optional: true,
-    cell: ({ sources }) => sources.map(sourceName).join(', '),
-  },
-  { id: 'saved', header: 'Saved', optional: true, cell: ({ saved }) => (saved ? 'Saved' : '') },
-];
+function columns(sort: ReleaseSort): DataTableColumn<Release>[] {
+  return [
+    {
+      id: 'year',
+      header: 'Year',
+      sorted: sort === 'year' ? 'descending' : undefined,
+      cell: ({ year }) => year ?? '–',
+    },
+    {
+      id: 'title',
+      header: 'Title',
+      sorted: sort === 'name' ? 'ascending' : undefined,
+      cell: (release) => (
+        <>
+          <ReleaseLink id={release.id} className={styles.title}>
+            {release.title}
+          </ReleaseLink>
+          <span className={styles.phone}>
+            {[
+              RELEASE_TYPES[release.type],
+              release.artists.map(({ name }) => name).join(', '),
+              release.sources.map(sourceName).join(', '),
+              ...(release.saved ? ['Saved'] : []),
+            ].join(' · ')}
+          </span>
+          <DiscogsNote at={release.discogs_fetched_at} />
+        </>
+      ),
+    },
+    { id: 'type', header: 'Type', optional: true, cell: ({ type }) => RELEASE_TYPES[type] },
+    {
+      id: 'artists',
+      header: 'Artists',
+      optional: true,
+      cell: (release) => <Artists release={release} />,
+    },
+    { id: 'editions', header: 'Editions', numeric: true, optional: true, cell: (r) => r.editions },
+    {
+      id: 'sources',
+      header: 'Sources',
+      optional: true,
+      cell: ({ sources }) => sources.map(sourceName).join(', '),
+    },
+    { id: 'saved', header: 'Saved', optional: true, cell: ({ saved }) => (saved ? 'Saved' : '') },
+    ...(sort === 'added'
+      ? [
+          {
+            id: 'added',
+            header: 'Added',
+            numeric: true,
+            optional: true,
+            sorted: 'descending' as const,
+            cell: ({ added_at }: Release) => (
+              <time dateTime={added_at}>{formatMoment(added_at)}</time>
+            ),
+          },
+        ]
+      : []),
+  ];
+}
 
-/** The releases of one artist or label, the latest year first, a page at a time. */
+/** Releases a page at a time: all of them, or those of one artist or label. */
 export function ReleaseList({
   query,
   label,
@@ -75,7 +100,7 @@ export function ReleaseList({
   /** Names the table. */
   readonly label: string;
   /** What is said when there is none. */
-  readonly empty: string;
+  readonly empty: ReactNode;
 }): ReactNode {
   const list = useInfiniteQuery(collectionQueries.releases(useCollectionRepository(), query));
   return (
@@ -90,12 +115,12 @@ export function ReleaseList({
     >
       {(releases) =>
         releases.length === 0 ? (
-          <p className={styles.empty}>{empty}</p>
+          <div className={styles.empty}>{empty}</div>
         ) : (
           <>
             <DataTable
               label={label}
-              columns={COLUMNS}
+              columns={columns(query.sort ?? 'year')}
               rows={releases}
               rowKey={(release) => release.id}
             />

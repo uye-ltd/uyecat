@@ -2,24 +2,51 @@ import {
   artistsCollaborators,
   artistsList,
   artistsShow,
+  isApiError,
   labelsArtists,
   labelsList,
   labelsShow,
   recordsEntry,
+  recordsRaw,
   releasesList,
+  releasesShow,
   searchFind,
   statisticsShow,
+  tracksList,
+  tracksShow,
 } from '@/shared/api';
 import type { ApiClient } from '@/shared/api';
 
-import type { CollectionRepository } from '../model/collection';
+import type { CollectionRepository, ReleaseQuery } from '../model/collection';
 
 const PAGE = 50;
 
 /** A cursor as a query takes it: left out for the first page. */
 const after = (cursor: string | null) => (cursor === null ? {} : { cursor });
 
-/** Collection repository backed by `/api/v1`: artists, labels, releases, search and statistics. */
+/** The parameters given, without those that are not. */
+const given = <Params extends object>(params: Params) =>
+  Object.fromEntries(Object.entries(params).filter(([, value]) => value !== undefined)) as {
+    [Key in keyof Params]?: Exclude<Params[Key], undefined>;
+  };
+
+function releaseParams(query: ReleaseQuery) {
+  const { artistId, labelId, savedBefore, yearFrom, yearTo, sort = 'year', ...same } = query;
+  return {
+    sort,
+    limit: PAGE,
+    ...given({
+      ...same,
+      artist_id: artistId,
+      label_id: labelId,
+      saved_before: savedBefore,
+      year_from: yearFrom,
+      year_to: yearTo,
+    }),
+  };
+}
+
+/** Collection repository backed by `/api/v1`: artists, labels, releases, tracks, records, search and statistics. */
 export function createHttpCollectionRepository(client: ApiClient): CollectionRepository {
   const options = { client, throwOnError: true } as const;
   return {
@@ -48,21 +75,29 @@ export function createHttpCollectionRepository(client: ApiClient): CollectionRep
       kind === 'artist'
         ? (await artistsShow({ ...options, path: { artist_id: id } })).data
         : (await labelsShow({ ...options, path: { label_id: id } })).data,
-    releases: async ({ artistId, labelId, role, type }, cursor) =>
+    releases: async (query, cursor) =>
+      (await releasesList({ ...options, query: { ...releaseParams(query), ...after(cursor) } }))
+        .data,
+    release: async (id) => (await releasesShow({ ...options, path: { group_id: id } })).data,
+    tracks: async (q, cursor) =>
       (
-        await releasesList({
+        await tracksList({
           ...options,
-          query: {
-            sort: 'year',
-            limit: PAGE,
-            ...(artistId === undefined ? {} : { artist_id: artistId }),
-            ...(labelId === undefined ? {} : { label_id: labelId }),
-            ...(role === undefined ? {} : { role }),
-            ...(type === undefined ? {} : { type }),
-            ...after(cursor),
-          },
+          query: { limit: PAGE, ...(q === undefined ? {} : { q }), ...after(cursor) },
         })
       ).data,
+    track: async (id) => (await tracksShow({ ...options, path: { track_id: id } })).data,
+    // With nothing stored of a record the API answers 404; to the interface that is an empty list.
+    raw: async (kind, key) => {
+      try {
+        return (await recordsRaw({ ...options, query: { kind, key } })).data.items;
+      } catch (error) {
+        if (isApiError(error, 404)) {
+          return [];
+        }
+        throw error;
+      }
+    },
     collaborators: async (artistId, cursor) =>
       (
         await artistsCollaborators({

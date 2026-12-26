@@ -38,3 +38,19 @@ export function formerWords(relation: LibraryRelation): string | null {
   );
   return found.length === 0 ? null : `Earlier: ${found.join(', ')}`;
 }
+
+const METHODS: Readonly<Record<string, string>> = {
+  origin: 'The entry started from it',
+  decision: 'Joined by your decision',
+  barcode: 'Matched by barcode',
+  shared_release: 'Matched by a shared release',
+  shared_titles: 'Matched by shared titles',
+  artist_title_year: 'Matched by artist, title and year',
+  name: 'Matched by name',
+  isrc: 'Matched by ISRC',
+  artist_title_duration: 'Matched by artist, title and length',
+};
+
+/** How a source record came to be part of an entry. */
+export const matchWords = (method: string): string =>
+  METHODS[method] ?? `Matched by ${method.replaceAll('_', ' ')}`;

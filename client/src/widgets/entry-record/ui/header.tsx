@@ -1,13 +1,11 @@
 import type { ReactNode } from 'react';
 
-import { DiscogsNote, formerWords, libraryWords } from '@/entities/collection';
+import { DiscogsNote, formerWords, libraryWords, LoadLink } from '@/entities/collection';
 import type { EntryDetail, EntryKind } from '@/entities/collection';
 import { formatMoment } from '@/shared/lib/time';
 import { sourceName } from '@/shared/ui';
 
 import { prefillOfAll } from '../model/prefill';
-
-import { LoadLink } from './load-link';
 
 import styles from './entry-record.module.css';
 

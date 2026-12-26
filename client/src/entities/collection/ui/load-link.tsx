@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 
-import type { Prefill } from '@/entities/collection';
 import { AppLink } from '@/shared/lib/navigation';
+
+import type { Prefill } from '../model/collection';
 
 /** The way to a job filled in as given; it is previewed there and started by the user. */
 export function LoadLink({

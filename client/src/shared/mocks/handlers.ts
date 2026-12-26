@@ -5,8 +5,10 @@ import type { Me } from '@/shared/api';
 import { createCatalogHandlers } from './catalog-handlers';
 import { createStatistics } from './collection-data';
 import { createJobHandlers, createJobStore } from './jobs-handlers';
+import { createLibraryHandlers } from './library-handlers';
 import { createOverview } from './overview-data';
 import { problem } from './problem';
+import { createRecordHandlers } from './records-handlers';
 
 const EDITOR: Me = { username: 'demo', roles: ['editor'] };
 
@@ -28,6 +30,8 @@ export function createHandlers(baseUrl = '') {
     http.get(`${api}/overview`, () => HttpResponse.json(createOverview(store.jobs))),
     http.get(`${api}/statistics`, () => HttpResponse.json(createStatistics())),
     ...createCatalogHandlers(api),
+    ...createRecordHandlers(api),
+    ...createLibraryHandlers(api),
     ...createJobHandlers(api, store),
   ];
 }

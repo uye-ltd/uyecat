@@ -12,7 +12,10 @@ import {
   createLabels,
 } from './catalog-data';
 import { createReleases } from './collection-data';
+import { page } from './page';
 import { problem } from './problem';
+import { createAllReleases } from './records-data';
+import { listReleases } from './records-handlers';
 
 const ORDERS: Readonly<Record<string, (a: EntryOut, b: EntryOut) => number>> = {
   name: (a, b) => a.entry.name.localeCompare(b.entry.name),
@@ -29,13 +32,6 @@ const inLibrary = ({ library }: EntryOut, asked: string) =>
     former:
       library.followed_before || library.saved_albums_before + library.saved_tracks_before > 0,
   })[asked] ?? false;
-
-/** A page of a list as the API gives it; the cursor is the place where the next one starts. */
-function page<Item>(items: readonly Item[], query: URLSearchParams) {
-  const from = Number(query.get('cursor') ?? 0);
-  const to = from + Number(query.get('limit') ?? 50);
-  return { items: items.slice(from, to), next_cursor: to < items.length ? String(to) : null };
-}
 
 function entries(all: readonly EntryOut[], request: Request) {
   const query = new URL(request.url).searchParams;
@@ -81,7 +77,12 @@ export function createCatalogHandlers(api: string) {
       const role = query.get('role') === 'appearance' ? 'appearance' : 'main';
       const type = query.get('type');
       if (query.get('artist_id') === null && query.get('label_id') === null) {
-        return HttpResponse.json({ items: createReleases(), next_cursor: null });
+        // The dashboard asks for the few added last; the list of releases asks for a page.
+        return HttpResponse.json(
+          query.get('limit') === '5'
+            ? { items: createReleases(), next_cursor: null }
+            : listReleases(createAllReleases(), query),
+        );
       }
       const found = createCatalogReleases(role).filter(
         (release) => type === null || release.type === type,
@@ -106,8 +107,9 @@ export function createCatalogHandlers(api: string) {
     // A key `source:old` stands for a record whose entry a rebuild has moved.
     http.get(`${api}/records/entry`, ({ request }) => {
       const query = new URL(request.url).searchParams;
+      const kind = query.get('kind');
       return query.get('key')?.endsWith(':old') === true
-        ? HttpResponse.json({ id: 1, kind: query.get('kind') })
+        ? HttpResponse.json({ id: kind === 'group' ? 101 : 1, kind })
         : missing();
     }),
   ];

@@ -123,8 +123,10 @@ interface Subject {
   readonly url: string;
 }
 
-export function draftOf({ goal, sources, query }: Prefill): Draft {
-  return { ...EMPTY_DRAFT, goal, sources, query };
+export function draftOf({ goal, sources, query }: Prefill, spec?: GoalSpec): Draft {
+  // A link names no depth: where the goal has them, it asks for the releases.
+  const depth = spec !== undefined && spec.depths.length > 0 ? 'releases' : null;
+  return { ...EMPTY_DRAFT, goal, sources, query, depth };
 }
 
 /** The confirmed subjects of a prefill as candidates of their sources. */

@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react';
 
+import { LoadLink } from '@/entities/collection';
 import type { Completeness } from '@/entities/collection';
 import { formatCount, formatMoment } from '@/shared/lib/time';
 import { Panel, sourceName, Status } from '@/shared/ui';
 import type { Tone } from '@/shared/ui';
-
-import { LoadLink } from './load-link';
 
 import styles from './entry-record.module.css';
 

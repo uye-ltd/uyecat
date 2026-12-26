@@ -1,6 +1,13 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 
-import type { CollectionRepository, EntryKind, EntryQuery, ReleaseQuery } from './collection';
+import type {
+  CollectionRepository,
+  EntryKind,
+  EntryQuery,
+  LookupKind,
+  RecordKind,
+  ReleaseQuery,
+} from './collection';
 
 // Pages that were read stay for a while, so that going back finds the list as it was left.
 const PAGES = { staleTime: 5 * 60_000, gcTime: 30 * 60_000 };
@@ -61,6 +68,40 @@ export const collectionQueries = {
       initialPageParam: null as string | null,
       getNextPageParam: nextPage,
       ...PAGES,
+    }),
+  release: (repository: CollectionRepository, id: number) =>
+    queryOptions({
+      queryKey: ['collection', 'release', id],
+      queryFn: () => repository.release(id),
+      ...PAGES,
+      staleTime: 30_000,
+    }),
+  tracks: (repository: CollectionRepository, q: string | undefined) =>
+    infiniteQueryOptions({
+      queryKey: ['collection', 'tracks', q ?? null],
+      queryFn: ({ pageParam }) => repository.tracks(q, pageParam),
+      initialPageParam: null as string | null,
+      getNextPageParam: nextPage,
+      ...PAGES,
+    }),
+  track: (repository: CollectionRepository, id: number) =>
+    queryOptions({
+      queryKey: ['collection', 'track', id],
+      queryFn: () => repository.track(id),
+      ...PAGES,
+      staleTime: 30_000,
+    }),
+  raw: (repository: CollectionRepository, kind: RecordKind, key: string) =>
+    queryOptions({
+      queryKey: ['collection', 'raw', kind, key],
+      queryFn: () => repository.raw(kind, key),
+      staleTime: 60_000,
+    }),
+  lookup: (repository: CollectionRepository, kind: LookupKind, key: string) =>
+    queryOptions({
+      queryKey: ['collection', 'lookup', kind, key],
+      queryFn: () => repository.lookup(kind, key),
+      retry: false,
     }),
   search: (repository: CollectionRepository, q: string, limit: number) =>
     queryOptions({
