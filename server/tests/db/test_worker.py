@@ -525,10 +525,16 @@ async def test_a_spent_quota_is_waited_for_also_by_the_next_worker(
     other = await context.manage.create(JobRequest(Goal.label_releases, (DISCOGS,), "", LABEL))
 
     async def goes_on() -> bool:
-        built = (await context.builds.show()).finished_at
-        return await state(other) is JobState.succeeded and built is not None
+        return await state(other) is JobState.succeeded
 
     await until(goes_on)
+    # A build of an empty catalog may have come before the releases, and the next one waits.
+    await context.builds.request()
+
+    async def built() -> bool:
+        return (await context.builds.show()).requested_at is None
+
+    await until(built)
     await stop(second)
     assert sources.spotify_requests() == refused
     # The catalog, too, was built with no more than the rights of the application.
