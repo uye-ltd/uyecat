@@ -1,0 +1,4 @@
+.link {
+  font-weight: var(--weight-strong);
+  text-underline-offset: 0.2em;
+}

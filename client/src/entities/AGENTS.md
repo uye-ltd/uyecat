@@ -1,0 +1,9 @@
+# entities layer
+
+Domain types, a repository port, its HTTP adapter and query options.
+
+- `model/`: types, the `<Entity>Repository` port with its context provider and hook, query keys and options. The wire models of the generated client are the domain types while nothing needs another shape.
+- `api/`: `createHttp<Entity>Repository(client)`, the only code that calls the SDK.
+- `session` reads `/api/v1/me`: 401 is a signed-out visitor, 403 an account without the role.
+- `overview` reads `/api/v1/overview` again after `poll_after_seconds`, not while the tab is hidden. A mutation that changes jobs or the build invalidates `overviewQueries`.
+- May import only shared, and other entities only through `@x`.

@@ -1,0 +1,22 @@
+.page {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.column {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+.column > .row {
+  padding: 0;
+}

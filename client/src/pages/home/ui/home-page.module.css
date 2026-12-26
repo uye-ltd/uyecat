@@ -1,0 +1,22 @@
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--width-side);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.column {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.stale {
+  margin-bottom: var(--space-3);
+}
+
+@media (width <= 62.5rem) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

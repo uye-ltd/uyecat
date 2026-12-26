@@ -1,0 +1,31 @@
+.empty {
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: grid;
+  grid-template-columns: var(--space-4) minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.glyph {
+  color: var(--color-danger);
+}
+
+.glyph[data-kind='failed_job'] {
+  color: var(--color-warning);
+}
