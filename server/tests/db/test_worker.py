@@ -428,6 +428,7 @@ async def test_a_scan_goes_on_where_a_killed_worker_left_it(
     context: JobsContext,
     session_factory: Factory,
     engine: AsyncEngine,
+    tmp_path: Path,
 ) -> None:
     sources, _ = server
     killed = Event()
@@ -465,7 +466,14 @@ async def test_a_scan_goes_on_where_a_killed_worker_left_it(
     sources.requests.clear()
     sources.before = lambda _: None
 
+    async def is_up() -> bool:
+        return (tmp_path / "alive").exists()
+
+    # What the killed worker left behind says nothing about the next one.
+    (tmp_path / "alive").unlink()
     second = await start()
+    # A worker that shows life has taken over the signals that stop it.
+    await until(is_up)
     # Nobody takes the step while the lease holds.
     await asyncio.sleep(1)
     assert sources.requests.total() == 0
