@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsc/node.tsbuildinfo",
+    "lib": ["es2024", "dom"],
+    "types": ["node"],
+    "paths": { "@/*": ["./src/*"] }
+  },
+  "include": [
+    "types",
+    "src/shared/config/schema.ts",
+    "src/shared/config/app-name.ts",
+    "*.config.ts",
+    "scripts",
+    "tests/scripts",
+    "tests/e2e"
+  ]
+}

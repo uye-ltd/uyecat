@@ -1,0 +1,21 @@
+# Wait a week before installing a newly published version (supply-chain protection).
+minimumReleaseAge: 10080
+
+# Dependencies allowed to run install scripts.
+allowBuilds:
+  esbuild: true
+  lefthook: true
+  unrs-resolver: true
+
+peerDependencyRules:
+  allowedVersions:
+    # Works with ESLint 10; the plugin has not widened its declared range yet.
+    eslint-plugin-jsx-a11y>eslint: '10'
+    tsconfck>typescript: '6'
+
+# Security floors for transitive dependencies: seroval ships with TanStack Router, the rest is
+# development tooling.
+overrides:
+  handlebars: '>=4.7.10'
+  seroval: '>=1.6.11'
+  'js-yaml@>=4.0.0 <4.3.2': '^4.3.2'

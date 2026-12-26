@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.cache/tsc/test.tsbuildinfo",
+    "noEmit": true,
+    "emitDeclarationOnly": false,
+    "types": ["vite/client", "node", "@testing-library/jest-dom/vitest"],
+    "paths": { "@/*": ["./src/*"], "@tests/*": ["./tests/*"] }
+  },
+  "references": [{ "path": "./tsconfig.app.json" }],
+  "include": ["tests/unit", "tests/support", "src/shared/config/global.d.ts"],
+  "exclude": []
+}

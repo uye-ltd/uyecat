@@ -1,0 +1,9 @@
+pnpm-lock.yaml
+CHANGELOG.md
+coverage/
+dist/
+playwright-report/
+test-results/
+*.d.css.ts
+# Written by the server; a test there compares it byte for byte.
+openapi/

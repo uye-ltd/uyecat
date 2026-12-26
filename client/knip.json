@@ -1,0 +1,18 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "tests/{unit,scripts}/**/*.test.{ts,tsx}",
+    "tests/e2e/**/*.spec.ts",
+    "scripts/*.ts",
+    "*.config.{ts,mjs}",
+    "tests/support/index.ts"
+  ],
+  "project": ["src/**/*.{ts,tsx}", "scripts/**/*.ts", "tests/**/*.{ts,tsx}"],
+  "ignore": ["src/shared/api/generated/**"],
+  "ignoreDependencies": ["@commitlint/cli"],
+  "rules": {
+    "types": "off",
+    "nsTypes": "off",
+    "enumMembers": "off"
+  }
+}

@@ -1,0 +1,22 @@
+**/node_modules
+.git
+.github
+.claude
+.idea
+.vscode
+coverage
+dist
+playwright-report
+test-results
+**/*.d.css.ts
+.env
+.env.*
+!.env.example
+*.log
+Dockerfile
+compose*.yml
+# Not needed to bundle the app; keeping them out preserves the build layer cache.
+docs
+tests
+openapi
+**/*.md
