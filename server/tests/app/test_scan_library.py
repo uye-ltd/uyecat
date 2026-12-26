@@ -13,6 +13,7 @@ from tests.app.fakes import (
     RecordingProgress,
 )
 from uyecat.app.scan_library import (
+    LISTED_AT,
     LibrarySource,
     ScanLibraryUseCase,
     ScanRequest,
@@ -127,6 +128,27 @@ async def test_followed_artists_are_stored_as_members(
     assert report.counters["artists"] == 1
     assert ARTIST_ID in repository.artists
     assert role_of(repository, EntityType.artist, ARTIST_ID) is TaskEntityRole.member
+
+
+async def test_a_task_says_when_the_attempt_that_read_the_listing_began(
+    library: FakeLibraryGateway,
+    repository: FakeCatalogRepository,
+    make_use_case: Callable[..., ScanLibraryUseCase],
+) -> None:
+    library.followed = [make_artist()]
+    request = ScanRequest(source=LibrarySource.followed_artists)
+    stopped = StopController()
+    stopped.request(StopReason.interrupted)
+
+    cut = await make_use_case(stop=stopped).execute(request)
+    task = await repository.get_task(cut.task_id)
+    assert task is not None
+    assert LISTED_AT not in task.params
+
+    later = datetime(2030, 1, 1, tzinfo=UTC)
+    await make_use_case(clock=lambda: later).execute(request, existing_task=task)
+
+    assert repository.tasks[-1].params[LISTED_AT] == later.isoformat()
 
 
 async def test_the_task_records_its_source(

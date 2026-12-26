@@ -11,7 +11,7 @@ from uyemanager.api.v1.schemas.browse import (
 
 
 class LibrarySummaryOut(Read):
-    """What was followed or saved at some scan; removing it on Spotify does not remove it."""
+    """The library as the latest scans saw it; `former_*` counts what was there earlier."""
 
     followed_artists: int
     followed_artists_walked: int = Field(description="Whose whole catalogue has been walked")
@@ -20,6 +20,10 @@ class LibrarySummaryOut(Read):
     saved_tracks: int
     playlists: int
     playlists_current: int = Field(description="With the tracks of their newest version stored")
+    former_followed_artists: int
+    former_saved_albums: int
+    former_saved_tracks: int
+    former_playlists: int
 
 
 class FollowedArtistOut(Read):

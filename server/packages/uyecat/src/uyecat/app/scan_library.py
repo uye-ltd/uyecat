@@ -64,6 +64,8 @@ from uyecat.domain.ports import (
 
 log = structlog.get_logger(__name__)
 
+# The task param that says when the attempt which read the whole listing began.
+LISTED_AT = "listed_at"
 # Items written per transaction, so a long sweep leaves finished work behind.
 BATCH_SIZE = 200
 
@@ -210,6 +212,7 @@ class ScanLibraryUseCase:
         self, request: ScanRequest, *, existing_task: ScrapeTask | None = None
     ) -> ScanReport:
         task = existing_task or self._new_task(request)
+        attempt_started = self._clock() if existing_task else task.started_at
         async with guard_task(self._uow_factory, task, self._clock, enabled=True):
             if existing_task is not None:
                 reopen(task)
@@ -272,6 +275,10 @@ class ScanLibraryUseCase:
                 error = f"{failed} playlist(s) could not be read; last: {unread}"
             reason = self._stop.check_after(progressed=progressed)
             status = TaskStatus.partial if error or reason else TaskStatus.succeeded
+            # What is in the library now is told by the latest attempt that read a listing to its
+            # end, whether or not every playlist on it could be read.
+            if reason is None and request.source is not LibrarySource.playlist:
+                task.params = {**task.params, LISTED_AT: attempt_started.isoformat()}
             return await self._finish(task, request, counters, status, reason=reason, error=error)
 
     # --- harvesting ---------------------------------------------------------

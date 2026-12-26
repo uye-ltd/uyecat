@@ -54,13 +54,19 @@ apart, where the source says it: a picture, followers, genres. None of it is sto
 | `/releases` | Albums as works, also of one artist or label; `/{id}` gives editions, tracks, credits and why the records are one |
 | `/tracks` | Recordings of Spotify and Bandcamp; `/{id}` the releases that list one |
 | `/search` | The best matches of every kind for one search field |
-| `/library/...` | Followed artists, saved albums and tracks, playlists of the Spotify library |
+| `/library/...` | Followed artists, saved albums and tracks, playlists of the Spotify library; with `past=true`, what was there earlier |
 | `/records`, `/records/entry` | The stored responses of a source record; the entry it belongs to now |
 | `/matches`, `/matches/decisions` | Suggested matches and the decisions made |
 | `/statistics` | Artists, labels, releases and tracks listed; size of the database, rows and records; the last build |
 
 Reads see one state of the database and wait for nobody, a catalog build included. Before the first
 build the catalog is empty; the library is read from what the scans stored.
+
+**The library** is what is in it now, as far as the scans say: what the latest scan that read the
+whole listing saw ([how that is told](data_model.md#what-is-in-the-library-now)). That is what
+`/library`, `library=followed|saved`, `saved=`, the counts and the relation of an entry mean. What an
+earlier scan saw and is gone stays reachable: `past=true` on the library lists, `library=former` on
+artists and labels, `saved_before=true` on releases, and the `former_*` and `*_before` counts.
 
 **Pages.** A list takes `limit` (at most 200) and `cursor`, the `next_cursor` of the page before; a
 null one ends the list. A cursor serves the list and order it came from, anything else is 422. Rows

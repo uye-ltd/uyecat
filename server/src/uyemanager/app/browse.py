@@ -4,10 +4,7 @@ from collections.abc import Sequence
 
 from uyemanager.domain.browse import (
     Collaborator,
-    CollectionState,
-    Completeness,
     EntryDetail,
-    EntryFacts,
     EntryFilter,
     EntryItem,
     EntryNotFoundError,
@@ -28,14 +25,13 @@ from uyemanager.domain.browse import (
     Statistics,
     TrackDetail,
     TrackItem,
-    WalkFacts,
+    completeness,
 )
 from uyemanager.domain.browse_ports import (
     BrowseUnitOfWorkFactory,
 )
 from uyemanager.domain.catalog import (
     CatalogKind,
-    CatalogSource,
 )
 from uyemanager.domain.source_keys import (
     format_source_key,
@@ -68,7 +64,7 @@ class BrowseCatalogUseCase:
             facts = await uow.collection.entry(kind, entry_id)
         if facts is None:
             raise _missing(kind.value, entry_id)
-        return EntryDetail(facts, completeness(facts))
+        return EntryDetail(facts, completeness(facts.walks))
 
     async def collaborators(
         self, artist_id: int, *, cursor: str | None, limit: int
@@ -149,7 +145,7 @@ class BrowseCatalogUseCase:
 
 
 class BrowseLibraryUseCase:
-    """The user's Spotify library, and what of it is collected."""
+    """The user's Spotify library. *past* reads what was there earlier and is not now."""
 
     def __init__(self, uow_factory: BrowseUnitOfWorkFactory) -> None:
         self._uow_factory = uow_factory
@@ -158,21 +154,29 @@ class BrowseLibraryUseCase:
         async with self._uow_factory() as uow:
             return await uow.library.summary()
 
-    async def followed(self, *, cursor: str | None, limit: int) -> Page[FollowedArtist]:
+    async def followed(
+        self, *, past: bool = False, cursor: str | None, limit: int
+    ) -> Page[FollowedArtist]:
         async with self._uow_factory() as uow:
-            return await uow.library.followed(cursor, limit)
+            return await uow.library.followed(past, cursor, limit)
 
-    async def albums(self, *, cursor: str | None, limit: int) -> Page[SavedAlbum]:
+    async def albums(
+        self, *, past: bool = False, cursor: str | None, limit: int
+    ) -> Page[SavedAlbum]:
         async with self._uow_factory() as uow:
-            return await uow.library.albums(cursor, limit)
+            return await uow.library.albums(past, cursor, limit)
 
-    async def tracks(self, *, cursor: str | None, limit: int) -> Page[LibraryTrack]:
+    async def tracks(
+        self, *, past: bool = False, cursor: str | None, limit: int
+    ) -> Page[LibraryTrack]:
         async with self._uow_factory() as uow:
-            return await uow.library.tracks(cursor, limit)
+            return await uow.library.tracks(past, cursor, limit)
 
-    async def playlists(self, *, cursor: str | None, limit: int) -> Page[Playlist]:
+    async def playlists(
+        self, *, past: bool = False, cursor: str | None, limit: int
+    ) -> Page[Playlist]:
         async with self._uow_factory() as uow:
-            return await uow.library.playlists(cursor, limit)
+            return await uow.library.playlists(past, cursor, limit)
 
     async def playlist(self, spotify_id: str) -> Playlist:
         async with self._uow_factory() as uow:
@@ -188,36 +192,6 @@ class BrowseLibraryUseCase:
             if await uow.library.playlist(spotify_id) is None:
                 raise _missing("playlist", spotify_id)
             return await uow.library.playlist_tracks(spotify_id, cursor, limit)
-
-
-def completeness(facts: EntryFacts) -> tuple[Completeness, ...]:
-    """Say of every source how much of an artist or label has been collected.
-
-    A source may have several records of one entry, each with a state of its own. A source
-    with none of them is ``unlinked``: a job would have to search it by name.
-    """
-    found = [Completeness(walk.key.source, _state(walk), walk) for walk in facts.walks]
-    linked = {walk.key.source for walk in facts.walks}
-    found += [
-        Completeness(source, CollectionState.unlinked)
-        for source in CatalogSource
-        if source not in linked
-    ]
-    order = list(CatalogSource)
-    return tuple(
-        sorted(found, key=lambda c: (order.index(c.source), c.facts.key if c.facts else ""))
-    )
-
-
-def _state(walk: WalkFacts) -> CollectionState:
-    if not walk.tracked:
-        return CollectionState.unknown
-    if walk.completed_at is not None and not walk.missing:
-        return CollectionState.complete
-    # Releases that came some other way do not make a listing begun.
-    if walk.started or walk.completed_at is not None:
-        return CollectionState.partial
-    return CollectionState.partial if walk.stored else CollectionState.not_collected
 
 
 def _missing(kind: str, entry_id: object) -> EntryNotFoundError:

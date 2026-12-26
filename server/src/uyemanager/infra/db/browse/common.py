@@ -7,18 +7,27 @@ from typing import Any
 
 from sqlalchemy import (
     ColumnElement,
+    DateTime,
+    Select,
     SQLColumnExpression,
     Text,
+    and_,
     cast,
     func,
     literal_column,
+    or_,
     select,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
+from uyecat.app.scan_library import (
+    LISTED_AT,
+)
 from uyecat.domain.models import (
     TaskKind,
     TaskSource,
+    TaskStatus,
 )
 from uyemanager.domain.browse import (
     Named,
@@ -45,6 +54,7 @@ from uyemanager.infra.db.discogs.models import (
     DiscogsReleaseRow,
 )
 from uyemanager.infra.db.models import (
+    PlaylistRow,
     TaskEntityRow,
     TaskRow,
 )
@@ -83,17 +93,32 @@ def words_match(text: SQLColumnExpression[Any], query: str) -> ColumnElement[boo
     return found
 
 
-def members(kind: TaskKind, entity: str) -> Any:  # noqa: ANN401
+def members(kind: TaskKind, entity: str, *, past: bool = False) -> Any:  # noqa: ANN401
     """Select what a kind of library scan has linked as an item of the library.
+
+    What is in it is what the latest scan that read the whole listing saw, and what scans since
+    then have seen: an unfinished one only adds. Before there is such a scan, everything seen
+    is. *past* selects the rest, what was there earlier.
 
     ``entity_id`` is the id in ``spotify``, ``since`` when it entered the library, or when a
     scan first saw it there.
     """
+    seen = func.max(TaskEntityRow.last_seen_at)
+    current = seen >= _listed_since(kind, owned_only=False)
+    if kind is TaskKind.my_playlists:
+        # A scan of one's own playlists alone says nothing about those of others.
+        current = and_(
+            current,
+            or_(
+                seen >= _listed_since(kind, owned_only=True),
+                TaskEntityRow.entity_id.not_in(_own_playlist_ids()),
+            ),
+        )
     return (
         select(
             TaskEntityRow.entity_id,
             func.coalesce(
-                func.min(TaskEntityRow.added_at), func.min(TaskEntityRow.first_seen_at)
+                func.max(TaskEntityRow.added_at), func.min(TaskEntityRow.first_seen_at)
             ).label("since"),
         )
         .join(TaskRow, TaskRow.id == TaskEntityRow.task_id)
@@ -104,7 +129,54 @@ def members(kind: TaskKind, entity: str) -> Any:  # noqa: ANN401
             TaskRow.kind == kind,
         )
         .group_by(TaskEntityRow.entity_id)
+        .having(~current if past else current)
     )
+
+
+def _listed_since(kind: TaskKind, *, owned_only: bool) -> ColumnElement[datetime]:
+    """Select when the latest attempt that read the whole listing of *kind* began."""
+    listed = TaskRow.params[LISTED_AT].astext
+    of_own = func.coalesce(TaskRow.params["owned_only"].astext, "false") == "true"
+    # A scan stored before the param was written says it by having succeeded.
+    began = func.coalesce(cast(listed, DateTime(timezone=True)), TaskRow.started_at)
+    latest = (
+        select(func.max(began))
+        .where(
+            TaskRow.source == TaskSource.spotify,
+            TaskRow.kind == kind,
+            of_own if owned_only else ~of_own,
+            or_(listed.is_not(None), TaskRow.status == TaskStatus.succeeded),
+        )
+        .correlate(None)
+        .scalar_subquery()
+    )
+    found: ColumnElement[datetime] = func.coalesce(
+        latest, literal_column("'-infinity'::timestamptz")
+    )
+    return found
+
+
+def own_playlist_owners() -> Select[Any]:
+    """Select the owner ids of playlists that a scan of one's own playlists alone has linked."""
+    playlist, entity, task = aliased(PlaylistRow), aliased(TaskEntityRow), aliased(TaskRow)
+    return (
+        select(playlist.owner_id.label("owner"))
+        .join(entity, entity.entity_id == playlist.id)
+        .join(task, task.id == entity.task_id)
+        .where(
+            entity.entity_type == "playlist",
+            entity.role == "member",
+            task.source == TaskSource.spotify,
+            task.kind == TaskKind.my_playlists,
+            task.params["owned_only"].astext == "true",
+            playlist.owner_id.is_not(None),
+        )
+    )
+
+
+def _own_playlist_ids() -> Select[Any]:
+    playlist = aliased(PlaylistRow)
+    return select(playlist.id).where(playlist.owner_id.in_(own_playlist_owners()))
 
 
 async def stamps(

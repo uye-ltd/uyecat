@@ -62,12 +62,32 @@ class PageOut[T](Read):
     )
 
 
+class LibraryRelationOut(Read):
+    """The `_before` fields count what an earlier scan saw and is not in the library now."""
+
+    followed: bool
+    saved_albums: int
+    saved_tracks: int
+    followed_before: bool
+    saved_albums_before: int
+    saved_tracks_before: int
+
+
+class SourceCoverageOut(Read):
+    source: SourceName
+    state: CollectionState
+    stored: int = Field(description="Releases stored of it")
+    listed: int | None = Field(description="Null unless every record of it has a listing")
+    missing: int | None = Field(description="Listed but not fetched yet")
+
+
 class EntryOut(Read):
     entry: NamedOut
     added_at: datetime
     releases: int = Field(description="Release groups credited to it")
     collected: Collected = Field(description="How many of its linked sources are walked")
-    followed: bool
+    library: LibraryRelationOut
+    coverage: list[SourceCoverageOut] = Field(description="One per source")
 
 
 class EntryPage(PageOut[EntryOut]):
@@ -133,12 +153,6 @@ class CompletenessOut(BaseModel):
     releases_listed: int | None = Field(description="Null where the source keeps no listing")
     releases_missing: int | None = Field(description="Listed but not fetched yet")
     job: JobPrefill | None = Field(description="Null when there is nothing left to load")
-
-
-class LibraryRelationOut(Read):
-    followed: bool
-    saved_albums: int
-    saved_tracks: int
 
 
 class EntryDetailOut(BaseModel):

@@ -17,6 +17,9 @@ from tests.db.test_catalog_build import (
     seed_three_sources,
     spotify_album,
 )
+from uyecat.app.scan_library import (
+    LISTED_AT,
+)
 from uyecat.domain.models import (
     DataSource,
     EntityType,
@@ -508,6 +511,147 @@ async def test_the_library_and_what_it_is_to_the_catalog(
     ):
         with pytest.raises(EntryNotFoundError):
             await catalog.raw(kind, text_)
+
+
+async def scan(
+    session: AsyncSession,
+    kind: TaskKind,
+    seen: dict[EntityType, Sequence[int]],
+    *,
+    day: int,
+    status: TaskStatus = TaskStatus.succeeded,
+    params: dict[str, Any] | None = None,
+) -> None:
+    """Store a run that began on *day* and saw these items."""
+    task, at = uuid4(), WHEN + timedelta(days=day)
+    session.add(
+        TaskRow(
+            id=task,
+            source="spotify",
+            kind=kind,
+            status=status,
+            started_at=at,
+            params=params or {},
+            counters={},
+        )
+    )
+    await session.flush()
+    for entity_type, ids in seen.items():
+        for entity_id in ids:
+            session.add(
+                TaskEntityRow(
+                    task_id=task,
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    role=TaskEntityRole.member,
+                    first_seen_at=at,
+                    last_seen_at=at,
+                )
+            )
+    await session.commit()
+
+
+async def test_what_left_the_library_is_told_apart(
+    session: AsyncSession, session_factory: Factory, build: Build
+) -> None:
+    ids = await seed_library(session)
+    await build()
+    catalog, library = catalog_of(session_factory), library_of(session_factory)
+    album = await session.scalar(select(AlbumRow.id))
+    assert album is not None
+
+    # Runs that stopped half way, or failed, take nothing away.
+    for status in (TaskStatus.partial, TaskStatus.failed):
+        await scan(session, TaskKind.saved_albums, {}, day=2, status=status)
+    assert (await library.summary()).saved_albums == 1
+
+    # Complete scans that no longer saw anything.
+    for kind in (TaskKind.followed_artists, TaskKind.saved_albums, TaskKind.saved_tracks):
+        await scan(session, kind, {}, day=3)
+    await scan(session, TaskKind.my_playlists, {}, day=3)
+
+    summary = await library.summary()
+    assert (summary.followed_artists, summary.saved_albums, summary.saved_tracks) == (0, 0, 0)
+    assert (summary.former_followed_artists, summary.former_saved_albums) == (1, 1)
+    assert (summary.former_saved_tracks, summary.former_playlists) == (1, 1)
+    for page_of in (library.followed, library.albums, library.tracks, library.playlists):
+        assert not (await page_of(cursor=None, limit=5)).items
+        assert len((await page_of(past=True, cursor=None, limit=5)).items) == 1
+    for wanted in (ArtistLibrary.followed, ArtistLibrary.saved):
+        assert await names(catalog, CatalogKind.artist, library=wanted) == []
+    assert await names(catalog, CatalogKind.artist, library=ArtistLibrary.former) == ["Burial"]
+    assert await titles(catalog, saved=True) == []
+    assert await titles(catalog, saved_before=True) == ["Untrue"]
+    page = await catalog.entries(CatalogKind.artist, NOBODY, EntrySort.name, cursor=None, limit=5)
+    relation = page.items[0].library
+    assert (relation.followed, relation.followed_before, relation.saved_albums_before) == (
+        False,
+        True,
+        1,
+    )
+    assert await library.playlist(ids["playlist"]) is not None
+
+    # A later run that did not finish adds what it saw and takes nothing back.
+    await scan(
+        session,
+        TaskKind.saved_albums,
+        {EntityType.album: [album]},
+        day=4,
+        status=TaskStatus.partial,
+    )
+    assert (await library.summary()).saved_albums == 1
+    assert await names(catalog, CatalogKind.artist, library=ArtistLibrary.saved) == ["Burial"]
+    assert await names(catalog, CatalogKind.artist, library=ArtistLibrary.former) == []
+
+
+async def test_a_listing_read_to_its_end_counts_though_a_playlist_could_not_be_read(
+    session: AsyncSession, session_factory: Factory
+) -> None:
+    await seed_library(session)
+    library = library_of(session_factory)
+
+    await scan(
+        session,
+        TaskKind.my_playlists,
+        {},
+        day=3,
+        status=TaskStatus.partial,
+        params={LISTED_AT: (WHEN + timedelta(days=3)).isoformat()},
+    )
+
+    assert not (await library.playlists(cursor=None, limit=5)).items
+
+
+async def test_a_scan_of_own_playlists_alone_keeps_those_of_others(
+    session: AsyncSession, session_factory: Factory
+) -> None:
+    repositories = SqlAlchemyRepositories(session)
+    await repositories.catalog.upsert_playlists(
+        [
+            make_playlist(source_id=sid(letter * 22), name=name, owner_id=owner)
+            for letter, name, owner in (
+                ("a", "Kept", "me"),
+                ("b", "Gone", "me"),
+                ("c", "Theirs", "x"),
+            )
+        ]
+    )
+    stored = dict((await session.execute(select(PlaylistRow.name, PlaylistRow.id))).tuples().all())
+    await scan(session, TaskKind.my_playlists, {EntityType.playlist: list(stored.values())}, day=0)
+    await scan(
+        session,
+        TaskKind.my_playlists,
+        {EntityType.playlist: [stored["Kept"]]},
+        day=1,
+        params={"owned_only": True},
+    )
+    library = library_of(session_factory)
+
+    current = (await library.playlists(cursor=None, limit=5)).items
+    former = (await library.playlists(past=True, cursor=None, limit=5)).items
+
+    assert [item.name for item in current] == ["Kept", "Theirs"]
+    assert [item.name for item in former] == ["Gone"]
 
 
 async def test_suggestions_are_reviewed_and_decisions_listed(

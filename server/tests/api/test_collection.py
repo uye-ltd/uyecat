@@ -13,6 +13,7 @@ from tests.api.world import (
 from uyemanager.domain.browse import (
     ArtistLibrary,
     Collected,
+    CollectionState,
     EntryDetail,
     EntryFacts,
     EntryFilter,
@@ -29,6 +30,7 @@ from uyemanager.domain.browse import (
     ReleaseItem,
     ReleaseSort,
     SearchResults,
+    SourceCoverage,
     Stamp,
     Statistics,
     TableSize,
@@ -73,7 +75,17 @@ FACTS = EntryFacts(
 
 async def test_artists_are_listed_as_asked(client: httpx.AsyncClient, world: World) -> None:
     world.browse.answers["entries"] = Page(
-        [EntryItem(BURIAL, WHEN, releases=2, collected=Collected.some, followed=True)], "next"
+        [
+            EntryItem(
+                BURIAL,
+                WHEN,
+                releases=2,
+                collected=Collected.some,
+                library=LibraryRelation(followed=True),
+                coverage=(SourceCoverage(D, CollectionState.partial, 3, 5, 2),),
+            )
+        ],
+        "next",
     )
 
     found = await client.get(
@@ -102,7 +114,23 @@ async def test_artists_are_listed_as_asked(client: httpx.AsyncClient, world: Wor
                 "added_at": FETCHED,
                 "releases": 2,
                 "collected": "some",
-                "followed": True,
+                "library": {
+                    "followed": True,
+                    "saved_albums": 0,
+                    "saved_tracks": 0,
+                    "followed_before": False,
+                    "saved_albums_before": 0,
+                    "saved_tracks_before": 0,
+                },
+                "coverage": [
+                    {
+                        "source": "discogs",
+                        "state": "partial",
+                        "stored": 3,
+                        "listed": 5,
+                        "missing": 2,
+                    }
+                ],
             }
         ],
         "next_cursor": "next",
@@ -265,10 +293,11 @@ async def test_the_other_readings(client: httpx.AsyncClient, world: World) -> No
         ("labels/1/artists", "label_artists", (1, None, 50)),
         ("labels?saved=true", "entries", None),
         ("tracks?q=a", "tracks", ("a", None, 50)),
-        ("library/artists", "library.followed", (None, 50)),
-        ("library/albums", "library.albums", (None, 50)),
-        ("library/tracks", "library.tracks", (None, 50)),
-        ("library/playlists", "library.playlists", (None, 50)),
+        ("library/artists", "library.followed", (False, None, 50)),
+        ("library/albums", "library.albums", (False, None, 50)),
+        ("library/tracks", "library.tracks", (False, None, 50)),
+        ("library/playlists", "library.playlists", (False, None, 50)),
+        ("library/tracks?past=true", "library.tracks", (True, None, 50)),
         ("library/playlists/x/tracks", "library.playlist_tracks", ("x", None, 100)),
     ],
 )

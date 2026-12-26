@@ -115,17 +115,17 @@ class SqlLibraryReader:
     async def summary(self) -> LibrarySummary:
         return await library.summary(self._session)
 
-    async def followed(self, cursor: str | None, limit: int) -> Page[FollowedArtist]:
-        return await library.followed(self._session, cursor, limit)
+    async def followed(self, past: bool, cursor: str | None, limit: int) -> Page[FollowedArtist]:
+        return await library.followed(self._session, past, cursor, limit)
 
-    async def albums(self, cursor: str | None, limit: int) -> Page[SavedAlbum]:
-        return await library.albums(self._session, cursor, limit)
+    async def albums(self, past: bool, cursor: str | None, limit: int) -> Page[SavedAlbum]:
+        return await library.albums(self._session, past, cursor, limit)
 
-    async def tracks(self, cursor: str | None, limit: int) -> Page[LibraryTrack]:
-        return await library.tracks(self._session, cursor, limit)
+    async def tracks(self, past: bool, cursor: str | None, limit: int) -> Page[LibraryTrack]:
+        return await library.tracks(self._session, past, cursor, limit)
 
-    async def playlists(self, cursor: str | None, limit: int) -> Page[Playlist]:
-        return await library.playlists(self._session, cursor, limit)
+    async def playlists(self, past: bool, cursor: str | None, limit: int) -> Page[Playlist]:
+        return await library.playlists(self._session, past, cursor, limit)
 
     async def playlist(self, spotify_id: str) -> Playlist | None:
         return await library.playlist(self._session, spotify_id)

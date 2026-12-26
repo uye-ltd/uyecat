@@ -10,7 +10,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from uyecat.domain.models import (
     DataSource,
-    TaskKind,
 )
 from uyemanager.domain.browse import (
     Edition,
@@ -40,15 +39,11 @@ from uyemanager.infra.db.bandcamp.models import (
     BandcampReleaseRow,
     BandcampTrackRow,
 )
-from uyemanager.infra.db.browse.collected import (
-    followed_artist_ids,
-)
 from uyemanager.infra.db.browse.common import (
     ENTRIES,
     LINKS,
     as_text,
     live,
-    members,
     named,
     stamps,
 )
@@ -60,15 +55,17 @@ from uyemanager.infra.db.browse.lists import (
 from uyemanager.infra.db.browse.provenance import (
     provenance,
 )
+from uyemanager.infra.db.browse.relations import (
+    relations,
+)
 from uyemanager.infra.db.browse.walks import (
-    walk_of,
+    walks_of,
 )
 from uyemanager.infra.db.catalog.models import (
     CatalogGroupArtistRow,
     CatalogGroupLinkRow,
     CatalogGroupRow,
     CatalogReleaseLabelRow,
-    CatalogReleaseLinkRow,
     CatalogReleaseRow,
     CatalogTrackFacetRow,
     CatalogTrackLinkRow,
@@ -81,7 +78,6 @@ from uyemanager.infra.db.discogs.models import (
     DiscogsReleaseTrackRow,
 )
 from uyemanager.infra.db.models import (
-    AlbumArtistRow,
     AlbumExternalIdRow,
     AlbumTrackRow,
     ArtistExternalIdRow,
@@ -162,18 +158,17 @@ async def entry(session: AsyncSession, kind: CatalogKind, entry_id: int) -> Entr
     if added_at is None:
         return None
     found = [link for _, link in await links(session, kind, [entry_id])]
-    walks = [
-        await walk_of(session, kind, link) for link in found if link.status != LinkStatus.pending
-    ]
+    own = [link for link in found if link.status != LinkStatus.pending]
+    walks = await walks_of(session, kind, own)
     counts, appearances = await _release_counts(session, kind, entry_id)
     return EntryFacts(
         entry=(await named(session, kind, [entry_id]))[entry_id],
         added_at=added_at,
         release_counts=counts,
         appearances=appearances,
-        library=await _relation(session, kind, entry_id),
+        library=(await relations(session, kind, [entry_id])).get(entry_id, LibraryRelation()),
         links=tuple(found),
-        walks=tuple(walks),
+        walks=tuple(walks[link.key] for link in own),
     )
 
 
@@ -208,63 +203,6 @@ async def _release_counts(
         else:
             appearances += count
     return counts, appearances
-
-
-async def _relation(session: AsyncSession, kind: CatalogKind, entry_id: int) -> LibraryRelation:
-    """Count the saved albums and tracks an artist is credited on, or a label released."""
-    albums = members(TaskKind.saved_albums, "album").subquery()
-    tracks = members(TaskKind.saved_tracks, "track").subquery()
-    link, column = LINKS[kind]
-    if kind is CatalogKind.artist:
-        ids = ArtistExternalIdRow
-        internal = (
-            select(ids.artist_id)
-            .join(link, link.source_key == ids.external_id)
-            .where(
-                ids.source == DataSource.spotify,
-                link.source == CatalogSource.spotify,
-                column == entry_id,
-                live(link),
-            )
-        )
-        saved_albums = select(func.count(AlbumArtistRow.album_id.distinct())).where(
-            AlbumArtistRow.artist_id.in_(internal),
-            AlbumArtistRow.album_id.in_(select(albums.c.entity_id)),
-        )
-        saved_tracks = select(func.count(TrackArtistRow.track_id.distinct())).where(
-            TrackArtistRow.artist_id.in_(internal),
-            TrackArtistRow.track_id.in_(select(tracks.c.entity_id)),
-        )
-        followed = bool(
-            await session.scalar(followed_artist_ids().where(column == entry_id).limit(1))
-        )
-    else:
-        label, release = CatalogReleaseLabelRow, CatalogReleaseLinkRow
-        ids_ = AlbumExternalIdRow
-        internal = (
-            select(ids_.album_id)
-            .join(release, release.source_key == ids_.external_id)
-            .join(label, label.release_id == release.release_id)
-            .where(
-                ids_.source == DataSource.spotify,
-                release.source == CatalogSource.spotify,
-                label.label_id == entry_id,
-                live(release),
-            )
-        )
-        saved_albums = (
-            select(func.count()).where(albums.c.entity_id.in_(internal)).select_from(albums)
-        )
-        saved_tracks = select(func.count(AlbumTrackRow.track_id.distinct())).where(
-            AlbumTrackRow.album_id.in_(internal),
-            AlbumTrackRow.track_id.in_(select(tracks.c.entity_id)),
-        )
-        followed = False
-    return LibraryRelation(
-        followed=followed,
-        saved_albums=await session.scalar(saved_albums) or 0,
-        saved_tracks=await session.scalar(saved_tracks) or 0,
-    )
 
 
 # -- releases ----------------------------------------------------------------------------------

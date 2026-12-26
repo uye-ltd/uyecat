@@ -39,6 +39,7 @@ async def find(
     q: Words = None,
     source: CatalogSource | None = None,
     saved: bool | None = None,
+    saved_before: bool | None = None,
     type: ReleaseKind | None = None,  # noqa: A002
     year_from: Year = None,
     year_to: Year = None,
@@ -57,6 +58,7 @@ async def find(
         query=q,
         source=source,
         saved=saved,
+        saved_before=saved_before,
         type=ReleaseType(type) if type else None,
         year_from=year_from,
         year_to=year_to,

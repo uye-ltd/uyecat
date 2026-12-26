@@ -4,9 +4,10 @@ A record is walked when the listing of its source has been read to the end and e
 showed has been fetched. A Spotify label is only a text, so nothing records its walk per entry.
 """
 
+from collections.abc import Callable
 from typing import Any
 
-from sqlalchemy import ColumnElement, Select, and_, func, or_, select, union
+from sqlalchemy import ColumnElement, Select, and_, except_, func, or_, select, union
 
 from uyecat.domain.models import (
     DataSource,
@@ -130,10 +131,10 @@ def counts_for_collected(kind: CatalogKind) -> ColumnElement[bool]:
     return and_(live(link), link.source != CatalogSource.spotify)
 
 
-def followed_artist_ids() -> Select[Any]:
-    """Select the catalog ids of the followed artists."""
+def followed_artist_ids(*, past: bool = False) -> Select[Any]:
+    """Select the catalog ids of the followed artists, or of those followed earlier."""
     link, column = LINKS[CatalogKind.artist]
-    followed = members(TaskKind.followed_artists, "artist").subquery()
+    followed = members(TaskKind.followed_artists, "artist", past=past).subquery()
     ids = ArtistExternalIdRow
     return (
         select(column)
@@ -146,12 +147,15 @@ def followed_artist_ids() -> Select[Any]:
     )
 
 
-def saved_artist_ids() -> Select[Any]:
-    """Select the catalog ids of artists followed, or credited on a saved album or track."""
+def saved_artist_ids(*, past: bool = False) -> Select[Any]:
+    """Select the catalog ids of artists followed, or credited on a saved album or track.
+
+    *past* takes the follows and saves that are no longer there, whatever else is.
+    """
     link, column = LINKS[CatalogKind.artist]
-    albums = members(TaskKind.saved_albums, "album").subquery()
-    tracks = members(TaskKind.saved_tracks, "track").subquery()
-    followed = members(TaskKind.followed_artists, "artist").subquery()
+    albums = members(TaskKind.saved_albums, "album", past=past).subquery()
+    tracks = members(TaskKind.saved_tracks, "track", past=past).subquery()
+    followed = members(TaskKind.followed_artists, "artist", past=past).subquery()
     artists = union(
         select(followed.c.entity_id.label("artist_id")),
         select(AlbumArtistRow.artist_id).join(
@@ -170,12 +174,12 @@ def saved_artist_ids() -> Select[Any]:
     )
 
 
-def saved_release_ids(*, tracks: bool = False) -> Select[Any]:
+def saved_release_ids(*, tracks: bool = False, past: bool = False) -> Select[Any]:
     """Select the catalog releases that are saved albums, or with *tracks* hold a saved track."""
     link = CatalogReleaseLinkRow
-    albums = select(members(TaskKind.saved_albums, "album").subquery().c.entity_id)
+    albums = select(members(TaskKind.saved_albums, "album", past=past).subquery().c.entity_id)
     if tracks:
-        saved = members(TaskKind.saved_tracks, "track").subquery()
+        saved = members(TaskKind.saved_tracks, "track", past=past).subquery()
         albums = union(  # type: ignore[assignment]
             albums,
             select(AlbumTrackRow.album_id).join(saved, saved.c.entity_id == AlbumTrackRow.track_id),
@@ -188,12 +192,20 @@ def saved_release_ids(*, tracks: bool = False) -> Select[Any]:
     )
 
 
-def saved_group_ids() -> Select[Any]:
+def saved_group_ids(*, past: bool = False) -> Select[Any]:
     release = CatalogReleaseRow
-    return select(release.group_id).where(release.id.in_(saved_release_ids()))
+    return select(release.group_id).where(release.id.in_(saved_release_ids(past=past)))
 
 
-def saved_label_ids() -> Select[Any]:
+def saved_label_ids(*, past: bool = False) -> Select[Any]:
     """Select the labels with a saved album, or a release holding a saved track."""
     label = CatalogReleaseLabelRow
-    return select(label.label_id).where(label.release_id.in_(saved_release_ids(tracks=True)))
+    return select(label.label_id).where(
+        label.release_id.in_(saved_release_ids(tracks=True, past=past))
+    )
+
+
+def no_longer(ids: Callable[..., Select[Any]]) -> Select[Any]:
+    """Select what *ids* gives of earlier scans and not of the current library."""
+    found = except_(ids(past=True), ids()).subquery()
+    return select(next(iter(found.c)))

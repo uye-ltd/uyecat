@@ -1,4 +1,4 @@
-"""The Spotify library as the scans have collected it."""
+"""The Spotify library as the scans have collected it: what is in it, and what was."""
 
 from collections import defaultdict
 from collections.abc import Collection
@@ -34,6 +34,7 @@ from uyemanager.infra.db.browse.common import (
     folded,
     live,
     members,
+    own_playlist_owners,
 )
 from uyemanager.infra.db.browse.keyset import (
     read_page,
@@ -57,7 +58,6 @@ from uyemanager.infra.db.models import (
     PlaylistImageRow,
     PlaylistRow,
     PlaylistTrackRow,
-    TaskEntityRow,
     TaskRow,
     TrackArtistRow,
     TrackExternalIdRow,
@@ -70,11 +70,15 @@ async def summary(session: AsyncSession) -> LibrarySummary:
     albums = members(TaskKind.saved_albums, "album").subquery()
     tracks = members(TaskKind.saved_tracks, "track").subquery()
     playlists = members(TaskKind.my_playlists, "playlist").subquery()
+    total = func.count()
 
     async def count(statement: Select[Any]) -> int:
         return await session.scalar(statement) or 0
 
-    total = func.count()
+    async def former(kind: TaskKind, entity: str) -> int:
+        gone = members(kind, entity, past=True).subquery()
+        return await count(select(total).select_from(gone))
+
     return LibrarySummary(
         followed_artists=await count(select(total).select_from(followed)),
         followed_artists_walked=await count(
@@ -96,6 +100,10 @@ async def summary(session: AsyncSession) -> LibrarySummary:
             .join(PlaylistRow, PlaylistRow.id == playlists.c.entity_id)
             .where(PlaylistRow.items_snapshot_id == PlaylistRow.snapshot_id)
         ),
+        former_followed_artists=await former(TaskKind.followed_artists, "artist"),
+        former_saved_albums=await former(TaskKind.saved_albums, "album"),
+        former_saved_tracks=await former(TaskKind.saved_tracks, "track"),
+        former_playlists=await former(TaskKind.my_playlists, "playlist"),
     )
 
 
@@ -107,6 +115,7 @@ async def _newest(
     *,
     column: ColumnElement[int],
     order: str,
+    past: bool,
     cursor: str | None,
     limit: int,
 ) -> tuple[list[Any], str | None]:
@@ -114,7 +123,7 @@ async def _newest(
 
     Each row has ``entity_id``, ``since``, ``external_id`` and ``external_url``.
     """
-    saved = members(kind, entity).subquery()
+    saved = members(kind, entity, past=past).subquery()
     statement = (
         select(saved.c.entity_id, saved.c.since, ids.external_id, ids.external_url)
         .join(saved, saved.c.entity_id == column)
@@ -123,7 +132,7 @@ async def _newest(
     return await read_page(
         session,
         statement,
-        order=order,
+        order=f"{order}-past" if past else order,
         by=[(saved.c.since, datetime), (saved.c.entity_id, int)],
         descending=True,
         cursor=cursor,
@@ -135,7 +144,9 @@ def _url(kind: CatalogKind, key: str, url: str | None) -> str | None:
     return url or source_url(kind, SourceKey(CatalogSource.spotify, key))
 
 
-async def followed(session: AsyncSession, cursor: str | None, limit: int) -> Page[FollowedArtist]:
+async def followed(
+    session: AsyncSession, past: bool, cursor: str | None, limit: int
+) -> Page[FollowedArtist]:
     ids = ArtistExternalIdRow
     rows, following = await _newest(
         session,
@@ -144,6 +155,7 @@ async def followed(session: AsyncSession, cursor: str | None, limit: int) -> Pag
         ids,
         column=ids.artist_id.expression,
         order="followed",
+        past=past,
         cursor=cursor,
         limit=limit,
     )
@@ -211,7 +223,9 @@ async def _entries(
     return dict(found.tuples().all())
 
 
-async def albums(session: AsyncSession, cursor: str | None, limit: int) -> Page[SavedAlbum]:
+async def albums(
+    session: AsyncSession, past: bool, cursor: str | None, limit: int
+) -> Page[SavedAlbum]:
     ids = AlbumExternalIdRow
     rows, following = await _newest(
         session,
@@ -220,6 +234,7 @@ async def albums(session: AsyncSession, cursor: str | None, limit: int) -> Page[
         ids,
         column=ids.album_id.expression,
         order="albums",
+        past=past,
         cursor=cursor,
         limit=limit,
     )
@@ -345,7 +360,9 @@ async def _track_items(session: AsyncSession, internal: list[int]) -> dict[int, 
     }
 
 
-async def tracks(session: AsyncSession, cursor: str | None, limit: int) -> Page[LibraryTrack]:
+async def tracks(
+    session: AsyncSession, past: bool, cursor: str | None, limit: int
+) -> Page[LibraryTrack]:
     ids = TrackExternalIdRow
     rows, following = await _newest(
         session,
@@ -354,6 +371,7 @@ async def tracks(session: AsyncSession, cursor: str | None, limit: int) -> Page[
         ids,
         column=ids.track_id.expression,
         order="tracks",
+        past=past,
         cursor=cursor,
         limit=limit,
     )
@@ -366,22 +384,11 @@ async def tracks(session: AsyncSession, cursor: str | None, limit: int) -> Page[
 async def _own_owners(session: AsyncSession) -> set[str]:
     """Return the ids the user is known by: no table holds it, but some runs name it."""
     # What a scan of one's own playlists alone linked, and whose playlists a deepen was asked for.
-    scanned = (
-        select(PlaylistRow.owner_id.label("owner"))
-        .join(TaskEntityRow, TaskEntityRow.entity_id == PlaylistRow.id)
-        .join(TaskRow, TaskRow.id == TaskEntityRow.task_id)
-        .where(
-            TaskEntityRow.entity_type == "playlist",
-            TaskEntityRow.role == "member",
-            TaskRow.source == TaskSource.spotify,
-            TaskRow.kind == TaskKind.my_playlists,
-            TaskRow.params["owned_only"].astext == "true",
-        )
-    )
     deepened = select(func.cast(TaskRow.params["playlist_owner_id"].astext, Text)).where(
         TaskRow.source == TaskSource.spotify, TaskRow.params.has_key("playlist_owner_id")
     )
-    return {owner for owner in await session.scalars(union(scanned, deepened)) if owner}
+    owners = union(own_playlist_owners(), deepened)
+    return {owner for owner in await session.scalars(owners) if owner}
 
 
 def _playlist_statement() -> Select[Any]:
@@ -430,12 +437,14 @@ async def _playlists(session: AsyncSession, rows: list[Any]) -> list[Playlist]:
     ]
 
 
-async def playlists(session: AsyncSession, cursor: str | None, limit: int) -> Page[Playlist]:
-    mine = members(TaskKind.my_playlists, "playlist").subquery()
+async def playlists(
+    session: AsyncSession, past: bool, cursor: str | None, limit: int
+) -> Page[Playlist]:
+    mine = members(TaskKind.my_playlists, "playlist", past=past).subquery()
     rows, following = await read_page(
         session,
         _playlist_statement().where(PlaylistRow.id.in_(select(mine.c.entity_id))),
-        order="playlists",
+        order="playlists-past" if past else "playlists",
         by=[(folded(PlaylistRow.name), str), (PlaylistRow.id.expression, int)],
         descending=False,
         cursor=cursor,

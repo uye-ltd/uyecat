@@ -4,7 +4,8 @@
       "ArtistLibrary": {
         "enum": [
           "followed",
-          "saved"
+          "saved",
+          "former"
         ],
         "title": "ArtistLibrary",
         "type": "string"
@@ -989,12 +990,19 @@
             "$ref": "#/components/schemas/Collected",
             "description": "How many of its linked sources are walked"
           },
+          "coverage": {
+            "description": "One per source",
+            "items": {
+              "$ref": "#/components/schemas/SourceCoverageOut"
+            },
+            "title": "Coverage",
+            "type": "array"
+          },
           "entry": {
             "$ref": "#/components/schemas/NamedOut"
           },
-          "followed": {
-            "title": "Followed",
-            "type": "boolean"
+          "library": {
+            "$ref": "#/components/schemas/LibraryRelationOut"
           },
           "releases": {
             "description": "Release groups credited to it",
@@ -1007,7 +1015,8 @@
           "added_at",
           "releases",
           "collected",
-          "followed"
+          "library",
+          "coverage"
         ],
         "title": "EntryOut",
         "type": "object"
@@ -2033,30 +2042,46 @@
         "type": "object"
       },
       "LibraryRelationOut": {
+        "description": "The `_before` fields count what an earlier scan saw and is not in the library now.",
         "properties": {
           "followed": {
             "title": "Followed",
+            "type": "boolean"
+          },
+          "followed_before": {
+            "title": "Followed Before",
             "type": "boolean"
           },
           "saved_albums": {
             "title": "Saved Albums",
             "type": "integer"
           },
+          "saved_albums_before": {
+            "title": "Saved Albums Before",
+            "type": "integer"
+          },
           "saved_tracks": {
             "title": "Saved Tracks",
+            "type": "integer"
+          },
+          "saved_tracks_before": {
+            "title": "Saved Tracks Before",
             "type": "integer"
           }
         },
         "required": [
           "followed",
           "saved_albums",
-          "saved_tracks"
+          "saved_tracks",
+          "followed_before",
+          "saved_albums_before",
+          "saved_tracks_before"
         ],
         "title": "LibraryRelationOut",
         "type": "object"
       },
       "LibrarySummaryOut": {
-        "description": "What was followed or saved at some scan; removing it on Spotify does not remove it.",
+        "description": "The library as the latest scans saw it; `former_*` counts what was there earlier.",
         "properties": {
           "followed_artists": {
             "title": "Followed Artists",
@@ -2065,6 +2090,22 @@
           "followed_artists_walked": {
             "description": "Whose whole catalogue has been walked",
             "title": "Followed Artists Walked",
+            "type": "integer"
+          },
+          "former_followed_artists": {
+            "title": "Former Followed Artists",
+            "type": "integer"
+          },
+          "former_playlists": {
+            "title": "Former Playlists",
+            "type": "integer"
+          },
+          "former_saved_albums": {
+            "title": "Former Saved Albums",
+            "type": "integer"
+          },
+          "former_saved_tracks": {
+            "title": "Former Saved Tracks",
             "type": "integer"
           },
           "playlists": {
@@ -2097,7 +2138,11 @@
           "saved_albums_stored",
           "saved_tracks",
           "playlists",
-          "playlists_current"
+          "playlists_current",
+          "former_followed_artists",
+          "former_saved_albums",
+          "former_saved_tracks",
+          "former_playlists"
         ],
         "title": "LibrarySummaryOut",
         "type": "object"
@@ -3672,6 +3717,54 @@
           "problem"
         ],
         "title": "SourceCost",
+        "type": "object"
+      },
+      "SourceCoverageOut": {
+        "properties": {
+          "listed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null unless every record of it has a listing",
+            "title": "Listed"
+          },
+          "missing": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Listed but not fetched yet",
+            "title": "Missing"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceName"
+          },
+          "state": {
+            "$ref": "#/components/schemas/CollectionState"
+          },
+          "stored": {
+            "description": "Releases stored of it",
+            "title": "Stored",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "state",
+          "stored",
+          "listed",
+          "missing"
+        ],
+        "title": "SourceCoverageOut",
         "type": "object"
       },
       "SourceList": {
@@ -7965,6 +8058,18 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "description": "What was there earlier and is not now, instead",
+            "in": "query",
+            "name": "past",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "What was there earlier and is not now, instead",
+              "title": "Past",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -8110,6 +8215,18 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "description": "What was there earlier and is not now, instead",
+            "in": "query",
+            "name": "past",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "What was there earlier and is not now, instead",
+              "title": "Past",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -8254,6 +8371,18 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "What was there earlier and is not now, instead",
+            "in": "query",
+            "name": "past",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "What was there earlier and is not now, instead",
+              "title": "Past",
+              "type": "boolean"
             }
           }
         ],
@@ -8679,6 +8808,18 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "description": "What was there earlier and is not now, instead",
+            "in": "query",
+            "name": "past",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "What was there earlier and is not now, instead",
+              "title": "Past",
+              "type": "boolean"
             }
           }
         ],
@@ -10118,6 +10259,22 @@
                 }
               ],
               "title": "Saved"
+            }
+          },
+          {
+            "in": "query",
+            "name": "saved_before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Saved Before"
             }
           },
           {

@@ -1,5 +1,6 @@
 """The lists of artists, labels, releases and tracks, a page at a time."""
 
+from collections import defaultdict
 from collections.abc import Collection
 from datetime import datetime
 from typing import Any
@@ -30,6 +31,7 @@ from uyemanager.domain.browse import (
     EntryItem,
     EntrySort,
     LabelArtist,
+    LibraryRelation,
     Named,
     Page,
     ReleaseFilter,
@@ -37,6 +39,8 @@ from uyemanager.domain.browse import (
     ReleaseSort,
     Stamp,
     TrackItem,
+    WalkFacts,
+    coverage,
 )
 from uyemanager.domain.catalog import (
     CatalogKind,
@@ -47,6 +51,7 @@ from uyemanager.domain.catalog import (
 from uyemanager.infra.db.browse.collected import (
     counts_for_collected,
     followed_artist_ids,
+    no_longer,
     saved_artist_ids,
     saved_group_ids,
     saved_label_ids,
@@ -63,6 +68,13 @@ from uyemanager.infra.db.browse.common import (
 )
 from uyemanager.infra.db.browse.keyset import (
     read_page,
+)
+from uyemanager.infra.db.browse.relations import (
+    relations,
+)
+from uyemanager.infra.db.browse.walks import (
+    links_of,
+    walks_of,
 )
 from uyemanager.infra.db.catalog.models import (
     CatalogArtistLinkRow,
@@ -129,6 +141,16 @@ def _with_collected(kind: CatalogKind, wanted: Collected) -> ColumnElement[bool]
     return row.id.in_(select(column).where(counted).group_by(column).having(having))
 
 
+def _in_library(kind: CatalogKind, wanted: ArtistLibrary) -> Select[Any]:
+    """Select the entries of a relation to the library. A label has no follow: saved or former."""
+    ids = saved_label_ids if kind is CatalogKind.label else saved_artist_ids
+    if wanted is ArtistLibrary.former:
+        return no_longer(ids)
+    if kind is CatalogKind.artist and wanted is ArtistLibrary.followed:
+        return followed_artist_ids()
+    return ids()
+
+
 def _entry_conditions(kind: CatalogKind, where: EntryFilter) -> list[ColumnElement[bool]]:
     row = ENTRIES[kind]
     link, column = LINKS[kind]
@@ -138,12 +160,7 @@ def _entry_conditions(kind: CatalogKind, where: EntryFilter) -> list[ColumnEleme
     if where.source is not None:
         conditions.append(exists().where(column == row.id, link.source == where.source, live(link)))
     if where.library is not None:
-        if kind is CatalogKind.label:
-            conditions.append(_among(row.id, saved_label_ids()))
-        elif where.library is ArtistLibrary.followed:
-            conditions.append(_among(row.id, followed_artist_ids()))
-        else:
-            conditions.append(_among(row.id, saved_artist_ids()))
+        conditions.append(_among(row.id, _in_library(kind, where.library)))
     if where.collected is not None:
         conditions.append(_with_collected(kind, where.collected))
     return conditions
@@ -195,10 +212,12 @@ async def entries(
             .group_by(column)
         )
     }
-    followed: set[int] = set()
-    if kind is CatalogKind.artist:
-        chosen = followed_artist_ids().where(column.in_(ids))
-        followed = set(await session.scalars(chosen))
+    relation = await relations(session, kind, ids)
+    found_links = await links_of(session, kind, ids)
+    walks = await walks_of(session, kind, [link for _, link in found_links])
+    records: defaultdict[int, list[WalkFacts]] = defaultdict(list)
+    for entry_id, link in found_links:
+        records[entry_id].append(walks[link.key])
     return Page(
         [
             EntryItem(
@@ -206,7 +225,8 @@ async def entries(
                 added_at=found.added_at,
                 releases=counts_of.get(found.id, 0),
                 collected=collected.get(found.id, Collected.none),
-                followed=found.id in followed,
+                library=relation.get(found.id, LibraryRelation()),
+                coverage=coverage(records[found.id]),
             )
             for found in rows
         ],
@@ -323,6 +343,19 @@ async def label_artists(
 # -- releases ----------------------------------------------------------------------------------
 
 
+def _saved_conditions(where: ReleaseFilter) -> list[ColumnElement[bool]]:
+    """Say which releases are saved, or were saved earlier and are not now."""
+    group = CatalogGroupRow
+    conditions: list[ColumnElement[bool]] = []
+    if where.saved is not None:
+        saved = group.id.in_(saved_group_ids())
+        conditions.append(saved if where.saved else ~saved)
+    if where.saved_before is not None:
+        before = group.id.in_(no_longer(saved_group_ids))
+        conditions.append(before if where.saved_before else ~before)
+    return conditions
+
+
 def _release_conditions(where: ReleaseFilter) -> list[ColumnElement[bool]]:
     group, release, link = CatalogGroupRow, CatalogReleaseRow, CatalogReleaseLinkRow
     conditions: list[ColumnElement[bool]] = []
@@ -340,9 +373,7 @@ def _release_conditions(where: ReleaseFilter) -> list[ColumnElement[bool]]:
             .where(release.group_id == group.id)
             .where(link.release_id == release.id, link.source == where.source, live(link))
         )
-    if where.saved is not None:
-        saved = group.id.in_(saved_group_ids())
-        conditions.append(saved if where.saved else ~saved)
+    conditions += _saved_conditions(where)
     if where.artist_id is not None:
         credit = CatalogGroupArtistRow
         credited = select(credit.group_id).where(credit.artist_id == where.artist_id)

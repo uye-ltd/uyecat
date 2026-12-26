@@ -134,6 +134,19 @@ today may also turn up in a playlist sweep tomorrow. Both tasks keep their own r
 Because every run is a new task, "what was in my library on date T" is "what task X linked", and
 un-liking shows up as a diff between two tasks of the same kind. No `removed_at` needed.
 
+### What is in the library now
+
+A scan that reads a listing to its end records in `params.listed_at` when that attempt began, also
+when a playlist on the way could not be read. For each kind of scan, what is in the library is what
+was last seen (`last_seen_at`) since the newest such time; an unfinished scan since then adds what it
+saw and takes nothing away. A succeeded task without the param counts from its `started_at`. Before
+there is any such scan, everything ever seen counts. A scan of one's own playlists alone decides only
+about them. The rest is what was there earlier. The web interface and the API read the library this
+way; `library deepen --from` still takes the artists any scan has seen.
+
+This is wrong when the last complete scan is old, since what was removed since then still counts, and
+for a task stored before `listed_at` that was interrupted and resumed days later.
+
 - Writes go through `ON CONFLICT (task_id, entity_type, entity_id) DO UPDATE SET last_seen_at`.
   `first_seen_at` is never rewritten.
 - Unlike images, copyrights, credits and markets, this table is **not** a child collection of the

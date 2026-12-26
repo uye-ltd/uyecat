@@ -56,6 +56,8 @@ class ArtistLibrary(StrEnum):
     followed = "followed"
     # Followed, or credited on a saved album or track.
     saved = "saved"
+    # Was followed or saved at an earlier scan, and is neither now.
+    former = "former"
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +114,129 @@ class EntryFilter:
     collected: Collected | None = None
 
 
+class CollectionState(StrEnum):
+    complete = "complete"
+    partial = "partial"
+    not_collected = "not_collected"
+    # Nothing of this source is linked to the entry.
+    unlinked = "unlinked"
+    # Nothing records whether it was walked.
+    unknown = "unknown"
+
+
+@dataclass(frozen=True, slots=True)
+class WalkFacts:
+    """What is stored about collecting one source record of an artist or label.
+
+    ``listed`` and ``missing`` are ``None`` where the source keeps no listing: ``missing`` counts
+    listed releases not fetched yet. ``started`` says that a listing has been begun.
+    """
+
+    key: SourceKey
+    completed_at: datetime | None = None
+    started: bool = False
+    stored: int = 0
+    listed: int | None = None
+    missing: int | None = None
+    # What a job for this record would be asked about: an id, or the address of a page.
+    subject: str | None = None
+    name: str = ""
+    url: str | None = None
+    tracked: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class Completeness:
+    source: CatalogSource
+    state: CollectionState
+    facts: WalkFacts | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SourceCoverage:
+    """How much of an artist or label one source has given, all its records together.
+
+    ``listed`` and ``missing`` are ``None`` unless every record of the source has a listing.
+    """
+
+    source: CatalogSource
+    state: CollectionState
+    stored: int = 0
+    listed: int | None = None
+    missing: int | None = None
+
+
+def completeness(walks: Sequence[WalkFacts]) -> tuple[Completeness, ...]:
+    """Say of every source how much of an artist or label has been collected.
+
+    A source may have several records of one entry, each with a state of its own. A source
+    with none of them is ``unlinked``: a job would have to search it by name.
+    """
+    found = [Completeness(walk.key.source, _state(walk), walk) for walk in walks]
+    linked = {walk.key.source for walk in walks}
+    found += [
+        Completeness(source, CollectionState.unlinked)
+        for source in CatalogSource
+        if source not in linked
+    ]
+    order = list(CatalogSource)
+    return tuple(
+        sorted(found, key=lambda c: (order.index(c.source), c.facts.key if c.facts else ""))
+    )
+
+
+def coverage(walks: Sequence[WalkFacts]) -> tuple[SourceCoverage, ...]:
+    """Put the records of each source together, one line per source."""
+    records = completeness(walks)
+    result = []
+    for source in CatalogSource:
+        own = [record for record in records if record.source is source]
+        facts = [record.facts for record in own if record.facts]
+        listed = [f.listed for f in facts if f.listed is not None]
+        whole = bool(facts) and len(listed) == len(facts)
+        result.append(
+            SourceCoverage(
+                source,
+                _together({record.state for record in own}),
+                stored=sum(f.stored for f in facts),
+                listed=sum(listed) if whole else None,
+                missing=sum(f.missing or 0 for f in facts) if whole else None,
+            )
+        )
+    return tuple(result)
+
+
+def _together(states: set[CollectionState]) -> CollectionState:
+    if len(states) == 1:
+        return next(iter(states))
+    if states & {CollectionState.complete, CollectionState.partial}:
+        return CollectionState.partial
+    return CollectionState.not_collected
+
+
+def _state(walk: WalkFacts) -> CollectionState:
+    if not walk.tracked:
+        return CollectionState.unknown
+    if walk.completed_at is not None and not walk.missing:
+        return CollectionState.complete
+    # Releases that came some other way do not make a listing begun.
+    if walk.started or walk.completed_at is not None:
+        return CollectionState.partial
+    return CollectionState.partial if walk.stored else CollectionState.not_collected
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryRelation:
+    """What of the Spotify library an artist or label is part of, and was at earlier scans."""
+
+    followed: bool = False
+    saved_albums: int = 0
+    saved_tracks: int = 0
+    followed_before: bool = False
+    saved_albums_before: int = 0
+    saved_tracks_before: int = 0
+
+
 @dataclass(frozen=True, slots=True)
 class EntryItem:
     """An artist or label in a list. ``releases`` counts groups credited to it."""
@@ -120,7 +245,8 @@ class EntryItem:
     added_at: datetime
     releases: int
     collected: Collected
-    followed: bool = False
+    library: LibraryRelation
+    coverage: tuple[SourceCoverage, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +254,8 @@ class ReleaseFilter:
     query: str | None = None
     source: CatalogSource | None = None
     saved: bool | None = None
+    # An edition was a saved album at an earlier scan and none is now.
+    saved_before: bool | None = None
     type: ReleaseType | None = None
     year_from: int | None = None
     year_to: int | None = None
@@ -196,53 +324,6 @@ class LinkRecord:
     def decide(self) -> KeyPair | None:
         """What rejecting takes apart, or confirming joins."""
         return KeyPair(self.kind, self.key, self.matched) if self.matched else None
-
-
-class CollectionState(StrEnum):
-    complete = "complete"
-    partial = "partial"
-    not_collected = "not_collected"
-    # Nothing of this source is linked to the entry.
-    unlinked = "unlinked"
-    # Nothing records whether it was walked.
-    unknown = "unknown"
-
-
-@dataclass(frozen=True, slots=True)
-class WalkFacts:
-    """What is stored about collecting one source record of an artist or label.
-
-    ``listed`` and ``missing`` are ``None`` where the source keeps no listing: ``missing`` counts
-    listed releases not fetched yet. ``started`` says that a listing has been begun.
-    """
-
-    key: SourceKey
-    completed_at: datetime | None = None
-    started: bool = False
-    stored: int = 0
-    listed: int | None = None
-    missing: int | None = None
-    # What a job for this record would be asked about: an id, or the address of a page.
-    subject: str | None = None
-    name: str = ""
-    url: str | None = None
-    tracked: bool = True
-
-
-@dataclass(frozen=True, slots=True)
-class Completeness:
-    source: CatalogSource
-    state: CollectionState
-    facts: WalkFacts | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class LibraryRelation:
-    """What of the Spotify library an artist or label is part of."""
-
-    followed: bool
-    saved_albums: int
-    saved_tracks: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -411,9 +492,9 @@ class SearchResults:
 
 @dataclass(frozen=True, slots=True)
 class LibrarySummary:
-    """How much of the Spotify library there is, and how much of it is collected.
+    """How much of the Spotify library there is now, and how much of it is collected.
 
-    What was saved or followed at some scan: removing it on Spotify does not remove it here.
+    The ``former_*`` numbers count what an earlier scan saw and is not in the library now.
     """
 
     followed_artists: int = 0
@@ -423,6 +504,10 @@ class LibrarySummary:
     saved_tracks: int = 0
     playlists: int = 0
     playlists_current: int = 0
+    former_followed_artists: int = 0
+    former_saved_albums: int = 0
+    former_saved_tracks: int = 0
+    former_playlists: int = 0
 
 
 @dataclass(frozen=True, slots=True)
