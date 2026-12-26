@@ -4,6 +4,10 @@ import { createHttpCollectionRepository } from '@/entities/collection';
 import type { CollectionRepository } from '@/entities/collection';
 import { createHttpJobRepository } from '@/entities/job';
 import type { JobRepository } from '@/entities/job';
+import { createHttpLibraryRepository } from '@/entities/library';
+import type { LibraryRepository } from '@/entities/library';
+import { createHttpMatchRepository } from '@/entities/match';
+import type { MatchRepository } from '@/entities/match';
 import { createHttpOverviewRepository } from '@/entities/overview';
 import type { OverviewRepository } from '@/entities/overview';
 import { createHttpSessionRepository, sessionQueries } from '@/entities/session';
@@ -20,6 +24,8 @@ export interface AppDependencies {
   readonly overviewRepository: OverviewRepository;
   readonly jobRepository: JobRepository;
   readonly collectionRepository: CollectionRepository;
+  readonly libraryRepository: LibraryRepository;
+  readonly matchRepository: MatchRepository;
 }
 
 /** Whether an error says that the session no longer opens the application. */
@@ -78,5 +84,7 @@ export function createDependencies(config: AppConfig, logger: Logger): AppDepend
     overviewRepository: createHttpOverviewRepository(apiClient),
     jobRepository: createHttpJobRepository(apiClient),
     collectionRepository: createHttpCollectionRepository(apiClient),
+    libraryRepository: createHttpLibraryRepository(apiClient),
+    matchRepository: createHttpMatchRepository(apiClient),
   };
 }

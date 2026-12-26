@@ -1,0 +1,39 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
+.count {
+  color: var(--color-text-muted);
+}
+
+.filters {
+  display: flex;
+  margin-bottom: var(--space-2);
+}
+
+.table {
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+}
+
+.title {
+  font-weight: var(--weight-strong);
+  white-space: normal;
+}
+
+.phone {
+  display: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+@media (width <= 31.25rem) {
+  .phone {
+    display: block;
+  }
+}

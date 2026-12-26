@@ -110,7 +110,10 @@ describe('an artist the sources say little about', () => {
     renderApp('/artists/1?type=album', dependencies);
     const releases = await screen.findByRole('region', { name: 'Releases of their own' });
     expect(releases).toHaveTextContent('Various, Others');
-    expect(within(releases).queryByRole('link')).not.toBeInTheDocument();
+    // The titles lead to their releases; the credits that name nobody lead nowhere.
+    expect(
+      within(releases).queryByRole('link', { name: /Various|Others/ }),
+    ).not.toBeInTheDocument();
     const collaborators = await screen.findByRole('region', {
       name: 'Collaborators by shared work',
     });

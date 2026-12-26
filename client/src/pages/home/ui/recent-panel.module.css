@@ -42,3 +42,8 @@
   padding: var(--space-2) var(--space-3);
   color: var(--color-text-muted);
 }
+
+.what a {
+  display: inline-block;
+  min-height: var(--size-control-sm);
+}

@@ -155,12 +155,13 @@
     position: fixed;
     z-index: var(--z-bar);
     inset: auto 0 0;
-    justify-content: space-around;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     border-top: 1px solid var(--color-border);
     background-color: var(--color-surface);
   }
 
-  /* Five keys in one row: the groups dissolve into it, and the counts stay on wider screens. */
+  /* Eight keys in two rows: the groups dissolve into them, and the counts stay on wider screens. */
   .group {
     display: contents;
   }

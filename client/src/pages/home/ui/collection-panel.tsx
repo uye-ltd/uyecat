@@ -61,12 +61,15 @@ const ENTRIES = [
   ['tracks', 'Tracks'],
 ] as const;
 
-/** The number of one kind, leading to its list where there is one. */
-function Count({ of, value }: { readonly of: string; readonly value: number }): ReactNode {
+/** The number of one kind, leading to its list. */
+function Count({
+  of,
+  value,
+}: {
+  readonly of: (typeof ENTRIES)[number][0];
+  readonly value: number;
+}): ReactNode {
   const words = formatCount(value);
-  if (of !== 'artists' && of !== 'labels') {
-    return words;
-  }
   return (
     <Link to={`/${of}`} aria-label={`${words} ${of}`}>
       {words}

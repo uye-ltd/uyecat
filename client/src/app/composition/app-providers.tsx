@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 
 import { CollectionRepositoryProvider } from '@/entities/collection';
 import { JobRepositoryProvider } from '@/entities/job';
+import { LibraryRepositoryProvider } from '@/entities/library';
+import { MatchRepositoryProvider } from '@/entities/match';
 import { OverviewRepositoryProvider } from '@/entities/overview';
 import { SessionRepositoryProvider } from '@/entities/session';
 import { LoggerProvider } from '@/shared/lib/logger';
@@ -25,7 +27,11 @@ export function AppProviders({
           <OverviewRepositoryProvider value={dependencies.overviewRepository}>
             <JobRepositoryProvider value={dependencies.jobRepository}>
               <CollectionRepositoryProvider value={dependencies.collectionRepository}>
-                <UiProvider>{children}</UiProvider>
+                <LibraryRepositoryProvider value={dependencies.libraryRepository}>
+                  <MatchRepositoryProvider value={dependencies.matchRepository}>
+                    <UiProvider>{children}</UiProvider>
+                  </MatchRepositoryProvider>
+                </LibraryRepositoryProvider>
               </CollectionRepositoryProvider>
             </JobRepositoryProvider>
           </OverviewRepositoryProvider>

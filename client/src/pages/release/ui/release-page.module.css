@@ -1,0 +1,129 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.facts {
+  display: grid;
+  flex: 1 1 var(--width-side);
+  align-content: start;
+  gap: var(--space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.inline {
+  display: inline-block;
+  min-height: var(--size-control-sm);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--width-side);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.column {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.more {
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.edition {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.edition:last-child {
+  border-bottom: none;
+}
+
+.summary {
+  min-height: var(--size-control);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.summary > b {
+  margin-right: var(--space-2);
+}
+
+.about {
+  display: flex;
+  gap: var(--space-3);
+  padding: 0 var(--space-3) var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.list {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-0) var(--space-3);
+  margin: 0;
+}
+
+.list dt {
+  color: var(--color-text-muted);
+}
+
+.list dd {
+  margin: 0;
+}
+
+.record {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-border);
+}
+
+.title {
+  font-weight: var(--weight-strong);
+  white-space: normal;
+}
+
+.credits {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.action {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--size-control);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-condensed);
+  text-decoration: none;
+}
+
+.phone {
+  display: none;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+@media (width <= 62.5rem) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (width <= 31.25rem) {
+  .phone {
+    display: block;
+  }
+}

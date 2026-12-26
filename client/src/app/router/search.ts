@@ -1,4 +1,6 @@
 import type { Prefill, ReleaseType } from '@/entities/collection';
+import type { LibraryView } from '@/pages/library';
+import type { ReleaseSearch } from '@/pages/releases';
 import { apiSchemas } from '@/shared/api';
 
 // What the addresses hold besides their path, read so that a hand-written one cannot break a page.
@@ -32,4 +34,30 @@ export function parseQuerySearch(raw: Record<string, unknown>): { q?: string | u
 export function parsePrefillSearch(raw: Record<string, unknown>): Partial<Prefill> {
   const found = apiSchemas.zJobPrefill.safeParse(raw);
   return found.success ? found.data : { goal: undefined };
+}
+
+const oneOf = <Value extends string>(values: readonly Value[], found: unknown): Value | undefined =>
+  values.find((value) => value === found);
+
+const year = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1000 && value <= 2999
+    ? value
+    : undefined;
+
+export function parseReleaseSearch(raw: Record<string, unknown>): ReleaseSearch {
+  return {
+    ...parseQuerySearch(raw),
+    type: oneOf(TYPES, raw['type']),
+    source: oneOf(['spotify', 'discogs', 'bandcamp'] as const, raw['source']),
+    saved: oneOf(['saved', 'unsaved', 'before'] as const, raw['saved']),
+    from: year(raw['from']),
+    to: year(raw['to']),
+    sort: oneOf(['name', 'added', 'year'] as const, raw['sort']),
+  };
+}
+
+export function parseLibrarySearch(raw: Record<string, unknown>): {
+  view?: LibraryView | undefined;
+} {
+  return { view: oneOf(['artists', 'albums', 'tracks', 'playlists'] as const, raw['view']) };
 }

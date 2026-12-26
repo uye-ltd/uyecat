@@ -28,7 +28,7 @@ describe('search', () => {
     ).toBeVisible();
   });
 
-  it('shows releases and tracks without links, with the age of Discogs data', async () => {
+  it('leads to releases and tracks, with the age of Discogs data', async () => {
     const dependencies = mockDependencies();
     server.use(
       http.get(`${TEST_API}/api/v1/search`, () =>
@@ -58,7 +58,10 @@ describe('search', () => {
     const releases = await screen.findByRole('region', { name: 'Releases' });
     expect(releases).toHaveTextContent('Low Tide');
     expect(releases).toHaveTextContent('Discogs data of');
-    expect(within(releases).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(releases).getByRole('link', { name: /Low Tide/ })).toBeInTheDocument();
+    expect(
+      within(releases).getByRole('link', { name: 'All releases matching “low”' }),
+    ).toHaveAttribute('href', '/releases?q=low');
     expect(screen.getByRole('region', { name: 'Tracks' })).toHaveTextContent('Low Water');
   });
 

@@ -28,6 +28,9 @@ const GROUPS: readonly (readonly Section[])[] = [
     { to: '/search', label: 'Search' },
     { to: '/artists', label: 'Artists' },
     { to: '/labels', label: 'Labels' },
+    { to: '/releases', label: 'Releases' },
+    { to: '/tracks', label: 'Tracks' },
+    { to: '/library', label: 'My library' },
   ],
   [{ to: '/jobs', label: 'Queue' }],
 ];
@@ -81,6 +84,8 @@ function useCounts(): Partial<Record<string, string>> {
       ? {
           '/artists': formatCompact(size.entries.artists),
           '/labels': formatCompact(size.entries.labels),
+          '/releases': formatCompact(size.entries.releases),
+          '/tracks': formatCompact(size.entries.tracks),
         }
       : {}),
   };

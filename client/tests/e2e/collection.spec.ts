@@ -35,7 +35,7 @@ test.beforeEach(async ({ page }) => {
 test('the list is filtered, paged, left and come back to', async ({ page }) => {
   await section(page, /^Artists/);
   await expect(rows(page)).toHaveCount(50);
-  // The sections are one row, on a phone too short for a second.
+  // On a phone the sections are two rows of four keys.
   const keys = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
   const size = page.viewportSize();
   if (size !== null && size.width < 500) {
@@ -43,7 +43,8 @@ test('the list is filtered, paged, left and come back to', async ({ page }) => {
     const boxes = await keys.evaluateAll((found) =>
       found.map((key) => key.getBoundingClientRect().toJSON() as DOMRect),
     );
-    expect(new Set(boxes.map(({ top }) => Math.round(top))).size).toBe(1);
+    expect(boxes).toHaveLength(8);
+    expect(new Set(boxes.map(({ top }) => Math.round(top))).size).toBe(2);
     expect(Math.min(...boxes.map(({ left }) => left))).toBeGreaterThanOrEqual(0);
     expect(Math.max(...boxes.map(({ right }) => right))).toBeLessThanOrEqual(390);
   }
@@ -73,7 +74,7 @@ test('the list is filtered, paged, left and come back to', async ({ page }) => {
 
 test('an artist page leads to a job that is previewed, not started', async ({ page }) => {
   await section(page, /^Artists/);
-  await page.getByRole('link', { name: 'Glass Orchard' }).click();
+  await page.getByRole('link', { name: 'Glass Orchard', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Glass Orchard', level: 1 })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Releases of their own' })).toContainText(
     'Low Tide',

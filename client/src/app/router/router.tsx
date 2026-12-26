@@ -24,9 +24,11 @@ import { SessionGate } from '../layouts/session-gate';
 
 import {
   parseArtistSearch,
+  parseLibrarySearch,
   parsePrefillSearch,
   parseQuerySearch,
   parseRecordSearch,
+  parseReleaseSearch,
 } from './search';
 
 /** `head` option that sets the document title; the deepest matched route wins. */
@@ -237,6 +239,131 @@ const searchRoute = createRoute({
   }),
 });
 
+const LazyReleasesPage = lazyRouteComponent(() => import('@/pages/releases'), 'ReleasesPage');
+const LazyReleasePage = lazyRouteComponent(() => import('@/pages/release'), 'ReleasePage');
+const LazyTracksPage = lazyRouteComponent(() => import('@/pages/tracks'), 'TracksPage');
+const LazyTrackPage = lazyRouteComponent(() => import('@/pages/track'), 'TrackPage');
+const LazyLibraryPage = lazyRouteComponent(() => import('@/pages/library'), 'LibraryPage');
+const LazyPlaylistPage = lazyRouteComponent(() => import('@/pages/playlist'), 'PlaylistPage');
+
+const releasesRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/releases',
+  head: title('Releases'),
+  validateSearch: parseReleaseSearch,
+  component: lazyPage(LazyReleasesPage, function ReleasesRoute() {
+    const search = useSearch({ from: '/session/releases' });
+    const navigate = useNavigate();
+    return (
+      <LazyReleasesPage
+        search={search}
+        onSearchChange={(next) => {
+          void navigate({ to: '/releases', search: next, replace: true });
+        }}
+      />
+    );
+  }),
+});
+
+const releaseRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/releases/$releaseId',
+  head: title('Release'),
+  validateSearch: parseRecordSearch,
+  component: lazyPage(LazyReleasePage, function ReleaseRoute() {
+    const { releaseId } = useParams({ from: '/session/releases/$releaseId' });
+    const search = useSearch({ from: '/session/releases/$releaseId' });
+    const navigate = useNavigate();
+    const show = (id: string, next: typeof search) => {
+      void navigate({
+        to: '/releases/$releaseId',
+        params: { releaseId: id },
+        search: next,
+        replace: true,
+      });
+    };
+    return (
+      <LazyReleasePage
+        key={releaseId}
+        releaseId={Number(releaseId)}
+        recordKey={search.key}
+        onRecordKey={(key) => {
+          show(releaseId, { key });
+        }}
+        onMoved={(id) => {
+          show(String(id), search);
+        }}
+      />
+    );
+  }),
+});
+
+const tracksRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/tracks',
+  head: title('Tracks'),
+  validateSearch: parseQuerySearch,
+  component: lazyPage(LazyTracksPage, function TracksRoute() {
+    const { q } = useSearch({ from: '/session/tracks' });
+    const navigate = useNavigate();
+    return (
+      <LazyTracksPage
+        q={q}
+        onSearch={(next) => {
+          void navigate({
+            to: '/tracks',
+            search: next === undefined ? {} : { q: next },
+            replace: true,
+          });
+        }}
+      />
+    );
+  }),
+});
+
+const trackRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/tracks/$trackId',
+  head: title('Track'),
+  component: lazyPage(LazyTrackPage, function TrackRoute() {
+    const { trackId } = useParams({ from: '/session/tracks/$trackId' });
+    return <LazyTrackPage key={trackId} trackId={Number(trackId)} />;
+  }),
+});
+
+const libraryRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/library',
+  head: title('My library'),
+  validateSearch: parseLibrarySearch,
+  component: lazyPage(LazyLibraryPage, function LibraryRoute() {
+    const { view = 'artists' } = useSearch({ from: '/session/library' });
+    const navigate = useNavigate();
+    return (
+      <LazyLibraryPage
+        view={view}
+        onViewChange={(next) => {
+          void navigate({
+            to: '/library',
+            search: next === 'artists' ? {} : { view: next },
+            replace: true,
+          });
+        }}
+      />
+    );
+  }),
+});
+
+const playlistRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/library/playlists/$playlistId',
+  head: title('Playlist'),
+  component: lazyPage(LazyPlaylistPage, function PlaylistRoute() {
+    const { playlistId } = useParams({ from: '/session/library/playlists/$playlistId' });
+    return <LazyPlaylistPage key={playlistId} playlistId={playlistId} />;
+  }),
+});
+
 const newJobRoute = createRoute({
   getParentRoute: () => sessionRoute,
   path: '/jobs/new',
@@ -281,6 +408,12 @@ const routeTree = rootRoute.addChildren([
     artistRoute,
     labelsRoute,
     labelRoute,
+    releasesRoute,
+    releaseRoute,
+    tracksRoute,
+    trackRoute,
+    libraryRoute,
+    playlistRoute,
     queueRoute,
     newJobRoute,
     jobRoute,

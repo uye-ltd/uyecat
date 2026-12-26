@@ -2,7 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 
-import { collectionQueries, EntryLink, useCollectionRepository } from '@/entities/collection';
+import {
+  collectionQueries,
+  EntryLink,
+  ReleaseLink,
+  useCollectionRepository,
+} from '@/entities/collection';
 import type { Release } from '@/entities/collection';
 import { formatMoment } from '@/shared/lib/time';
 import { Panel, QueryView, sourceName } from '@/shared/ui';
@@ -35,7 +40,7 @@ function Entry({ release }: { readonly release: Release }): ReactNode {
           ))}
         </b>
         <span className={styles.note}>
-          {title}, {TYPES[type]}
+          <ReleaseLink id={release.id}>{title}</ReleaseLink>, {TYPES[type]}
         </span>
         {discogs_fetched_at !== null && (
           <span className={styles.note}>Discogs data of {formatMoment(discogs_fetched_at)}</span>

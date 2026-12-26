@@ -1,7 +1,13 @@
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
-import { DiscogsNote, EntryLink, RELEASE_TYPES } from '@/entities/collection';
+import {
+  DiscogsNote,
+  EntryLink,
+  RELEASE_TYPES,
+  ReleaseLink,
+  TrackLink,
+} from '@/entities/collection';
 import type { EntryKind, Named, SearchResults } from '@/entities/collection';
 import { Panel, sourceName } from '@/shared/ui';
 
@@ -42,47 +48,82 @@ function Entries({
   );
 }
 
-// Releases and tracks have no pages yet, so they are not links.
-function Releases({ found }: { readonly found: SearchResults['releases'] }): ReactNode {
+function All({
+  to,
+  what,
+  q,
+}: {
+  readonly to: '/releases' | '/tracks';
+  readonly what: string;
+  readonly q: string;
+}): ReactNode {
+  return (
+    <p className={styles.all}>
+      <Link to={to} search={{ q }}>
+        All {what} matching “{q}”
+      </Link>
+    </p>
+  );
+}
+
+function Releases({
+  found,
+  q,
+}: {
+  readonly found: SearchResults['releases'];
+  readonly q: string;
+}): ReactNode {
   return found.length === 0 ? null : (
     <Panel title="Releases">
       <ul className={styles.list}>
         {found.map((release) => (
           <li key={release.id} className={styles.item}>
-            <b>{release.title}</b>
-            <span className={styles.note}>
-              {[
-                release.artists.map(({ name }) => name).join(', '),
-                RELEASE_TYPES[release.type],
-                release.year,
-                sources(release.sources),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
-            <DiscogsNote at={release.discogs_fetched_at} />
+            <ReleaseLink id={release.id} className={styles.link}>
+              <b>{release.title}</b>
+              <span className={styles.note}>
+                {[
+                  release.artists.map(({ name }) => name).join(', '),
+                  RELEASE_TYPES[release.type],
+                  release.year,
+                  sources(release.sources),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+              <DiscogsNote at={release.discogs_fetched_at} />
+            </ReleaseLink>
           </li>
         ))}
       </ul>
+      <All to="/releases" what="releases" q={q} />
     </Panel>
   );
 }
 
-function Tracks({ found }: { readonly found: SearchResults['tracks'] }): ReactNode {
+function Tracks({
+  found,
+  q,
+}: {
+  readonly found: SearchResults['tracks'];
+  readonly q: string;
+}): ReactNode {
   return found.length === 0 ? null : (
     <Panel title="Tracks">
       <ul className={styles.list}>
         {found.map((track) => (
           <li key={track.id} className={styles.item}>
-            <b>{track.title}</b>
-            <span className={styles.note}>
-              {[track.artists.join(', '), track.release_title, sourceName(track.source)]
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
+            <TrackLink id={track.id} className={styles.link}>
+              <b>{track.title}</b>
+              <span className={styles.note}>
+                {[track.artists.join(', '), track.release_title, sourceName(track.source)]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
+            </TrackLink>
           </li>
         ))}
       </ul>
+      <All to="/tracks" what="tracks" q={q} />
     </Panel>
   );
 }
@@ -103,8 +144,8 @@ export function Results({
     <div className={styles.results}>
       <Entries kind="artist" title="Artists" found={artists} q={q} />
       <Entries kind="label" title="Labels" found={labels} q={q} />
-      <Releases found={releases} />
-      <Tracks found={tracks} />
+      <Releases found={releases} q={q} />
+      <Tracks found={tracks} q={q} />
     </div>
   );
 }

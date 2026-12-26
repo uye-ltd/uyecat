@@ -26,8 +26,10 @@ describe('the page of an artist', () => {
     expect(provenance).toHaveTextContent('The entry started from it');
     expect(provenance).toHaveTextContent('Matched by name');
     expect(screen.getByText(/^Discogs data of/, { selector: 'h1 + span' })).toBeInTheDocument();
-    // The titles of releases have no page to lead to yet.
-    expect(within(releases).queryByRole('link', { name: 'Low Tide' })).not.toBeInTheDocument();
+    expect(within(releases).getByRole('link', { name: 'Low Tide' })).toHaveAttribute(
+      'href',
+      '/releases/101',
+    );
     expect(document.title).toBe('Artist · uyecat');
   });
 
