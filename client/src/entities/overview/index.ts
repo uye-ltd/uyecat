@@ -4,6 +4,7 @@ export type {
   ActiveStep,
   Attention,
   CatalogBuild,
+  Notifications,
   Overview,
   Reparse,
   SourceState,

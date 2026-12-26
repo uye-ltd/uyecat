@@ -1,4 +1,4 @@
-import type { CatalogBuild, Overview, Reparse } from './overview';
+import type { CatalogBuild, Notifications, Overview, Reparse } from './overview';
 
 /** Port for the overview. */
 export interface OverviewRepository {
@@ -8,4 +8,7 @@ export interface OverviewRepository {
   readReparse(): Promise<Reparse>;
   /** Asks a worker to parse the stored responses again. */
   requestReparse(): Promise<Reparse>;
+  readNotifications(): Promise<Notifications>;
+  /** Asks the worker to send a test message. */
+  sendTestNotification(): Promise<Notifications>;
 }

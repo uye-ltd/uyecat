@@ -1,15 +1,15 @@
 import type { ReactNode } from 'react';
 
-import { SettingsForm } from '@/features/change-setting';
+import { NotificationSettings, SettingsForm } from '@/features/change-setting';
 import { SpotifyAccount } from '@/features/connect-spotify';
-import { BuildState, ReparseState } from '@/features/request-build';
+import { BuildState, NotificationState, ReparseState } from '@/features/request-build';
 import { Panel } from '@/shared/ui';
 
 import { SourceKeys } from './source-keys';
 
 import styles from './settings-page.module.css';
 
-/** The login to Spotify, the keys of the sources, the catalog and how scans run. */
+/** The login to Spotify, the keys of the sources, the catalog, notifications and scans. */
 export function SettingsPage(): ReactNode {
   return (
     <div className={styles.page}>
@@ -29,6 +29,15 @@ export function SettingsPage(): ReactNode {
           </p>
           <ReparseState />
         </div>
+      </Panel>
+      <Panel title="Telegram">
+        <div className={styles.body}>
+          <NotificationState />
+          <p className={styles.note}>
+            What needs attention is on the front page too, with or without Telegram.
+          </p>
+        </div>
+        <NotificationSettings />
       </Panel>
       <Panel title="Scans">
         <SettingsForm />

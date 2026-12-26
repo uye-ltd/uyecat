@@ -187,3 +187,51 @@ describe('the scan settings', () => {
     });
   });
 });
+
+describe('the notifications', () => {
+  it('send a test message and say when it went', async () => {
+    const user = userEvent.setup();
+    renderApp('/settings');
+    const panel = within(await region('Telegram'));
+
+    await user.click(await panel.findByRole('button', { name: 'Send a test message' }));
+
+    expect(await panel.findByText('A message waits for a worker to send it.')).toBeInTheDocument();
+    expect(await panel.findByText(/Last message sent/, {}, { timeout: 4000 })).toBeInTheDocument();
+  });
+
+  it('say that Telegram is not configured, or what failed last', async () => {
+    const dependencies = mockDependencies();
+    server.use(
+      http.get(`${API}/notifications`, () =>
+        HttpResponse.json({
+          configured: false,
+          pending: 0,
+          last_sent_at: null,
+          error: 'tg-alerter did not answer',
+          error_at: '2026-12-20T10:00:00Z',
+        }),
+      ),
+    );
+    renderApp('/settings', dependencies);
+    const panel = within(await region('Telegram'));
+
+    expect(await panel.findByText(/Telegram is not configured/)).toBeInTheDocument();
+    expect(panel.getByText('Last failure: tg-alerter did not answer')).toBeInTheDocument();
+    expect(panel.queryByRole('button', { name: 'Send a test message' })).not.toBeInTheDocument();
+  });
+
+  it('switches a kind of message off', async () => {
+    const user = userEvent.setup();
+    renderApp('/settings');
+    const panel = within(await region('Telegram'));
+    const box = await panel.findByRole('checkbox', { name: /long job has finished/ });
+    expect(box).toBeChecked();
+
+    await user.click(box);
+
+    await vi.waitFor(() => {
+      expect(box).not.toBeChecked();
+    });
+  });
+});

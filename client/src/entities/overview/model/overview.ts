@@ -2,6 +2,7 @@ import type {
   AttentionOut,
   BuildOut,
   JobBrief,
+  NotificationsOut,
   OverviewOut,
   ReparseOut,
   SourceOut,
@@ -17,6 +18,7 @@ export type SourceState = SourceOut;
 export type SourceWait = SourceOut['waiting'][number];
 export type CatalogBuild = BuildOut;
 export type Reparse = ReparseOut;
+export type Notifications = NotificationsOut;
 export type Attention = AttentionOut;
 export type ActiveJob = JobBrief;
 export type ActiveStep = StepProgress;
