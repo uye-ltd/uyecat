@@ -505,8 +505,19 @@ class TableSize:
 
 
 @dataclass(frozen=True, slots=True)
+class Entries:
+    """Exact numbers of what the catalog lists."""
+
+    artists: int = 0
+    labels: int = 0
+    releases: int = 0
+    tracks: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class Statistics:
     database_bytes: int
     tables: tuple[TableSize, ...]
     # Exact numbers of source records in the catalog, per kind.
     records: Mapping[CatalogKind, Mapping[CatalogSource, int]] = field(default_factory=dict)
+    entries: Entries = field(default_factory=Entries)

@@ -62,6 +62,7 @@ from uyecat.domain.models import (
     ArtistAlbumLink,
     EntityLink,
     EntityType,
+    Image,
     Playlist,
     ScrapeTask,
     SearchPage,
@@ -120,7 +121,18 @@ class World:
     def __init__(self) -> None:
         self.spotify = FakeGateway(
             artist=Artist(SourceId(BURIAL), "Burial"),
-            search_results=[Artist(SourceId(BURIAL), "Burial", followers_total=7)],
+            search_results=[
+                Artist(
+                    SourceId(BURIAL),
+                    "Burial",
+                    followers_total=7,
+                    genres=("dubstep",),
+                    images=(
+                        Image("https://i.scdn.co/image/large", 640, 640),
+                        Image("https://i.scdn.co/image/small", 160, 160),
+                    ),
+                )
+            ],
         )
         self.library = FakeLibraryGateway()
         self.stored = FakeCatalogRepository()
@@ -128,8 +140,12 @@ class World:
             artists={42: DiscogsArtist(42, "Burial (2)")},
             labels={9: DiscogsLabel(9, "Hyperdub")},
             search_hits=[
-                DiscogsSearchHit(42, DiscogsTarget.artist, "Burial (2)"),
-                DiscogsSearchHit(9, DiscogsTarget.label, "Hyperdub"),
+                DiscogsSearchHit(
+                    42, DiscogsTarget.artist, "Burial (2)", thumb="https://i.discogs.com/b.jpg"
+                ),
+                DiscogsSearchHit(
+                    9, DiscogsTarget.label, "Hyperdub", thumb="https://st.discogs.com/s.gif"
+                ),
             ],
         )
         self.bandcamp = FakeBandcamp()
@@ -181,10 +197,23 @@ async def test_a_name_is_looked_up_in_every_source(world: World) -> None:
 
     page = "https://burial.bandcamp.com"
     assert found[SPOTIFY].found == (
-        Subject(BURIAL, "Burial", f"https://open.spotify.com/artist/{BURIAL}", "7 followers"),
+        Subject(
+            BURIAL,
+            "Burial",
+            f"https://open.spotify.com/artist/{BURIAL}",
+            image_url="https://i.scdn.co/image/small",
+            followers=7,
+            genres=("dubstep",),
+        ),
     )
     assert found[DISCOGS].found == (
-        Subject("42", "Burial", "https://www.discogs.com/artist/42", "Burial (2)"),
+        Subject(
+            "42",
+            "Burial",
+            "https://www.discogs.com/artist/42",
+            "Burial (2)",
+            "https://i.discogs.com/b.jpg",
+        ),
     )
     # People before labels, as an artist was asked for.
     assert [s.name for s in found[BANDCAMP].found] == ["Burial", "Burials"]

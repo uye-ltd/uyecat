@@ -298,6 +298,8 @@ async def test_tracks_and_search(
     stats = await catalog.statistics()
     assert stats.records[CatalogKind.artist][D] >= 1
     assert any(table.schema == "catalog" for table in stats.tables)
+    assert stats.entries.artists == len(await names(catalog, CatalogKind.artist))
+    assert stats.entries.releases >= 1
 
 
 async def walk(page_of: Any, key: Any, between: Any = None) -> list[int]:  # noqa: ANN401

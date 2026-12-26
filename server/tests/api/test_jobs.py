@@ -74,6 +74,9 @@ async def test_a_job_is_previewed_and_queued(client: httpx.AsyncClient, world: W
         "name": "Burial",
         "url": "https://example.test",
         "detail": "a detail",
+        "image_url": "",
+        "followers": None,
+        "genres": [],
     }
     assert cost.json()["items"][1] == {
         "source": "discogs",
@@ -206,6 +209,8 @@ async def test_the_overview_holds_what_is_polled(client: httpx.AsyncClient, worl
     assert busy["poll_after_seconds"] == 2
     assert busy["counts"] == {"total": 1, "running": 1, "queued": 0, "waiting": 0, "paused": 0}
     assert (busy["jobs"][0]["id"], busy["jobs"][0]["name"]) == (job["id"], "Burial")
+    assert busy["jobs"][0]["depth"] is None
+    assert busy["jobs"][0]["steps"][0]["stop_request"] is None
     assert busy["sources"][1]["running"]["job_id"] == job["id"]
     assert failed["attention"] == [
         {

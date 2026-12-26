@@ -200,6 +200,8 @@ class DiscogsSearchHit:
     title: str
     year: str = ""
     country: str = ""
+    # A small picture, or nothing.
+    thumb: str = ""
 
 
 @dataclass(frozen=True, slots=True)

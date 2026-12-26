@@ -116,10 +116,21 @@ class SubjectOut(BaseModel):
     name: str
     url: str
     detail: str = Field(description="Helps to choose; not stored with a job")
+    image_url: str = Field(description="A small picture, or empty; not stored with a job")
+    followers: int | None = Field(description="Null when the source does not say")
+    genres: list[str]
 
     @classmethod
     def of(cls, subject: Subject) -> Self:
-        return cls(key=subject.key, name=subject.name, url=subject.url, detail=subject.detail)
+        return cls(
+            key=subject.key,
+            name=subject.name,
+            url=subject.url,
+            detail=subject.detail,
+            image_url=subject.image_url,
+            followers=subject.followers,
+            genres=list(subject.genres),
+        )
 
 
 class CandidatesQuery(BaseModel):

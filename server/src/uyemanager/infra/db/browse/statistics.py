@@ -6,6 +6,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from uyemanager.domain.browse import (
+    Entries,
     Statistics,
     TableSize,
 )
@@ -18,7 +19,11 @@ from uyemanager.infra.db.browse.common import (
     live,
 )
 from uyemanager.infra.db.catalog.models import (
+    CatalogArtistRow,
     CatalogGroupLinkRow,
+    CatalogGroupRow,
+    CatalogLabelRow,
+    CatalogTrackRow,
 )
 
 _TABLES: Final = text("""
@@ -41,8 +46,13 @@ async def statistics(session: AsyncSession) -> Statistics:
             select(link.source, func.count()).where(live(link)).group_by(link.source)
         )
         records[kind] = {CatalogSource(source): count for source, count in found}
+    counts = [
+        await session.scalar(select(func.count()).select_from(row)) or 0
+        for row in (CatalogArtistRow, CatalogLabelRow, CatalogGroupRow, CatalogTrackRow)
+    ]
     return Statistics(
         database_bytes=size,
         tables=tuple(TableSize(*row) for row in tables),
         records=records,
+        entries=Entries(*counts),
     )

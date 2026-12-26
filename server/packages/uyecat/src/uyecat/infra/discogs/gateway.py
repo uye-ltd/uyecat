@@ -165,6 +165,7 @@ class DiscogsApiGateway:
                 title=r.title,
                 year=str(r.year) if r.year else "",
                 country=r.country,
+                thumb=r.thumb,
             )
             for r in results
         ]

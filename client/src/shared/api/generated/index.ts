@@ -106,6 +106,7 @@ export type {
   EditionLabelOut,
   EditionOut,
   EditionRecordOut,
+  EntriesOut,
   EntryDetailOut,
   EntryOut,
   EntryPage,

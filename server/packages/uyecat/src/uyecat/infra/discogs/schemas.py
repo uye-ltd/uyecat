@@ -142,6 +142,7 @@ class SearchResultSchema(ApiModel):
     title: str = ""
     year: str | int | None = None
     country: str = ""
+    thumb: str = ""
 
 
 class SearchSchema(ApiModel):

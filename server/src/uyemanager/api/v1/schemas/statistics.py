@@ -37,8 +37,18 @@ class SchemaOut(BaseModel):
     bytes: int
 
 
+class EntriesOut(Read):
+    """What the catalog lists, exact. A release is an album as a work, whatever its editions."""
+
+    artists: int
+    labels: int
+    releases: int
+    tracks: int
+
+
 class StatisticsOut(BaseModel):
     database_bytes: int
+    entries: EntriesOut
     schemas: list[SchemaOut] = Field(description="One per source, the catalog and the queue")
     tables: list[TableOut]
     records: dict[CatalogKind, dict[SourceName, int]] = Field(
@@ -55,6 +65,7 @@ class StatisticsOut(BaseModel):
             schema.bytes += table.bytes
         return cls(
             database_bytes=stats.database_bytes,
+            entries=EntriesOut.model_validate(stats.entries),
             schemas=list(schemas.values()),
             tables=[TableOut.model_validate(table) for table in stats.tables],
             records={

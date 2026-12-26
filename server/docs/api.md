@@ -42,7 +42,8 @@ maps the errors.
 | 503 | `source_unavailable`, `database_unavailable`, `identity_unavailable` | Try again later |
 
 A preview asks several sources, so it answers 200 and says of each one why it could not, in
-`problem.kind`: `login`, `quota` (with `retry_at`) or `error`.
+`problem.kind`: `login`, `quota` (with `retry_at`) or `error`. A candidate comes with what tells namesakes
+apart, where the source says it: a picture, followers, genres. None of it is stored with the job.
 
 ## The collection
 
@@ -56,7 +57,7 @@ A preview asks several sources, so it answers 200 and says of each one why it co
 | `/library/...` | Followed artists, saved albums and tracks, playlists of the Spotify library |
 | `/records`, `/records/entry` | The stored responses of a source record; the entry it belongs to now |
 | `/matches`, `/matches/decisions` | Suggested matches and the decisions made |
-| `/statistics` | Size of the database, rows and records, the last build |
+| `/statistics` | Artists, labels, releases and tracks listed; size of the database, rows and records; the last build |
 
 Reads see one state of the database and wait for nobody, a catalog build included. Before the first
 build the catalog is empty; the library is read from what the scans stored.

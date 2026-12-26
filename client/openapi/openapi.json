@@ -887,6 +887,35 @@
         "title": "EditionRecordOut",
         "type": "object"
       },
+      "EntriesOut": {
+        "description": "What the catalog lists, exact. A release is an album as a work, whatever its editions.",
+        "properties": {
+          "artists": {
+            "title": "Artists",
+            "type": "integer"
+          },
+          "labels": {
+            "title": "Labels",
+            "type": "integer"
+          },
+          "releases": {
+            "title": "Releases",
+            "type": "integer"
+          },
+          "tracks": {
+            "title": "Tracks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artists",
+          "labels",
+          "releases",
+          "tracks"
+        ],
+        "title": "EntriesOut",
+        "type": "object"
+      },
       "EntryDetailOut": {
         "properties": {
           "added_at": {
@@ -1347,6 +1376,16 @@
       },
       "JobBrief": {
         "properties": {
+          "depth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Depth"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "goal": {
             "$ref": "#/components/schemas/Goal"
           },
@@ -1375,6 +1414,7 @@
           "id",
           "goal",
           "name",
+          "depth",
           "state",
           "steps"
         ],
@@ -3823,6 +3863,9 @@
             "title": "Database Bytes",
             "type": "integer"
           },
+          "entries": {
+            "$ref": "#/components/schemas/EntriesOut"
+          },
           "records": {
             "additionalProperties": {
               "additionalProperties": {
@@ -3858,6 +3901,7 @@
         },
         "required": [
           "database_bytes",
+          "entries",
           "schemas",
           "tables",
           "records",
@@ -4074,6 +4118,17 @@
           "state": {
             "$ref": "#/components/schemas/JobState"
           },
+          "stop_request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StopRequest"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Asked of a running step"
+          },
           "total": {
             "anyOf": [
               {
@@ -4107,7 +4162,8 @@
           "done",
           "total",
           "wait_reason",
-          "not_before"
+          "not_before",
+          "stop_request"
         ],
         "title": "StepProgress",
         "type": "object"
@@ -4171,6 +4227,30 @@
             "title": "Detail",
             "type": "string"
           },
+          "followers": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the source does not say",
+            "title": "Followers"
+          },
+          "genres": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Genres",
+            "type": "array"
+          },
+          "image_url": {
+            "description": "A small picture, or empty; not stored with a job",
+            "title": "Image Url",
+            "type": "string"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -4188,7 +4268,10 @@
           "key",
           "name",
           "url",
-          "detail"
+          "detail",
+          "image_url",
+          "followers",
+          "genres"
         ],
         "title": "SubjectOut",
         "type": "object"

@@ -129,6 +129,18 @@ export const zDecisionResult = z.object({
 export const zDepth = z.enum(['listed', 'releases']);
 
 /**
+ * EntriesOut
+ *
+ * What the catalog lists, exact. A release is an album as a work, whatever its editions.
+ */
+export const zEntriesOut = z.object({
+  artists: z.int(),
+  labels: z.int(),
+  releases: z.int(),
+  tracks: z.int(),
+});
+
+/**
  * EntrySort
  */
 export const zEntrySort = z.enum(['name', 'added', 'releases']);
@@ -914,6 +926,9 @@ export const zGoalList = z.object({
  */
 export const zSubjectOut = z.object({
   detail: z.string(),
+  followers: z.int().nullable(),
+  genres: z.array(z.string()),
+  image_url: z.string(),
   key: z.string(),
   name: z.string(),
   url: z.string(),
@@ -973,6 +988,7 @@ export const zTableOut = z.object({
 export const zStatisticsOut = z.object({
   build: zBuildOut,
   database_bytes: z.int(),
+  entries: zEntriesOut,
   records: z.record(z.string(), z.record(z.string(), z.int())),
   schemas: z.array(zSchemaOut),
   tables: z.array(zTableOut),
@@ -1249,6 +1265,7 @@ export const zStepProgress = z.object({
   not_before: z.iso.datetime().nullable(),
   source: zSourceName,
   state: zJobState,
+  stop_request: zStopRequest.nullable(),
   total: z.int().nullable(),
   unit: z.string(),
   wait_reason: zWaitReason.nullable(),
@@ -1258,6 +1275,7 @@ export const zStepProgress = z.object({
  * JobBrief
  */
 export const zJobBrief = z.object({
+  depth: zDepth.nullable(),
   goal: zGoal,
   id: z.uuid(),
   name: z.string(),

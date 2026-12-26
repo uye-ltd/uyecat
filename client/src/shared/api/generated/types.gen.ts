@@ -461,6 +461,30 @@ export type EditionRecordOut = {
 };
 
 /**
+ * EntriesOut
+ *
+ * What the catalog lists, exact. A release is an album as a work, whatever its editions.
+ */
+export type EntriesOut = {
+  /**
+   * Artists
+   */
+  artists: number;
+  /**
+   * Labels
+   */
+  labels: number;
+  /**
+   * Releases
+   */
+  releases: number;
+  /**
+   * Tracks
+   */
+  tracks: number;
+};
+
+/**
  * EntryDetailOut
  */
 export type EntryDetailOut = {
@@ -731,6 +755,7 @@ export type GoalSource = {
  * JobBrief
  */
 export type JobBrief = {
+  depth: Depth | null;
   goal: Goal;
   /**
    * Id
@@ -2107,6 +2132,7 @@ export type StatisticsOut = {
    * Database Bytes
    */
   database_bytes: number;
+  entries: EntriesOut;
   /**
    * Records
    *
@@ -2226,6 +2252,10 @@ export type StepProgress = {
   source: SourceName;
   state: JobState;
   /**
+   * Asked of a running step
+   */
+  stop_request: StopRequest | null;
+  /**
    * Total
    */
   total: number | null;
@@ -2281,6 +2311,22 @@ export type SubjectOut = {
    * Helps to choose; not stored with a job
    */
   detail: string;
+  /**
+   * Followers
+   *
+   * Null when the source does not say
+   */
+  followers: number | null;
+  /**
+   * Genres
+   */
+  genres: Array<string>;
+  /**
+   * Image Url
+   *
+   * A small picture, or empty; not stored with a job
+   */
+  image_url: string;
   /**
    * Key
    */

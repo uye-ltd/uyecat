@@ -25,6 +25,7 @@ export function createOverview(now: Date = new Date()): OverviewOut {
         id: '00000000-0000-4000-8000-000000000001',
         goal: 'label_releases',
         name: 'Night Harbour Records',
+        depth: null,
         state: 'running',
         steps: [
           {
@@ -35,6 +36,7 @@ export function createOverview(now: Date = new Date()): OverviewOut {
             total: 512,
             wait_reason: null,
             not_before: null,
+            stop_request: null,
           },
         ],
       },

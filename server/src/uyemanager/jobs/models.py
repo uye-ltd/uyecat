@@ -135,13 +135,17 @@ class Subject:
     """What a goal is about, as one source knows it. Confirmed by the user before the job runs.
 
     ``key`` is what the task needs: a Spotify or Discogs id, a Bandcamp URL, the text of a label
-    for Spotify, which has no labels. ``detail`` only helps to choose and is not stored.
+    for Spotify, which has no labels. ``detail``, ``image_url``, ``followers`` and ``genres``
+    only help to choose and are not stored.
     """
 
     key: str
     name: str
     url: str = ""
     detail: str = ""
+    image_url: str = ""
+    followers: int | None = None
+    genres: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

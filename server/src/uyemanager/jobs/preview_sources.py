@@ -40,6 +40,7 @@ from uyecat.domain.models import (
     Artist,
     ArtistReference,
     CatalogShape,
+    Image,
     ScrapeTask,
     TaskKind,
     TaskSource,
@@ -86,6 +87,7 @@ CANDIDATES: Final = 10
 _MOST_RELEASES: Final = 1000
 _MOST_SEARCH_PAGES: Final = 5
 _LISTING_PAGE: Final = 100
+_DISCOGS_IMAGES: Final = "https://i.discogs.com/"
 
 
 class SpotifyPreview:
@@ -231,7 +233,7 @@ class DiscogsPreview:
             )
             return [_discogs_subject(target, key, (await get(key)).value.name)]
         hits = await self._gateway.search(target, query, limit=CANDIDATES)
-        return [_discogs_subject(target, hit.id, hit.title) for hit in hits]
+        return [_discogs_subject(target, hit.id, hit.title, hit.thumb) for hit in hits]
 
     async def cost(self, request: JobRequest, settings: ScanSettings) -> Cost:  # noqa: ARG002
         """Price the first page of the listing and, by it, the others.
@@ -319,16 +321,29 @@ class BandcampPreview:
 
 def _spotify_artist(artist: Artist) -> Subject:
     key = artist.source_id.value
-    followers = artist.followers_total
-    detail = f"{followers} followers" if followers is not None else ""
-    return Subject(key, artist.name, f"https://open.spotify.com/artist/{key}", detail)
+    return Subject(
+        key,
+        artist.name,
+        f"https://open.spotify.com/artist/{key}",
+        image_url=_thumbnail(artist.images),
+        followers=artist.followers_total,
+        genres=artist.genres,
+    )
 
 
-def _discogs_subject(target: DiscogsTarget, key: int, title: str) -> Subject:
+def _thumbnail(images: Sequence[Image]) -> str:
+    """Return the smallest of the images."""
+    smallest = min(images, key=lambda image: image.width or 0, default=None)
+    return smallest.url if smallest else ""
+
+
+def _discogs_subject(target: DiscogsTarget, key: int, title: str, thumb: str = "") -> Subject:
     """Name it without the number Discogs tells namesakes by, which no other source has."""
     name = strip_disambiguation(title)
     url = f"https://www.discogs.com/{target}/{key}"
-    return Subject(str(key), name, url, title if title != name else "")
+    # Without a picture the search answers with a placeholder from another host.
+    image = thumb if thumb.startswith(_DISCOGS_IMAGES) else ""
+    return Subject(str(key), name, url, title if title != name else "", image)
 
 
 def _account_detail(is_label: bool, location: str) -> str:

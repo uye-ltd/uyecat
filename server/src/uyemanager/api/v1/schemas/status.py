@@ -19,10 +19,12 @@ from uyemanager.jobs.build_queue import (
     BuildOverview,
 )
 from uyemanager.jobs.models import (
+    Depth,
     Goal,
     Job,
     JobState,
     JobStep,
+    StopRequest,
     WaitReason,
 )
 from uyemanager.jobs.settings import (
@@ -178,6 +180,7 @@ class StepProgress(BaseModel):
     total: int | None
     wait_reason: WaitReason | None
     not_before: datetime | None
+    stop_request: StopRequest | None = Field(description="Asked of a running step")
 
     @classmethod
     def of(cls, step: JobStep) -> Self:
@@ -189,6 +192,7 @@ class StepProgress(BaseModel):
             total=step.total,
             wait_reason=step.wait_reason,
             not_before=step.not_before,
+            stop_request=step.stop_request,
         )
 
 
@@ -196,6 +200,7 @@ class JobBrief(BaseModel):
     id: UUID
     goal: Goal
     name: str = Field(description="The subject, empty for a goal about the library")
+    depth: Depth | None
     state: JobState
     steps: list[StepProgress]
 
@@ -205,6 +210,7 @@ class JobBrief(BaseModel):
             id=job.id,
             goal=job.request.goal,
             name=_name(job),
+            depth=job.request.depth,
             state=job.state,
             steps=[StepProgress.of(step) for step in job.steps],
         )
