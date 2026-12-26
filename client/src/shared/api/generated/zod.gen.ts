@@ -661,6 +661,7 @@ export const zCompletenessOut = z.object({
   collected_at: z.iso.datetime().nullable(),
   job: zJobPrefill.nullable(),
   key: z.string().nullable(),
+  releases_known: z.int(),
   releases_listed: z.int().nullable(),
   releases_missing: z.int().nullable(),
   releases_stored: z.int().nullable(),
@@ -772,6 +773,7 @@ export const zReleasePage = z.object({
  * SourceCoverageOut
  */
 export const zSourceCoverageOut = z.object({
+  known: z.int(),
   listed: z.int().nullable(),
   missing: z.int().nullable(),
   source: zSourceName,

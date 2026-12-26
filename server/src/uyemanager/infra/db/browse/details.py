@@ -59,6 +59,7 @@ from uyemanager.infra.db.browse.relations import (
     relations,
 )
 from uyemanager.infra.db.browse.walks import (
+    known_releases,
     walks_of,
 )
 from uyemanager.infra.db.catalog.models import (
@@ -169,6 +170,7 @@ async def entry(session: AsyncSession, kind: CatalogKind, entry_id: int) -> Entr
         library=(await relations(session, kind, [entry_id])).get(entry_id, LibraryRelation()),
         links=tuple(found),
         walks=tuple(walks[link.key] for link in own),
+        known=(await known_releases(session, kind, [entry_id])).get(entry_id, {}),
     )
 
 

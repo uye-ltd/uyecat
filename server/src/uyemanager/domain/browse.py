@@ -164,6 +164,8 @@ class SourceCoverage:
     stored: int = 0
     listed: int | None = None
     missing: int | None = None
+    # Releases of the catalog the source has a record of, however they came.
+    known: int = 0
 
 
 def completeness(walks: Sequence[WalkFacts]) -> tuple[Completeness, ...]:
@@ -185,7 +187,9 @@ def completeness(walks: Sequence[WalkFacts]) -> tuple[Completeness, ...]:
     )
 
 
-def coverage(walks: Sequence[WalkFacts]) -> tuple[SourceCoverage, ...]:
+def coverage(
+    walks: Sequence[WalkFacts], known: Mapping[CatalogSource, int]
+) -> tuple[SourceCoverage, ...]:
     """Put the records of each source together, one line per source."""
     records = completeness(walks)
     result = []
@@ -201,6 +205,7 @@ def coverage(walks: Sequence[WalkFacts]) -> tuple[SourceCoverage, ...]:
                 stored=sum(f.stored for f in facts),
                 listed=sum(listed) if whole else None,
                 missing=sum(f.missing or 0 for f in facts) if whole else None,
+                known=known.get(source, 0),
             )
         )
     return tuple(result)
@@ -337,6 +342,7 @@ class EntryFacts:
     library: LibraryRelation
     links: tuple[LinkRecord, ...]
     walks: tuple[WalkFacts, ...]
+    known: Mapping[CatalogSource, int]
 
 
 @dataclass(frozen=True, slots=True)

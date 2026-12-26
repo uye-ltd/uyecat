@@ -73,6 +73,7 @@ from uyemanager.infra.db.browse.relations import (
     relations,
 )
 from uyemanager.infra.db.browse.walks import (
+    known_releases,
     links_of,
     walks_of,
 )
@@ -215,6 +216,7 @@ async def entries(
     relation = await relations(session, kind, ids)
     found_links = await links_of(session, kind, ids)
     walks = await walks_of(session, kind, [link for _, link in found_links])
+    known = await known_releases(session, kind, ids)
     records: defaultdict[int, list[WalkFacts]] = defaultdict(list)
     for entry_id, link in found_links:
         records[entry_id].append(walks[link.key])
@@ -226,7 +228,7 @@ async def entries(
                 releases=counts_of.get(found.id, 0),
                 collected=collected.get(found.id, Collected.none),
                 library=relation.get(found.id, LibraryRelation()),
-                coverage=coverage(records[found.id]),
+                coverage=coverage(records[found.id], known.get(found.id, {})),
             )
             for found in rows
         ],

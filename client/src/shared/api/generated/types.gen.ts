@@ -199,6 +199,12 @@ export type CompletenessOut = {
    */
   key: string | null;
   /**
+   * Releases Known
+   *
+   * Releases of the catalog the source has a record of, however they came
+   */
+  releases_known: number;
+  /**
    * Releases Listed
    *
    * Null where the source keeps no listing
@@ -2057,6 +2063,12 @@ export type SourceCost = {
  * SourceCoverageOut
  */
 export type SourceCoverageOut = {
+  /**
+   * Known
+   *
+   * Releases of the catalog it has a record of, however they came
+   */
+  known: number;
   /**
    * Listed
    *

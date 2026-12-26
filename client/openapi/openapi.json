@@ -387,6 +387,11 @@
             "description": "The record this speaks of; null when unlinked",
             "title": "Key"
           },
+          "releases_known": {
+            "description": "Releases of the catalog the source has a record of, however they came",
+            "title": "Releases Known",
+            "type": "integer"
+          },
           "releases_listed": {
             "anyOf": [
               {
@@ -437,6 +442,7 @@
           "releases_stored",
           "releases_listed",
           "releases_missing",
+          "releases_known",
           "job"
         ],
         "title": "CompletenessOut",
@@ -3734,6 +3740,11 @@
       },
       "SourceCoverageOut": {
         "properties": {
+          "known": {
+            "description": "Releases of the catalog it has a record of, however they came",
+            "title": "Known",
+            "type": "integer"
+          },
           "listed": {
             "anyOf": [
               {
@@ -3775,7 +3786,8 @@
           "state",
           "stored",
           "listed",
-          "missing"
+          "missing",
+          "known"
         ],
         "title": "SourceCoverageOut",
         "type": "object"

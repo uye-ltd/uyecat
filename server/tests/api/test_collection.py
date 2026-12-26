@@ -70,6 +70,7 @@ FACTS = EntryFacts(
     walks=(
         WalkFacts(SourceKey(D, "77"), stored=3, listed=5, missing=2, started=True, subject="77"),
     ),
+    known={D: 3, S: 2},
 )
 
 
@@ -82,7 +83,7 @@ async def test_artists_are_listed_as_asked(client: httpx.AsyncClient, world: Wor
                 releases=2,
                 collected=Collected.some,
                 library=LibraryRelation(followed=True),
-                coverage=(SourceCoverage(D, CollectionState.partial, 3, 5, 2),),
+                coverage=(SourceCoverage(D, CollectionState.partial, 3, 5, 2, known=4),),
             )
         ],
         "next",
@@ -129,6 +130,7 @@ async def test_artists_are_listed_as_asked(client: httpx.AsyncClient, world: Wor
                         "stored": 3,
                         "listed": 5,
                         "missing": 2,
+                        "known": 4,
                     }
                 ],
             }
@@ -153,6 +155,7 @@ async def test_an_artist_says_what_can_be_collected(
     assert shown["links"][0]["decide"]["second"] == "spotify:" + "4" * 22
     states = {item["source"]: item for item in shown["completeness"]}
     assert (states["discogs"]["state"], states["discogs"]["releases_missing"]) == ("partial", 2)
+    assert (states["spotify"]["releases_known"], states["discogs"]["releases_known"]) == (2, 3)
     assert states["spotify"]["state"] == "unlinked"
     assert states["discogs"]["job"]["goal"] == "artist_releases"
     assert EntryDetail(FACTS, ()).facts is FACTS

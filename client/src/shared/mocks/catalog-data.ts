@@ -37,6 +37,7 @@ function coverage(state: SourceCoverageOut['state'], source: Source): SourceCove
     stored: state === 'unlinked' ? 0 : 12 - (state === 'partial' ? missing : 0),
     listed,
     missing: listed === null ? null : missing,
+    known: state === 'unlinked' ? 0 : 12,
   };
 }
 
@@ -133,6 +134,11 @@ const stateOf = (source: Source, linked: boolean): CompletenessOut['state'] => {
   return states[source];
 };
 
+const releaseCounts = (linked: boolean) => ({
+  releases_stored: linked ? 8 : null,
+  releases_known: linked ? 8 : 0,
+});
+
 function sourceCompleteness(
   { entry: { id, name, sources } }: EntryOut,
   source: Source,
@@ -154,7 +160,7 @@ function sourceCompleteness(
     collected_at: partial ? at(now, 3) : null,
     releases_listed: partial ? 12 : null,
     releases_missing: partial ? 4 : null,
-    releases_stored: linked ? 8 : null,
+    ...releaseCounts(linked),
     job: partial || state === 'not_collected' ? job : null,
   };
 }
@@ -196,6 +202,7 @@ export function createLabelDetail(entryOut: EntryOut, now: Date = new Date()): E
       releases_listed: null,
       releases_missing: null,
       releases_stored: 4,
+      releases_known: 4,
       job: null,
     })),
     links: sources.map((source) =>

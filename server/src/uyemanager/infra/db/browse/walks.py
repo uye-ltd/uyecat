@@ -36,6 +36,12 @@ from uyemanager.infra.db.browse.common import (
     LINKS,
     live,
 )
+from uyemanager.infra.db.catalog.models import (
+    CatalogGroupArtistRow,
+    CatalogReleaseLabelRow,
+    CatalogReleaseLinkRow,
+    CatalogReleaseRow,
+)
 from uyemanager.infra.db.discogs.models import (
     DiscogsMasterListingRow,
     DiscogsMasterRow,
@@ -95,6 +101,31 @@ async def walks_of(
         else:
             found += await _bandcamp(session, kind, records)
     return {walk.key: walk for walk in found}
+
+
+async def known_releases(
+    session: AsyncSession, kind: CatalogKind, ids: Collection[int]
+) -> dict[int, dict[CatalogSource, int]]:
+    """Count, of each source, the releases of entries that the source has a record of."""
+    release, link = CatalogReleaseRow, CatalogReleaseLinkRow
+    credit: Any = CatalogGroupArtistRow if kind is CatalogKind.artist else CatalogReleaseLabelRow
+    if kind is CatalogKind.artist:
+        entry = credit.artist_id
+        of = release.group_id == credit.group_id
+    else:
+        entry = credit.label_id
+        of = release.id == credit.release_id
+    rows = await session.execute(
+        select(entry, link.source, func.count(release.group_id.distinct()))
+        .join(release, of)
+        .join(link, link.release_id == release.id)
+        .where(entry.in_(ids), live(link))
+        .group_by(entry, link.source)
+    )
+    found: defaultdict[int, dict[CatalogSource, int]] = defaultdict(dict)
+    for entry_id, source, count in rows:
+        found[entry_id][CatalogSource(source)] = count
+    return found
 
 
 async def _pairs(session: AsyncSession, statement: Select[Any]) -> dict[Any, Any]:

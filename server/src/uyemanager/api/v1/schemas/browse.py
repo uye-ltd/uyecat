@@ -79,6 +79,7 @@ class SourceCoverageOut(Read):
     stored: int = Field(description="Releases stored of it")
     listed: int | None = Field(description="Null unless every record of it has a listing")
     missing: int | None = Field(description="Listed but not fetched yet")
+    known: int = Field(description="Releases of the catalog it has a record of, however they came")
 
 
 class EntryOut(Read):
@@ -152,6 +153,9 @@ class CompletenessOut(BaseModel):
     releases_stored: int | None
     releases_listed: int | None = Field(description="Null where the source keeps no listing")
     releases_missing: int | None = Field(description="Listed but not fetched yet")
+    releases_known: int = Field(
+        description="Releases of the catalog the source has a record of, however they came"
+    )
     job: JobPrefill | None = Field(description="Null when there is nothing left to load")
 
 
@@ -190,6 +194,7 @@ class EntryDetailOut(BaseModel):
                     releases_stored=walk.stored if walk else None,
                     releases_listed=walk.listed if walk else None,
                     releases_missing=walk.missing if walk else None,
+                    releases_known=facts.known.get(found.source, 0),
                     job=job,
                 )
             )

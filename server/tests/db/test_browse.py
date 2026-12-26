@@ -187,6 +187,12 @@ async def test_artists_of_three_sources(
     assert all(link.name for link in detail.facts.links)
     assert detail.facts.release_counts[ReleaseType.album] >= 1
     assert {found.source for found in detail.completeness} == {S, D, B}
+    # Releases are known by each source, however they were collected.
+    assert all(detail.facts.known[source] >= 1 for source in (S, D, B))
+    listed = await catalog.entries(
+        CatalogKind.artist, EntryFilter(query="burial"), EntrySort.name, cursor=None, limit=5
+    )
+    assert {c.source: c.known for c in listed.items[0].coverage} == detail.facts.known
     collaborators = await catalog.collaborators(burial.id, cursor=None, limit=50)
     assert all(item.shared_releases or item.shared_tracks for item in collaborators.items)
     assert await catalog.lookup(CatalogKind.artist, "discogs:77") == burial.id
@@ -207,6 +213,7 @@ async def test_labels_and_their_releases(
     detail = await catalog.entry(CatalogKind.label, label)
     assert detail.facts.release_counts
     assert detail.facts.links
+    assert detail.facts.known
     artists = await catalog.label_artists(label, cursor=None, limit=50)
     assert "Burial" in [item.entry.name for item in artists.items]
     assert "Untrue" in await titles(catalog, label_id=label)
