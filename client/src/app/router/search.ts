@@ -2,8 +2,8 @@ import type { Prefill, ReleaseType, TrackQuery } from '@/entities/collection';
 import { parseOwnSearch } from '@/entities/curation';
 import { MATCH_KINDS } from '@/entities/match';
 import type { MatchKind } from '@/entities/match';
+import type { ReleaseSearch } from '@/pages/collection/releases';
 import type { LibraryView } from '@/pages/library';
-import type { ReleaseSearch } from '@/pages/releases';
 import { apiSchemas } from '@/shared/api';
 
 // What the addresses hold besides their path, read so that a hand-written one cannot break a page.

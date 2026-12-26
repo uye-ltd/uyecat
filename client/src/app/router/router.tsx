@@ -72,8 +72,8 @@ const homeRoute = createRoute({
   },
 });
 
-const LazyQueuePage = lazyRouteComponent(() => import('@/pages/queue'), 'QueuePage');
-const LazyJobPage = lazyRouteComponent(() => import('@/pages/job'), 'JobPage');
+const LazyQueuePage = lazyRouteComponent(() => import('@/pages/jobs/queue'), 'QueuePage');
+const LazyJobPage = lazyRouteComponent(() => import('@/pages/jobs/job'), 'JobPage');
 
 /** A route component that passes props to a lazy page; the router still loads it in advance. */
 function lazyPage(
@@ -102,12 +102,15 @@ const jobRoute = createRoute({
   }),
 });
 
-const LazyArtistsPage = lazyRouteComponent(() => import('@/pages/artists'), 'ArtistsPage');
-const LazyArtistPage = lazyRouteComponent(() => import('@/pages/artist'), 'ArtistPage');
-const LazyLabelsPage = lazyRouteComponent(() => import('@/pages/labels'), 'LabelsPage');
-const LazyLabelPage = lazyRouteComponent(() => import('@/pages/label'), 'LabelPage');
+const LazyArtistsPage = lazyRouteComponent(
+  () => import('@/pages/collection/artists'),
+  'ArtistsPage',
+);
+const LazyArtistPage = lazyRouteComponent(() => import('@/pages/collection/artist'), 'ArtistPage');
+const LazyLabelsPage = lazyRouteComponent(() => import('@/pages/collection/labels'), 'LabelsPage');
+const LazyLabelPage = lazyRouteComponent(() => import('@/pages/collection/label'), 'LabelPage');
 const LazySearchPage = lazyRouteComponent(() => import('@/pages/search'), 'SearchPage');
-const LazyNewJobPage = lazyRouteComponent(() => import('@/pages/new-job'), 'NewJobPage');
+const LazyNewJobPage = lazyRouteComponent(() => import('@/pages/jobs/new-job'), 'NewJobPage');
 
 // The titles name the kind of page only: a name of the catalog may come from Discogs.
 const artistsRoute = createRoute({
@@ -241,10 +244,16 @@ const searchRoute = createRoute({
   }),
 });
 
-const LazyReleasesPage = lazyRouteComponent(() => import('@/pages/releases'), 'ReleasesPage');
-const LazyReleasePage = lazyRouteComponent(() => import('@/pages/release'), 'ReleasePage');
-const LazyTracksPage = lazyRouteComponent(() => import('@/pages/tracks'), 'TracksPage');
-const LazyTrackPage = lazyRouteComponent(() => import('@/pages/track'), 'TrackPage');
+const LazyReleasesPage = lazyRouteComponent(
+  () => import('@/pages/collection/releases'),
+  'ReleasesPage',
+);
+const LazyReleasePage = lazyRouteComponent(
+  () => import('@/pages/collection/release'),
+  'ReleasePage',
+);
+const LazyTracksPage = lazyRouteComponent(() => import('@/pages/collection/tracks'), 'TracksPage');
+const LazyTrackPage = lazyRouteComponent(() => import('@/pages/collection/track'), 'TrackPage');
 const LazyLibraryPage = lazyRouteComponent(() => import('@/pages/library'), 'LibraryPage');
 const LazyPlaylistPage = lazyRouteComponent(() => import('@/pages/playlist'), 'PlaylistPage');
 

@@ -77,7 +77,7 @@ export default defineConfig(
             },
             {
               regex:
-                '^@/(?!shared/lib/|entities/[^/]+/@x/[^/]+$)[^/]+/[^/]+/.+|^@/shared/lib/[^/]+/.+',
+                '^@/(?!shared/lib/|pages/(collection|jobs)/|entities/[^/]+/@x/[^/]+$)[^/]+/[^/]+/.+|^@/shared/lib/[^/]+/.+|^@/pages/(collection|jobs)/[^/]+/.+',
               message:
                 'Import a slice or shared segment through its public API (`@/<layer>/<slice>`, `@/shared/lib/<name>`, entity `@x/<consumer>`), not its internals.',
             },
@@ -208,6 +208,13 @@ export default defineConfig(
         { type: 'app', pattern: 'src/app', partialMatch: false },
         // Each `shared/lib/<name>` is a separate segment with its own public API.
         { type: 'shared', pattern: 'src/shared/lib/*', capture: ['slice'], partialMatch: false },
+        // Pages of one subject are grouped in a folder, which keeps the layer readable.
+        {
+          type: 'pages',
+          pattern: 'src/pages/(collection|jobs)/*',
+          capture: ['group', 'slice'],
+          partialMatch: false,
+        },
         ...LAYERS.filter((layer) => layer !== 'app').map((layer) => ({
           type: layer,
           pattern: `src/${layer}/*`,

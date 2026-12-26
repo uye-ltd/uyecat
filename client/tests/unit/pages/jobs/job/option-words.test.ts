@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { optionWords } from '@/pages/job/ui/words';
+import { optionWords } from '@/pages/jobs/job/ui/words';
 
 describe('the options of a job in words', () => {
   it('says what was chosen and passes over what was not', () => {
