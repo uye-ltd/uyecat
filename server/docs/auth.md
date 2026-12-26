@@ -14,7 +14,40 @@ Spotify has two authorizations, and the command you run decides which one.
 The catalog is public, so scraping an artist needs nothing but the app's own credentials. Your
 library is not, so those commands act on your behalf.
 
-## One-time setup
+## Logging in from the web client
+
+The web client offers the same login on its Settings page, and both write the same row, so either one
+serves every command, the worker and the server.
+
+1. The server makes a state and a PKCE verifier, keeps them in `ops.spotify_logins` for ten minutes,
+   bound to the signed-in user of the API, and sends the browser to Spotify.
+2. Spotify returns to the page `/spotify/callback` **of the client**, not to the API, so that the code
+   is in no access log of the API. The client removes code and state from the address and the history
+   before it loads anything else, and the nginx of its image neither logs that page nor sends it as a
+   referrer. A proxy in front must not log its query either.
+3. The page posts them to `POST /api/v1/spotify/callback`. The state is used up whatever follows, and
+   the server trades the code for tokens. No route ever returns a token or the verifier.
+
+Set `UYECAT_CLIENT_ID` and `UYECAT_API_SPOTIFY_REDIRECT_URI`, and enter that address in the Developer
+Dashboard exactly. It is never taken from the headers of a request.
+
+| Where | Redirect URI |
+| --- | --- |
+| Production | `https://cat.uye.rocks/spotify/callback` |
+| `compose.dev.yaml`, `pnpm dev` | `http://127.0.0.1:8041/spotify/callback` |
+| The client of `compose.yaml` | `http://127.0.0.1:8042/spotify/callback` |
+
+Open the client by the host of that address: locally `127.0.0.1`, never `localhost`, or the return
+lands where you are not signed in.
+
+The login asks for the scopes all goals need (`LOGIN_SCOPES` in `core/container.py`) and keeps what
+was granted before. A login that lacks one, or whose renewal Spotify refused, shows in "Needs
+attention". The name shown is the display name Spotify gave; no email is stored.
+
+Logging out deletes the row. A process that already holds an access token may use it until it expires,
+at most an hour. To take the consent back, remove the app in the account settings of Spotify.
+
+## One-time setup on the command line
 
 The redirect URI must exist in the Developer Dashboard **exactly** as the CLI builds it:
 
@@ -70,8 +103,8 @@ In the `oauth_tokens` table of the same Postgres you scrape into. That is why a 
 volume or environment plumbing to use your login: it reads the same row.
 
 The access token is refreshed automatically, 30 seconds before it expires, and a rotated refresh
-token is stored when Spotify sends one. If the refresh token itself stops working, `auth login`
-again.
+token is stored when Spotify sends one. If the refresh token itself stops working, log in again; the refusal
+is noted in `renewal_failed_at` until a renewal works.
 
 A refresh token can be spent once, so a process that renews holds the row (`SELECT … FOR UPDATE`,
 `TokenStore.renew`) until the answer is stored. Another process that finds the same token expired

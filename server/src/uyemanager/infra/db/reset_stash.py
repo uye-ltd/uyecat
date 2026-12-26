@@ -6,7 +6,9 @@ dropped in the transaction that puts the rows back. Whatever breaks in between, 
 migration or a killed process, the copy stays in the database, and the next reset finds it.
 """
 
-from sqlalchemy import Connection, MetaData, Table, func, inspect, select, text
+from typing import Any
+
+from sqlalchemy import Column, Connection, MetaData, Table, func, inspect, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.schema import CreateTable
@@ -60,6 +62,13 @@ def _present(connection: Connection, live: Table) -> Table | None:
     return next((t for t in places if t is not None and _exists(connection, t)), None)
 
 
+def _columns(connection: Connection, table: Table) -> list[Column[Any]]:
+    """Return those of *table*; a database at an older revision lacks the newer ones."""
+    found = inspect(connection).get_columns(table.name, schema=table.schema)
+    names = {column["name"] for column in found}
+    return [column for column in table.columns if column.name in names]
+
+
 def _stash(connection: Connection) -> None:
     connection.execute(text(f"CREATE SCHEMA IF NOT EXISTS {STASH_SCHEMA}"))
     for live, stash in _STASH.items():
@@ -67,10 +76,9 @@ def _stash(connection: Connection) -> None:
         present = _present(connection, live)
         if present is None:
             continue
+        columns = _columns(connection, present)
         # The copy may hold rows of a reset that failed; what is live now is newer.
-        statement = insert(stash).from_select(
-            [c.name for c in present.columns], select(*present.columns)
-        )
+        statement = insert(stash).from_select([c.name for c in columns], select(*columns))
         connection.execute(
             statement.on_conflict_do_update(
                 index_elements=list(stash.primary_key.columns),
@@ -90,9 +98,10 @@ def _restore(connection: Connection) -> Kept:
             if kept[live]:
                 raise LookupError(f"{live.fullname} does not exist, so its rows stay in the stash")
             continue
+        names = [c.name for c in _columns(connection, present)]
         connection.execute(
             insert(present)
-            .from_select([c.name for c in stash.columns], select(*stash.columns))
+            .from_select(names, select(*(stash.columns[name] for name in names)))
             .on_conflict_do_nothing()
         )
     connection.execute(text(f"DROP SCHEMA IF EXISTS {STASH_SCHEMA} CASCADE"))

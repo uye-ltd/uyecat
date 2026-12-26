@@ -1,7 +1,7 @@
 """What the sources are up to and what needs the user."""
 
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -23,6 +23,9 @@ from uyemanager.app.build_catalog import (
 )
 from uyemanager.domain.catalog import (
     BuildState,
+)
+from uyemanager.domain.spotify_account import (
+    SpotifyAccount,
 )
 from uyemanager.jobs.build_queue import (
     CatalogBuildsUseCase,
@@ -56,10 +59,13 @@ SCOPES = ("user-follow-read", "user-library-read")
 class Spotify:
     def __init__(self) -> None:
         self.scopes: Sequence[str] | None = SCOPES
+        self.renewal_failed_at: datetime | None = None
         self.limits: list[RateLimit] = []
 
-    async def login(self) -> Sequence[str] | None:
-        return self.scopes
+    async def login(self) -> SpotifyAccount | None:
+        if self.scopes is None:
+            return None
+        return SpotifyAccount(tuple(self.scopes), None, None, self.renewal_failed_at)
 
     async def rate_limits(self) -> list[RateLimit]:
         return self.limits
@@ -79,7 +85,7 @@ def status(
         database,
         CatalogBuildsUseCase(database, catalog.uows, clock=clock),
         configured={SPOTIFY: True, DISCOGS: False},
-        scopes=spotify.login,
+        account=spotify.login,
         needed_scopes=SCOPES,
         rate_limits=spotify.rate_limits,
         clock=clock,
@@ -185,3 +191,13 @@ async def test_the_due_check_is_not_made_at_every_look(
     catalog.now = BuildState(RULES_VERSION, clock.now)
     database.state.build = BuildRecord(finished_at=clock.now)
     assert not (await builds.show()).due
+
+
+async def test_a_refused_renewal_needs_a_new_login(status: StatusUseCase, spotify: Spotify) -> None:
+    spotify.renewal_failed_at = NOW
+
+    overview = await status.overview()
+
+    assert [(item.kind, item.message) for item in overview.attention] == [
+        (AttentionKind.login_required, "Spotify refused to renew the login")
+    ]

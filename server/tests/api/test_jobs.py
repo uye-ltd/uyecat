@@ -236,7 +236,7 @@ async def test_the_overview_holds_what_is_polled(client: httpx.AsyncClient, worl
         }
     ]
     spotify, discogs, _ = sources
-    assert spotify["login"] == {"logged_in": True, "missing_scopes": []}
+    assert spotify["login"] == {"logged_in": True, "missing_scopes": [], "renewal_failed": False}
     assert (discogs["requests_24h"], discogs["login"], discogs["running"]) == (3, None, None)
 
 

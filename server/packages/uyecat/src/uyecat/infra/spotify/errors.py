@@ -20,6 +20,10 @@ class SpotifyAuthError(SpotifyError, NotAuthorizedError):
         self.transient = transient
 
 
+class SpotifyRenewalError(SpotifyAuthError):
+    """Spotify refused to renew the stored login: only a new one helps."""
+
+
 class SpotifyUndocumentedError(SpotifyError):
     """A request was refused because the OpenAPI schema does not describe it."""
 

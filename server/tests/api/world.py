@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -15,6 +16,11 @@ from tests.api.collection import (
 )
 from tests.api.realm import (
     FakeRealm,
+)
+from tests.api.spotify_fakes import (
+    REDIRECT_URI,
+    FakePendingLogins,
+    FakeSpotifyStore,
 )
 from tests.conftest import (
     make_settings,
@@ -36,6 +42,7 @@ from uyecat.domain.models import (
     RateLimit,
     TaskSource,
 )
+from uyecat_tests.helpers import make_api_settings
 from uyemanager.api.main import (
     create_app,
 )
@@ -51,12 +58,21 @@ from uyemanager.app.decide import (
     ListDecisionsUseCase,
     ReviewMatchesUseCase,
 )
+from uyemanager.app.spotify_login import (
+    SpotifyLoginUseCase,
+)
 from uyemanager.core.container import (
     ApiContext,
 )
 from uyemanager.core.settings import (
     ServerSettings,
     Settings,
+)
+from uyemanager.domain.spotify_account import (
+    SpotifyAccount,
+)
+from uyemanager.infra.spotify_authorizer import (
+    SpotifyAuthorizer,
 )
 from uyemanager.jobs.build_queue import (
     CatalogBuildsUseCase,
@@ -122,6 +138,7 @@ class World:
     realm: FakeRealm = field(default_factory=FakeRealm)
     database_up: bool = True
     scopes: tuple[str, ...] | None = ("user-follow-read",)
+    renewal_failed_at: datetime | None = None
     sources: dict[TaskSource, FakeSource] = field(
         default_factory=lambda: {
             SPOTIFY: FakeSource(SPOTIFY_ARTIST),
@@ -129,6 +146,10 @@ class World:
             BANDCAMP: FakeSource("https://burial.bandcamp.com"),
         }
     )
+    spotify: FakeSpotifyStore = field(default_factory=FakeSpotifyStore)
+    pending: FakePendingLogins = field(default_factory=FakePendingLogins)
+    # What a login is set up with; None leaves the web login not configured.
+    redirect_uri: str | None = REDIRECT_URI
     context: ApiContext | None = None
 
     def queue(self, worker: str = "worker") -> WorkQueue:
@@ -136,8 +157,10 @@ class World:
 
     @asynccontextmanager
     async def open(self, _: Settings) -> AsyncIterator[ApiContext]:
-        async def scopes() -> tuple[str, ...] | None:
-            return self.scopes
+        async def account() -> SpotifyAccount | None:
+            if self.scopes is None:
+                return None
+            return SpotifyAccount(self.scopes, "Listener", NOW, self.renewal_failed_at)
 
         async def rate_limits() -> list[RateLimit]:
             return []
@@ -147,7 +170,19 @@ class World:
 
         self.catalog.decisions = self.decisions
         builds = CatalogBuildsUseCase(self.database, self.catalog.uows, clock=self.clock)
+        api = make_api_settings(client_id="client", max_retries=0)
+        http = httpx.AsyncClient()
+        login = SpotifyLoginUseCase(
+            self.spotify,
+            self.pending,
+            SpotifyAuthorizer(http, api, self.spotify),
+            client_id=api.client_id,
+            redirect_uri=self.redirect_uri,
+            scopes=("user-follow-read", "user-library-read"),
+            clock=self.clock,
+        )
         self.context = ApiContext(
+            spotify=login,
             manage=ManageJobsUseCase(self.database, defaults=DEFAULTS, clock=self.clock),
             builds=builds,
             preview=PreviewJobUseCase(
@@ -160,7 +195,7 @@ class World:
                 self.database,
                 builds,
                 configured={SPOTIFY: True, DISCOGS: True, BANDCAMP: True},
-                scopes=scopes,
+                account=account,
                 needed_scopes=("user-follow-read",),
                 rate_limits=rate_limits,
                 clock=self.clock,
@@ -174,7 +209,8 @@ class World:
             identities=self.realm.verifier(),
             database_answers=database_answers,
         )
-        yield self.context
+        async with http:
+            yield self.context
 
 
 def api_settings(**server: Any) -> Settings:  # noqa: ANN401

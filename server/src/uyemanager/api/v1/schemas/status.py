@@ -51,7 +51,7 @@ def _help(name: str) -> str:
     return ScanSettings.model_fields[name].description or ""
 
 
-class ScanSettingsOut(BaseModel):
+class ScanSettingsValues(BaseModel):
     spotify_daily_ceiling: int | None = Field(description=_help("spotify_daily_ceiling"))
     discogs_daily_ceiling: int | None = Field(description=_help("discogs_daily_ceiling"))
     bandcamp_daily_ceiling: int | None = Field(description=_help("bandcamp_daily_ceiling"))
@@ -60,9 +60,14 @@ class ScanSettingsOut(BaseModel):
     stale_after_days: int = Field(description=_help("stale_after_days"))
     catalog_max_age_hours: int = Field(description=_help("catalog_max_age_hours"))
 
+
+class ScanSettingsOut(ScanSettingsValues):
+    defaults: ScanSettingsValues = Field(description="What a setting is unless it is changed")
+
     @classmethod
     def of(cls, settings: ScanSettings) -> Self:
-        return cls.model_validate(settings.model_dump())
+        defaults = ScanSettings().model_dump()
+        return cls.model_validate(settings.model_dump() | {"defaults": defaults})
 
 
 class ScanSettingsChange(BaseModel):
@@ -106,6 +111,7 @@ class BuildOut(BaseModel):
 class SourceLogin(BaseModel):
     logged_in: bool
     missing_scopes: list[str] = Field(description="Of those the goals need")
+    renewal_failed: bool = Field(description="Spotify refused to renew it")
 
 
 class SourceWait(BaseModel):
@@ -126,6 +132,7 @@ class RunningStep(BaseModel):
 class SourceOut(BaseModel):
     source: SourceName
     configured: bool = Field(description="Whether it has its keys or token")
+    missing_variables: list[str] = Field(description="Environment variables that are still to set")
     login: SourceLogin | None = Field(description="Only for Spotify")
     requests_24h: int
     large_requests_24h: int = Field(description="Those that count towards the daily ceiling")
@@ -152,7 +159,12 @@ class SourceOut(BaseModel):
         return cls(
             source=SourceName.of(state.source),
             configured=state.configured,
-            login=SourceLogin(logged_in=login.logged_in, missing_scopes=list(login.missing_scopes))
+            missing_variables=list(state.missing_variables),
+            login=SourceLogin(
+                logged_in=login.logged_in,
+                missing_scopes=list(login.missing_scopes),
+                renewal_failed=login.renewal_failed,
+            )
             if login
             else None,
             requests_24h=state.requests,

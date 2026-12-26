@@ -3769,6 +3769,82 @@
             "title": "Catalog Max Age Hours",
             "type": "integer"
           },
+          "defaults": {
+            "$ref": "#/components/schemas/ScanSettingsValues",
+            "description": "What a setting is unless it is changed"
+          },
+          "discogs_daily_ceiling": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requests large jobs may send to Discogs in 24 hours; empty means no limit",
+            "title": "Discogs Daily Ceiling"
+          },
+          "large_job_requests": {
+            "description": "A step that takes more requests than this is a large one",
+            "title": "Large Job Requests",
+            "type": "integer"
+          },
+          "slice_requests": {
+            "description": "Requests a step may send before others get a turn",
+            "title": "Slice Requests",
+            "type": "integer"
+          },
+          "spotify_daily_ceiling": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requests large jobs may send to Spotify in 24 hours; empty means no limit",
+            "title": "Spotify Daily Ceiling"
+          },
+          "stale_after_days": {
+            "description": "An artist walked in the last days is passed over when a list is collected",
+            "title": "Stale After Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spotify_daily_ceiling",
+          "discogs_daily_ceiling",
+          "bandcamp_daily_ceiling",
+          "large_job_requests",
+          "slice_requests",
+          "stale_after_days",
+          "catalog_max_age_hours",
+          "defaults"
+        ],
+        "title": "ScanSettingsOut",
+        "type": "object"
+      },
+      "ScanSettingsValues": {
+        "properties": {
+          "bandcamp_daily_ceiling": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Requests large jobs may send to Bandcamp in 24 hours; empty means no limit",
+            "title": "Bandcamp Daily Ceiling"
+          },
+          "catalog_max_age_hours": {
+            "description": "The catalog is rebuilt at least this often while jobs run",
+            "title": "Catalog Max Age Hours",
+            "type": "integer"
+          },
           "discogs_daily_ceiling": {
             "anyOf": [
               {
@@ -3818,7 +3894,7 @@
           "stale_after_days",
           "catalog_max_age_hours"
         ],
-        "title": "ScanSettingsOut",
+        "title": "ScanSettingsValues",
         "type": "object"
       },
       "SchemaOut": {
@@ -4215,11 +4291,17 @@
             },
             "title": "Missing Scopes",
             "type": "array"
+          },
+          "renewal_failed": {
+            "description": "Spotify refused to renew it",
+            "title": "Renewal Failed",
+            "type": "boolean"
           }
         },
         "required": [
           "logged_in",
-          "missing_scopes"
+          "missing_scopes",
+          "renewal_failed"
         ],
         "title": "SourceLogin",
         "type": "object"
@@ -4268,6 +4350,14 @@
             ],
             "description": "Only for Spotify"
           },
+          "missing_variables": {
+            "description": "Environment variables that are still to set",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Variables",
+            "type": "array"
+          },
           "queued_steps": {
             "title": "Queued Steps",
             "type": "integer"
@@ -4300,6 +4390,7 @@
         "required": [
           "source",
           "configured",
+          "missing_variables",
           "login",
           "requests_24h",
           "large_requests_24h",
@@ -4364,6 +4455,153 @@
           "endpoint"
         ],
         "title": "SourceWait",
+        "type": "object"
+      },
+      "SpotifyAuthorizationOut": {
+        "properties": {
+          "authorize_url": {
+            "title": "Authorize Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorize_url"
+        ],
+        "title": "SpotifyAuthorizationOut",
+        "type": "object"
+      },
+      "SpotifyLoginOut": {
+        "properties": {
+          "authorized_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the login was made, where known",
+            "title": "Authorized At"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "logged_in": {
+            "title": "Logged In",
+            "type": "boolean"
+          },
+          "missing_scopes": {
+            "description": "What the application needs beyond that",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Scopes",
+            "type": "array"
+          },
+          "missing_variables": {
+            "description": "Environment variables to set before the web client can log in",
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Variables",
+            "type": "array"
+          },
+          "redirect_uri": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where Spotify returns to; it must be in the Spotify dashboard exactly",
+            "title": "Redirect Uri"
+          },
+          "renewal_failed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When Spotify last refused to renew it; null once it works again",
+            "title": "Renewal Failed At"
+          },
+          "scopes": {
+            "description": "What the login allows",
+            "items": {
+              "type": "string"
+            },
+            "title": "Scopes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "missing_variables",
+          "redirect_uri",
+          "logged_in",
+          "display_name",
+          "scopes",
+          "missing_scopes",
+          "authorized_at",
+          "renewal_failed_at"
+        ],
+        "title": "SpotifyLoginOut",
+        "type": "object"
+      },
+      "SpotifyReturn": {
+        "additionalProperties": false,
+        "description": "The query of the address Spotify returned to.",
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "state": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "SpotifyReturn",
         "type": "object"
       },
       "StatisticsOut": {
@@ -12548,6 +12786,446 @@
         "summary": "List",
         "tags": [
           "sources"
+        ]
+      }
+    },
+    "/api/v1/spotify/callback": {
+      "post": {
+        "description": "Take what Spotify sent back to the page of the client. It is in the body to stay unlogged.",
+        "operationId": "spotify-finish",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SpotifyReturn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Finish",
+        "tags": [
+          "spotify"
+        ]
+      }
+    },
+    "/api/v1/spotify/login": {
+      "delete": {
+        "description": "Log out of Spotify: the stored tokens are deleted.",
+        "operationId": "spotify-forget",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Forget",
+        "tags": [
+          "spotify"
+        ]
+      },
+      "get": {
+        "description": "Return who is logged in to Spotify and what the login lacks. No token is ever given.",
+        "operationId": "spotify-show",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotifyLoginOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Show",
+        "tags": [
+          "spotify"
+        ]
+      },
+      "post": {
+        "description": "Start a login: send the browser to the address that comes back.",
+        "operationId": "spotify-start",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpotifyAuthorizationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Start",
+        "tags": [
+          "spotify"
         ]
       }
     },

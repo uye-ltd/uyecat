@@ -15,6 +15,9 @@ from uyecat.domain.models import (
     RateLimit,
     TaskSource,
 )
+from uyemanager.domain.spotify_account import (
+    SpotifyAccount,
+)
 from uyemanager.jobs.build_queue import (
     BuildOverview,
     CatalogBuildsUseCase,
@@ -48,6 +51,8 @@ class LoginState:
     logged_in: bool
     # Of those the goals need; all of them when there is no login.
     missing_scopes: tuple[str, ...]
+    # Spotify refused to renew it: only a new login helps.
+    renewal_failed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,6 +81,8 @@ class SourceState:
     waiting: tuple[Waiting, ...]
     running: Running | None
     queued: int
+    # Environment variables that are still to be set.
+    missing_variables: tuple[str, ...] = ()
 
 
 class AttentionKind(StrEnum):
@@ -112,7 +119,7 @@ class Overview:
 
 
 class StatusUseCase:
-    """*scopes* returns those of the stored login, or nothing when there is none."""
+    """*account* returns the stored login, or nothing when there is none."""
 
     def __init__(
         self,
@@ -120,15 +127,17 @@ class StatusUseCase:
         builds: CatalogBuildsUseCase,
         *,
         configured: Mapping[TaskSource, bool],
-        scopes: Callable[[], Awaitable[Sequence[str] | None]],
+        account: Callable[[], Awaitable[SpotifyAccount | None]],
         needed_scopes: Sequence[str],
         rate_limits: Callable[[], Awaitable[Sequence[RateLimit]]],
+        missing_variables: Mapping[TaskSource, Sequence[str]] | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._uow_factory = uow_factory
         self._builds = builds
         self._configured = configured
-        self._scopes = scopes
+        self._account = account
+        self._missing_variables = missing_variables or {}
         self._needed_scopes = tuple(sorted(set(needed_scopes)))
         self._rate_limits = rate_limits
         self._clock = clock
@@ -186,14 +195,17 @@ class StatusUseCase:
                     waiting=_waiting([step for _, step in steps], refusals if spotify else [], now),
                     running=running,
                     queued=sum(step.state is JobState.queued for _, step in steps),
+                    missing_variables=tuple(self._missing_variables.get(source, ())),
                 )
             )
         return tuple(states)
 
     async def _login(self) -> LoginState:
-        scopes = await self._scopes()
-        missing = tuple(scope for scope in self._needed_scopes if scope not in (scopes or ()))
-        return LoginState(scopes is not None, missing)
+        account = await self._account()
+        granted = account.scopes if account else ()
+        missing = tuple(scope for scope in self._needed_scopes if scope not in granted)
+        renewal_failed = bool(account and account.renewal_failed_at)
+        return LoginState(account is not None, missing, renewal_failed)
 
 
 def _waiting(
@@ -212,18 +224,24 @@ def _waiting(
     return tuple(sorted(found, key=lambda wait: (wait.until, wait.reason, wait.endpoint)))
 
 
+def _login_problem(login: LoginState) -> str:
+    if not login.logged_in:
+        return "not logged in"
+    if login.renewal_failed:
+        return "Spotify refused to renew the login"
+    if login.missing_scopes:
+        return f"the login lacks {', '.join(login.missing_scopes)}"
+    return ""
+
+
 def _attention(
     sources: Sequence[SourceState], failed: Sequence[Job], build: BuildOverview
 ) -> tuple[Attention, ...]:
-    found = []
-    for state in sources:
-        if state.configured and state.login and state.login.missing_scopes:
-            message = (
-                f"the login lacks {', '.join(state.login.missing_scopes)}"
-                if state.login.logged_in
-                else "not logged in"
-            )
-            found.append(Attention(AttentionKind.login_required, message, state.source))
+    found = [
+        Attention(AttentionKind.login_required, message, state.source)
+        for state in sources
+        if state.configured and state.login and (message := _login_problem(state.login))
+    ]
     if build.error:
         found.append(Attention(AttentionKind.build_failed, build.error))
     for job in failed:

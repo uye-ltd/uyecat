@@ -87,3 +87,31 @@ def test_the_example_database_settings_give_the_default_address() -> None:
 
 def test_the_example_console_settings_load() -> None:
     assert ConsoleConfig(_env_file=ENV_EXAMPLE).width is None  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "https://cat.uye.rocks/spotify/callback",
+        "http://127.0.0.1:8041/spotify/callback",
+    ],
+)
+def test_the_spotify_return_address_is_taken_as_it_is(address: str) -> None:
+    settings = ServerSettings(_env_file=None, spotify_redirect_uri=address)  # type: ignore[call-arg]
+
+    assert settings.spotify_redirect_uri == address
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "http://localhost:8041/spotify/callback",
+        "https://localhost/spotify/callback",
+        "http://cat.uye.rocks/spotify/callback",
+        "https://cat.uye.rocks/elsewhere",
+        "https://cat.uye.rocks/spotify/callback?next=1",
+    ],
+)
+def test_a_return_address_spotify_would_not_take_is_refused(address: str) -> None:
+    with pytest.raises(ValueError, match="spotify/callback"):
+        ServerSettings(_env_file=None, spotify_redirect_uri=address)  # type: ignore[call-arg]

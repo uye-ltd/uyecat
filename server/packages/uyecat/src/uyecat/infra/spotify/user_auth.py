@@ -14,6 +14,7 @@ from uyecat.infra.http.client import (
 )
 from uyecat.infra.spotify.errors import (
     SpotifyAuthError,
+    SpotifyRenewalError,
 )
 from uyecat.infra.spotify.pkce import (
     PkceChallenge,
@@ -60,7 +61,7 @@ class TokenStore(Protocol):
         """Run *change* on the stored token, alone among all processes, and store its answer.
 
         A second caller waits, and is then given what the first has stored. When *change* raises,
-        nothing is stored.
+        no token is stored; a store may note a ``SpotifyRenewalError``.
         """
         ...
 
@@ -143,13 +144,18 @@ class UserTokenProvider:
             raise SpotifyAuthError(_login_hint(f"missing scope(s) {', '.join(missing)}", missing))
 
     async def _refresh(self, token: UserToken) -> UserToken:
-        payload = await self._post(
-            {
-                "grant_type": "refresh_token",
-                "refresh_token": token.refresh_token,
-                "client_id": self._settings.client_id,
-            }
-        )
+        try:
+            payload = await self._post(
+                {
+                    "grant_type": "refresh_token",
+                    "refresh_token": token.refresh_token,
+                    "client_id": self._settings.client_id,
+                }
+            )
+        except SpotifyAuthError as exc:
+            if exc.transient:
+                raise
+            raise SpotifyRenewalError(str(exc)) from exc
         # Spotify may rotate the refresh token; keep the old one when it does not.
         log.debug("user token refreshed")
         return replace(

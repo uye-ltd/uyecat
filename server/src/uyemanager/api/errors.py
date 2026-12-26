@@ -38,6 +38,10 @@ from uyemanager.domain.browse import (
 from uyemanager.domain.curation import (
     InvalidTagError,
 )
+from uyemanager.domain.spotify_account import (
+    LoginFailure,
+    SpotifyLoginError,
+)
 from uyemanager.infra.keycloak import (
     IdentityUnavailableError,
 )
@@ -110,6 +114,14 @@ def problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
 
 
 async def _domain_error(request: Request, exc: Exception) -> Response:
+    if isinstance(exc, SpotifyLoginError):
+        network = exc.reason is LoginFailure.network
+        return problem_response(
+            503 if network else 409,
+            code=f"spotify_login_{exc.reason}",
+            detail=str(exc),
+            instance=request.url.path,
+        )
     mapped = next((_ERRORS[cls] for cls in type(exc).__mro__ if cls in _ERRORS), None)
     if mapped is None:
         # Not one a request is meant to meet; the middleware logs it and answers 500.

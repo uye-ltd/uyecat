@@ -48,6 +48,8 @@ _PATTERNS: Final = tuple(
         (r"(^|: )40[13] ", StepErrorKind.login),
         (r"not logged in|missing scope|credentials are missing", StepErrorKind.login),
         (r"no access token|no token|need a token", StepErrorKind.login),
+        # Spotify refused to renew the login.
+        (r"token request rejected", StepErrorKind.login),
         (r"(^|: )404 ", StepErrorKind.not_found),
         (
             r"(^|: )5\d\d |malformed JSON body|expected a JSON object",

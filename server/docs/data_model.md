@@ -67,7 +67,7 @@ by position, then by id, so `catalog_id` stays the same between queries.
 | `raw_payloads` | Verbatim API responses keyed by `(entity_type, entity_id, source, endpoint)`, with a replay cursor |
 | `playlists` (+ `playlist_external_ids`, `playlist_images`) | Name, owner, snapshot, visibility |
 | `playlist_tracks` | A playlist's contents by position, with `added_at` and `added_by_id` |
-| `oauth_tokens` | Your Spotify authorization — see [Authorization](auth.md) |
+| `oauth_tokens` | Your Spotify authorization and what is shown of it: display name, when it was made, a refused renewal — see [Authorization](auth.md) |
 | `rate_limits` | The newest quota refusal per endpoint group, with when it resets |
 | `catalog_completions` | Which artists have had a full catalogue walk, per source and profile |
 | `album_completions` | When an album was last stored in full, per profile (market, tracks, full tracks) |

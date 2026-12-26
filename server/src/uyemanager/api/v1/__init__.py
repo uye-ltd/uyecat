@@ -25,6 +25,7 @@ from uyemanager.api.v1 import (
     search,
     settings,
     sources,
+    spotify,
     statistics,
     tracks,
 )
@@ -53,5 +54,6 @@ for module in (
     curation,
     records,
     statistics,
+    spotify,
 ):
     router.include_router(module.router)

@@ -434,6 +434,24 @@ class OAuthTokenRow(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    # Of the login, not of the last renewal: what the interface says of it.
+    display_name: Mapped[str | None] = mapped_column(Text)
+    authorized_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    renewal_failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SpotifyLoginRow(Base):
+    """A login of the web client that waits for Spotify to send the user back. Single use."""
+
+    __tablename__ = "spotify_logins"
+    __table_args__ = ({"schema": OPS_SCHEMA},)
+
+    state: Mapped[str] = mapped_column(Text, primary_key=True)
+    verifier: Mapped[str] = mapped_column(Text)
+    # Who started it: the subject of the access token.
+    user: Mapped[str] = mapped_column("user_subject", Text)
+    redirect_uri: Mapped[str] = mapped_column(Text)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 def one_of(column: str, values: Iterable[str]) -> str:

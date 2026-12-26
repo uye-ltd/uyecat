@@ -3,6 +3,7 @@ from functools import cache
 from pathlib import Path
 from tempfile import gettempdir
 from typing import Annotated, Final, Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -20,6 +21,8 @@ from uyecat.settings import (
 DEFAULT_INCLUDE_GROUPS = ("album", "single", "compilation", "appears_on")
 DEFAULT_ALBUM_GROUPS = (AlbumGroup.album, AlbumGroup.single)
 _REALM_URL: Final = r"^https?://[^\s?#]+[^\s?#/]$"
+# The page of the web client that Spotify sends the browser back to.
+SPOTIFY_CALLBACK_PATH: Final = "/spotify/callback"
 _USERNAME: Final = r"^[A-Za-z0-9][A-Za-z0-9_-]{1,31}$"
 
 
@@ -155,6 +158,10 @@ class ServerSettings(BaseSettings):
     allowed_hosts: Annotated[tuple[str, ...], NoDecode] = ("localhost", "127.0.0.1")
     # The demo user of the local `/auth/` routes, who needs no password.
     dev_user: str | None = Field(default=None, pattern=_USERNAME)
+    # Where Spotify sends the browser back after a login from the web client: a page of the
+    # client. It must be entered in the Spotify dashboard exactly as here. Without it the web
+    # client offers no login. Never taken from the headers of a request.
+    spotify_redirect_uri: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -170,6 +177,23 @@ class ServerSettings(BaseSettings):
     def _split_hosts(cls, value: str | tuple[str, ...]) -> tuple[str, ...]:
         parts = value.split(",") if isinstance(value, str) else value
         return tuple(host.strip() for host in parts if host.strip())
+
+    @field_validator("spotify_redirect_uri")
+    @classmethod
+    def _an_address_spotify_takes(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        parts = urlsplit(value)
+        # Spotify takes plain HTTP for a loopback address alone, and not by the name localhost.
+        secure = parts.scheme == "https" and parts.hostname not in (None, "localhost")
+        loopback = parts.scheme == "http" and parts.hostname in ("127.0.0.1", "::1")
+        plain = not (parts.query or parts.fragment or parts.username)
+        if not (secure or loopback) or not plain or parts.path != SPOTIFY_CALLBACK_PATH:
+            raise ValueError(
+                f"must be https://<host>{SPOTIFY_CALLBACK_PATH}, or locally "
+                f"http://127.0.0.1:<port>{SPOTIFY_CALLBACK_PATH}"
+            )
+        return value
 
     @model_validator(mode="after")
     def _refuse_dev_user_in_production(self) -> Self:

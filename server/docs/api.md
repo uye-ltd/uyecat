@@ -23,7 +23,10 @@ For local development, `UYECAT_API_ENVIRONMENT=development` and `UYECAT_API_DEV_
 `production` unless set, and there the server refuses to start with a demo user.
 
 The login of Spotify is another one, of the user of the sources: `GET /sources` says whether it is
-there and what it lacks.
+there and what it lacks. `/spotify/login` shows it, starts one and ends it, and
+`POST /spotify/callback` finishes it ([how](auth.md#logging-in-from-the-web-client)). Its failures are
+problems with the code `spotify_login_<reason>`: `not_configured`, `denied`, `expired`,
+`wrong_state`, `redirect_uri`, `rejected` (409) and `network` (503).
 
 ## Errors
 

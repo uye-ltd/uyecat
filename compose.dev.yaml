@@ -58,6 +58,8 @@ services:
       UYECAT_DB_MIGRATION_URL: postgresql+asyncpg://uyecat:uyecat@postgres:5432/uyecat
       UYECAT_API_ENVIRONMENT: development
       UYECAT_API_DEV_USER: ${UYECAT_API_DEV_USER:-demo}
+      # Open the client at this address, not at localhost, and enter it in the Spotify dashboard.
+      UYECAT_API_SPOTIFY_REDIRECT_URI: http://127.0.0.1:8041/spotify/callback
       # The name Vite asks the server by.
       UYECAT_API_ALLOWED_HOSTS: server
     command: ["serve", "--host", "0.0.0.0", "--port", "8040", "--reload"]

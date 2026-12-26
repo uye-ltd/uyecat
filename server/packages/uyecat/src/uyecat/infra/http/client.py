@@ -195,6 +195,9 @@ def error_message(response: httpx.Response) -> str:
     if isinstance(body, dict):
         error = body.get("error")
         found = error.get("message") if isinstance(error, dict) else error or body.get("message")
+        # OAuth puts the reason beside a short code.
+        if found and (description := body.get("error_description")):
+            found = f"{found}: {description}"
         if found:
             return str(found)
     return response.reason_phrase

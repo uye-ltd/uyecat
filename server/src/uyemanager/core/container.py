@@ -107,6 +107,9 @@ from uyemanager.app.decide import (
     ListDecisionsUseCase,
     ReviewMatchesUseCase,
 )
+from uyemanager.app.spotify_login import (
+    SpotifyLoginUseCase,
+)
 from uyemanager.core.settings import (
     KeycloakSettings,
     Settings,
@@ -116,6 +119,9 @@ from uyemanager.domain.catalog_ports import (
 )
 from uyemanager.domain.ports import (
     ResetStash,
+)
+from uyemanager.domain.spotify_account import (
+    SpotifyAccount,
 )
 from uyemanager.infra.db.bandcamp.uow import (
     SqlAlchemyBandcampUnitOfWork,
@@ -145,6 +151,9 @@ from uyemanager.infra.db.migrations import (
 from uyemanager.infra.db.reset_stash import (
     SqlAlchemyResetStash,
 )
+from uyemanager.infra.db.spotify_logins import (
+    SqlAlchemyPendingLogins,
+)
 from uyemanager.infra.db.token_store import (
     SqlAlchemyTokenStore,
 )
@@ -154,6 +163,9 @@ from uyemanager.infra.db.uow import (
 from uyemanager.infra.keycloak import (
     IdentityVerifier,
     open_keycloak,
+)
+from uyemanager.infra.spotify_authorizer import (
+    SpotifyAuthorizer,
 )
 from uyemanager.jobs.build_queue import (
     BuildQueue,
@@ -478,8 +490,22 @@ _GOAL_SCOPES = (
     *(scope for source in LibrarySource for scope in source.scopes),
     OWNED_ONLY_SCOPE,
 )
+# What a login from the web client asks for. The player will add its own.
+LOGIN_SCOPES = tuple(sorted(set(_GOAL_SCOPES)))
 # How long the API keeps an answer to whether the catalog is behind.
 _BUILD_STATUS_AGE = timedelta(seconds=30)
+
+
+def _missing_variables(settings: Settings) -> dict[TaskSource, tuple[str, ...]]:
+    """Name what is still to be set for each source; never what is set."""
+    spotify = {
+        "UYECAT_CLIENT_ID": settings.api.client_id,
+        "UYECAT_CLIENT_SECRET": settings.api.client_secret.get_secret_value(),
+    }
+    return {
+        TaskSource.spotify: tuple(name for name, value in spotify.items() if not value),
+        TaskSource.discogs: () if settings.discogs.has_token else ("UYECAT_DISCOGS_TOKEN",),
+    }
 
 
 @asynccontextmanager
@@ -564,6 +590,7 @@ class ApiContext:
     decide: DecideMatchUseCase
     decisions: ListDecisionsUseCase
     own: CurationUseCase
+    spotify: SpotifyLoginUseCase
     # None without Keycloak: no access token is accepted.
     identities: IdentityVerifier | None
     database_answers: Callable[[], Awaitable[bool]]
@@ -589,9 +616,8 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
 
         token_store = SqlAlchemyTokenStore(session_factory)
 
-        async def scopes() -> Sequence[str] | None:
-            token = await token_store.load(settings.api.client_id)
-            return token.scopes if token else None
+        async def account() -> SpotifyAccount | None:
+            return await token_store.account(settings.api.client_id)
 
         async def rate_limits() -> Sequence[RateLimit]:
             async with SqlAlchemyUnitOfWork(session_factory) as uow:
@@ -623,12 +649,14 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
                 TaskSource.discogs: settings.discogs.has_token,
                 TaskSource.bandcamp: True,
             },
-            scopes=scopes,
-            needed_scopes=_GOAL_SCOPES,
+            account=account,
+            needed_scopes=LOGIN_SCOPES,
+            missing_variables=_missing_variables(settings),
             rate_limits=rate_limits,
         )
         async with (
             _preview(settings, session_factory) as preview,
+            _spotify_login(settings, token_store, session_factory) as login,
             _identities(settings.keycloak) as identities,
         ):
             yield ApiContext(
@@ -646,11 +674,34 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
                 decide=DecideMatchUseCase(catalog_uow_factory),
                 decisions=ListDecisionsUseCase(catalog_uow_factory),
                 own=CurationUseCase(curation_uow_factory),
+                spotify=login,
                 identities=identities,
                 database_answers=database_answers,
             )
     finally:
         await engine.dispose()
+
+
+@asynccontextmanager
+async def _spotify_login(
+    settings: Settings,
+    tokens: SqlAlchemyTokenStore,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[SpotifyLoginUseCase]:
+    # A person waits for the answer: give up sooner than a scan would.
+    api = settings.api.model_copy(update={"max_retries": 1, "timeout": 10.0})
+    http = build_http_client(api)
+    try:
+        yield SpotifyLoginUseCase(
+            tokens,
+            SqlAlchemyPendingLogins(session_factory),
+            SpotifyAuthorizer(http, api, tokens),
+            client_id=api.client_id,
+            redirect_uri=settings.server.spotify_redirect_uri,
+            scopes=LOGIN_SCOPES,
+        )
+    finally:
+        await http.aclose()
 
 
 @asynccontextmanager
