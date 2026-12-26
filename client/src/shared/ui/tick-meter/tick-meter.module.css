@@ -1,0 +1,19 @@
+.meter {
+  display: grid;
+  grid-template-columns: repeat(40, 1fr);
+  gap: var(--space-hair);
+  margin: var(--space-1) 0;
+}
+
+.tick {
+  height: var(--space-3);
+  background-color: var(--color-border);
+}
+
+.tick[data-used] {
+  background-color: var(--color-accent);
+}
+
+.meter[data-full] .tick[data-used] {
+  background-color: var(--color-danger);
+}

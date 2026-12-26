@@ -1,0 +1,71 @@
+.backdrop {
+  position: fixed;
+  z-index: var(--z-dialog);
+  inset: 0;
+  background-color: var(--color-backdrop);
+  transition: opacity var(--duration-fast) ease-out;
+}
+
+.backdrop[data-starting-style],
+.backdrop[data-ending-style] {
+  opacity: 0;
+}
+
+.popup {
+  position: fixed;
+  z-index: var(--z-dialog);
+  top: 50%;
+  left: 50%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  padding: var(--space-6);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-popup);
+  translate: -50% -50%;
+  transition: opacity var(--duration-fast) ease-out;
+}
+
+.popup[data-size='sm'] {
+  width: min(24rem, calc(100vw - 2rem));
+}
+
+.popup[data-starting-style],
+.popup[data-ending-style] {
+  opacity: 0;
+}
+
+.header {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.title {
+  font-size: var(--font-size-lg);
+}
+
+.description {
+  color: var(--color-text-muted);
+}
+
+/* Room for focus rings and key edges, which the scroll box would cut. */
+.body {
+  display: grid;
+  gap: var(--space-4);
+  overflow-y: auto;
+  margin: var(--space-bleed-1);
+  padding: var(--space-1);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: var(--space-3);
+}

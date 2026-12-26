@@ -1,0 +1,71 @@
+.root {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  min-width: 0;
+}
+
+.label {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.hint {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.error {
+  color: var(--color-danger);
+  font-size: var(--font-size-xs);
+}
+
+/* The box shared by every text-like control. */
+.control {
+  width: 100%;
+  min-height: var(--size-control);
+  margin: 0;
+  padding: var(--space-0) var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  line-height: var(--line-height);
+}
+
+/* A word of the job sentence: large, underlined, on the selection color. */
+.control[data-appearance='sentence'] {
+  padding: var(--space-0) var(--space-2);
+  border: none;
+  border-bottom: 2px solid var(--color-accent);
+  border-radius: 0;
+  background-color: var(--color-selected);
+  font-size: var(--font-size-lg);
+  font-weight: var(--weight-strong);
+}
+
+.control::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+.control:hover {
+  border-color: var(--color-text);
+}
+
+.control[data-invalid] {
+  border-color: var(--color-danger);
+}
+
+.control[data-disabled] {
+  opacity: var(--opacity-disabled);
+  pointer-events: none;
+}
+
+/* A smaller text would make phones zoom in on focus. */
+@media (pointer: coarse) {
+  .control {
+    font-size: var(--font-size-input);
+  }
+}

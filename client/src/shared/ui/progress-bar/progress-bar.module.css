@@ -1,0 +1,29 @@
+.root {
+  width: 100%;
+}
+
+.track {
+  overflow: hidden;
+  height: var(--space-15);
+  background-color: var(--color-border);
+}
+
+.indicator {
+  height: 100%;
+  background-color: var(--color-accent);
+}
+
+.root[data-waiting] .indicator {
+  background: var(--color-hatch);
+}
+
+.indicator[data-indeterminate] {
+  width: 30%;
+  animation: slide 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes slide {
+  to {
+    translate: 233%;
+  }
+}

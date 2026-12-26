@@ -1,0 +1,25 @@
+.status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-15);
+}
+
+.status[data-tone='ok'] {
+  color: var(--color-ok);
+}
+
+.status[data-tone='warning'] {
+  color: var(--color-warning);
+}
+
+.status[data-tone='danger'] {
+  color: var(--color-danger);
+}
+
+.status[data-tone='muted'] {
+  color: var(--color-text-muted);
+}
+
+.glyph {
+  flex: none;
+}

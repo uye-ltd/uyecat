@@ -1,0 +1,59 @@
+.scroll {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.head {
+  position: sticky;
+  top: 0;
+  padding: var(--space-15) var(--space-25);
+  border-bottom: 2px solid var(--color-border-strong);
+  background-color: var(--color-surface);
+  color: var(--color-text-muted);
+  font-family: var(--font-condensed);
+  font-size: var(--font-size-md);
+  font-weight: var(--weight-strong);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.row:hover {
+  background-color: var(--color-selected);
+}
+
+.cell {
+  height: var(--size-row);
+  padding: var(--space-0) var(--space-25);
+  border-bottom: 1px solid var(--color-border);
+  white-space: nowrap;
+}
+
+.row:last-child .cell {
+  border-bottom: none;
+}
+
+.head[data-numeric],
+.cell[data-numeric] {
+  text-align: right;
+}
+
+.cell[data-numeric] {
+  font-family: var(--font-condensed);
+  font-size: var(--font-size-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* On a phone the cells wrap before the table scrolls. */
+@media (width <= 31.25rem) {
+  .head,
+  .cell {
+    padding-right: var(--space-15);
+    padding-left: var(--space-15);
+    white-space: normal;
+  }
+}

@@ -1,0 +1,15 @@
+.root {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  max-width: var(--width-text);
+  padding: var(--space-3);
+}
+
+.title {
+  font-size: var(--font-size-num);
+}
+
+.text {
+  color: var(--color-text-muted);
+}

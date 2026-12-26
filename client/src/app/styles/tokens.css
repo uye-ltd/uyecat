@@ -1,0 +1,101 @@
+/*
+ * Design tokens of direction "Matrix", described in docs/design-system.md. Components use only these
+ * variables for colors, spacing, radii, type, weights, shadows, and opacity levels.
+ */
+:root {
+  color-scheme: light dark;
+
+  --color-bg: light-dark(#f1f3f6, #10141c);
+  --color-surface: light-dark(#fff, #171d28);
+  --color-text: light-dark(#111827, #e3e8f2);
+  --color-text-muted: light-dark(#4b5567, #a3adc0);
+  --color-border: light-dark(#cfd5df, #2d3647);
+  --color-border-strong: light-dark(#7b8497, #66728a);
+  --color-accent: light-dark(#2433b8, #9daaff);
+  --color-on-accent: light-dark(#fff, #0c1030);
+  --color-selected: light-dark(#e6e9fb, #232b4a);
+  --color-focus: var(--color-accent);
+  --color-warning: light-dark(#8a4b00, #f0b357);
+  --color-danger: light-dark(#a8181d, #ff8f8f);
+  --color-ok: light-dark(#106238, #6fd49b);
+  --color-backdrop: rgb(10 14 24 / 60%);
+
+  /* A wait is drawn as a hatched bar, so it does not rest on color alone. */
+  --color-hatch: repeating-linear-gradient(135deg, var(--color-warning) 0 3px, transparent 3px 6px);
+
+  --space-hair: 1px;
+  --space-bleed-1: -0.25rem;
+  --space-0: 0.125rem;
+  --space-1: 0.25rem;
+  --space-15: 0.375rem;
+  --space-2: 0.5rem;
+  --space-25: 0.625rem;
+  --space-3: 0.75rem;
+  --space-35: 0.875rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+
+  --size-control-sm: 1.5rem;
+  --size-control: 1.75rem;
+  --size-control-lg: 2rem;
+  --size-row: 1.875rem;
+
+  /* Room a page leaves for the keys at the bottom of a phone. */
+  --size-bottom-room: 4rem;
+
+  --radius-sm: 3px;
+  --radius-full: 999px;
+
+  --font-body: 'IBM Plex Sans', 'Helvetica Neue', arial, sans-serif;
+  --font-condensed:
+    'IBM Plex Sans Condensed', 'Avenir Next Condensed', 'Roboto Condensed', 'Arial Narrow',
+    sans-serif;
+  --font-size-xs: 0.75rem;
+  --font-size-md: 0.8125rem;
+  --font-size-num: 0.875rem;
+  --font-size-nav: 0.9375rem;
+  --font-size-input: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.25rem;
+  --weight-regular: 400;
+  --weight-strong: 600;
+  --weight-brand: 700;
+  --line-height: 1.45;
+  --line-height-tight: 1.2;
+
+  --shadow-popup: 0 8px 24px rgb(0 0 0 / 28%);
+
+  --z-sticky: 10;
+  --z-bar: 20;
+  --z-dialog: 100;
+  --z-popup: 200;
+  --z-toast: 300;
+
+  --width-rail: 11.5rem;
+  --width-side: 21.25rem;
+  --width-text: 40rem;
+
+  --duration-fast: 120ms;
+  --opacity-disabled: 0.5;
+}
+
+/* The choice made with the theme key; without one the system decides. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+/* Fingers need larger targets than a pointer. */
+@media (width <= 31.25rem), (pointer: coarse) {
+  :root {
+    --size-control-sm: 2.25rem;
+    --size-control: 2.75rem;
+    --size-control-lg: 2.75rem;
+    --size-row: 2.75rem;
+  }
+}

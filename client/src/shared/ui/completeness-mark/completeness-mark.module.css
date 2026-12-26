@@ -1,0 +1,15 @@
+.mark {
+  display: inline-block;
+  width: var(--space-35);
+  margin-left: var(--space-15);
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.mark[data-state='complete'] {
+  color: var(--color-ok);
+}
+
+.mark[data-state='partial'] {
+  color: var(--color-warning);
+}
