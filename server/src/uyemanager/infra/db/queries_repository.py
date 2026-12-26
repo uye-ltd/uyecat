@@ -27,11 +27,20 @@ from uyecat.domain.models import (
     TaskKind,
     TaskSource,
 )
+from uyemanager.domain.catalog import (
+    CatalogSource,
+)
+from uyemanager.domain.curation import (
+    CurationKind,
+)
 from uyemanager.infra.db import (
     mappers,
 )
 from uyemanager.infra.db.chunks import (
     chunked,
+)
+from uyemanager.infra.db.curation.links import (
+    hidden_keys,
 )
 from uyemanager.infra.db.models import (
     AlbumArtistRow,
@@ -194,7 +203,7 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
     ) -> Select[tuple[int, str]]:
         """Who is owed a walk. What is counted and what is walked both come from here.
 
-        So this is also the place to leave somebody out for good, as artists the user hides.
+        Artists the user has hidden are left out here.
         """
         seen = self._artists_seen_by(sources, scope)
         stmt = (
@@ -203,6 +212,9 @@ class SqlAlchemyCatalogQueries(SqlRepositoryBase):
             .where(
                 ArtistExternalIdRow.source == DataSource.spotify,
                 ArtistRow.id.in_(seen),
+                ArtistExternalIdRow.external_id.not_in(
+                    hidden_keys(CurationKind.artist, CatalogSource.spotify)
+                ),
                 # A stub has never been fetched at all, so it is always owed.
                 ~select(CatalogCompletionRow.artist_id)
                 .where(

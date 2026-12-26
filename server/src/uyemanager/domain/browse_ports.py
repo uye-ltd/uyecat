@@ -14,6 +14,7 @@ from uyemanager.domain.browse import (
     LabelArtist,
     LibrarySummary,
     LibraryTrack,
+    MatchSide,
     Page,
     Playlist,
     RawRecord,
@@ -30,6 +31,9 @@ from uyemanager.domain.browse import (
 from uyemanager.domain.catalog import (
     CatalogKind,
     SourceKey,
+)
+from uyemanager.domain.curation import (
+    OwnFilter,
 )
 
 
@@ -68,12 +72,16 @@ class CollectionReader(Protocol):
     async def release(self, group_id: int) -> ReleaseDetail | None: ...
 
     async def tracks(
-        self, query: str | None, cursor: str | None, limit: int
+        self, query: str | None, own: OwnFilter, cursor: str | None, limit: int
     ) -> Page[TrackItem]: ...
 
     async def track(self, track_id: int) -> TrackDetail | None: ...
 
     async def search(self, query: str, limit: int) -> SearchResults: ...
+
+    async def side(self, kind: CatalogKind, key: SourceKey) -> MatchSide | None:
+        """Describe the entry of a source record for the review of a suggestion."""
+        ...
 
     async def lookup(self, kind: CatalogKind, key: SourceKey) -> int | None:
         """Return the id the entry of a source record has now."""

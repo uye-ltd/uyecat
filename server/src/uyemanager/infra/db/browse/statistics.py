@@ -31,7 +31,8 @@ _TABLES: Final = text("""
            CASE WHEN c.reltuples >= 0 THEN c.reltuples::bigint END,
            pg_total_relation_size(c.oid)
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind = 'r' AND n.nspname IN ('ops', 'spotify', 'discogs', 'bandcamp', 'catalog')
+    WHERE c.relkind = 'r'
+        AND n.nspname IN ('ops', 'spotify', 'discogs', 'bandcamp', 'catalog', 'curation')
     ORDER BY n.nspname, c.relname
     """)
 

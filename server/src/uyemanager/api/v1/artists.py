@@ -10,6 +10,7 @@ from uyemanager.api.v1.params import (
     Cursor,
     EntryId,
     Limit,
+    Own,
     Words,
 )
 from uyemanager.api.v1.schemas.browse import (
@@ -37,6 +38,7 @@ router = APIRouter(prefix="/artists", tags=["artists"], responses=problem_respon
 @router.get("", name="list")
 async def find(
     context: Context,
+    own: Own,
     *,
     q: Words = None,
     source: CatalogSource | None = None,
@@ -47,7 +49,7 @@ async def find(
     limit: Limit = 50,
 ) -> EntryPage:
     """List artists. `added` and `releases` put the latest and the most first."""
-    where = EntryFilter(q, source, library, collected)
+    where = EntryFilter(q, source, library, collected, own)
     page = await context.catalog.entries(
         CatalogKind.artist, where, sort, cursor=cursor, limit=limit
     )

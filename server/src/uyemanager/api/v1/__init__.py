@@ -11,6 +11,7 @@ from uyemanager.api.errors import (
 from uyemanager.api.v1 import (
     artists,
     build,
+    curation,
     goals,
     jobs,
     labels,
@@ -49,6 +50,7 @@ for module in (
     search,
     library,
     matches,
+    curation,
     records,
     statistics,
 ):

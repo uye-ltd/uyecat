@@ -69,6 +69,13 @@ export const zCollectionState = z.enum([
 export const zCreditRole = z.enum(['main', 'appearance']);
 
 /**
+ * CurationKind
+ *
+ * What can carry data of the user. ``group`` is a release as a work.
+ */
+export const zCurationKind = z.enum(['artist', 'label', 'group', 'track']);
+
+/**
  * Decision
  */
 export const zDecision = z.enum(['confirm', 'reject']);
@@ -158,6 +165,7 @@ export const zEventKind = z.enum([
   'cancelled',
   'finished',
   'repeat_changed',
+  'skipped_hidden',
 ]);
 
 /**
@@ -257,6 +265,16 @@ export const zJobState = z.enum([
 ]);
 
 /**
+ * KindCountsOut
+ */
+export const zKindCountsOut = z.object({
+  artists: z.int(),
+  labels: z.int(),
+  releases: z.int(),
+  tracks: z.int(),
+});
+
+/**
  * LibraryRelationOut
  *
  * The `_before` fields count what an earlier scan saw and is not in the library now.
@@ -329,6 +347,18 @@ export const zLookupOut = z.object({
 });
 
 /**
+ * MarksOut
+ *
+ * What the user's own data says of an entry, in short; ``curation-show`` has the note.
+ */
+export const zMarksOut = z.object({
+  favourite: z.boolean(),
+  hidden: z.boolean(),
+  noted: z.boolean(),
+  tags: z.array(z.string()),
+});
+
+/**
  * MatchMethod
  *
  * Why two source entities were linked or proposed.
@@ -380,6 +410,32 @@ export const zGoalOption = z.object({
   minimum: z.int().nullable(),
   name: z.string(),
   type: zOptionType,
+});
+
+/**
+ * OwnIn
+ */
+export const zOwnIn = z.object({
+  favourite: z.boolean().nullish(),
+  hidden: z.boolean().nullish(),
+  note: z
+    .string()
+    .max(10000)
+    .regex(/^[^\x00]*$/)
+    .nullish(),
+});
+
+/**
+ * OwnOut
+ *
+ * What the user says of an entry. An entry has what any of its source records has.
+ */
+export const zOwnOut = z.object({
+  favourite: z.boolean(),
+  hidden: z.boolean(),
+  note: z.string(),
+  noted_at: z.iso.datetime().nullable(),
+  tags: z.array(z.string()),
 });
 
 /**
@@ -608,6 +664,26 @@ export const zDecidedList = z.object({
 });
 
 /**
+ * SideReleaseOut
+ */
+export const zSideReleaseOut = z.object({
+  artists: z.string(),
+  id: z.int(),
+  title: z.string(),
+  type: z.enum(['album', 'ep', 'single', 'compilation', 'unknown']),
+  year: z.int().nullable(),
+});
+
+/**
+ * SideTrackOut
+ */
+export const zSideTrackOut = z.object({
+  duration_ms: z.int().nullable(),
+  number: z.string(),
+  title: z.string(),
+});
+
+/**
  * SourceLogin
  */
 export const zSourceLogin = z.object({
@@ -667,6 +743,32 @@ export const zCompletenessOut = z.object({
   releases_stored: z.int().nullable(),
   source: zSourceName,
   state: zCollectionState,
+});
+
+/**
+ * MatchSideOut
+ *
+ * The entry a source record belongs to, which confirming would join with the other one.
+ *
+ * Of an artist or label `sample` has its latest releases; of a release `tracks` are those
+ * the record's source lists.
+ */
+export const zMatchSideOut = z.object({
+  artists: z.array(z.string()),
+  barcodes: z.array(z.string()),
+  countries: z.array(z.string()),
+  discogs_fetched_at: z.iso.datetime().nullable(),
+  editions: z.int(),
+  entry_id: z.int(),
+  formats: z.array(z.string()),
+  labels: z.array(z.string()),
+  name: z.string(),
+  releases: z.int(),
+  sample: z.array(zSideReleaseOut),
+  sources: z.array(zSourceName),
+  tracks: z.array(zSideTrackOut),
+  type: z.enum(['album', 'ep', 'single', 'compilation', 'unknown']).nullable(),
+  year: z.int().nullable(),
 });
 
 /**
@@ -754,6 +856,7 @@ export const zReleaseOut = z.object({
   discogs_fetched_at: z.iso.datetime().nullable(),
   editions: z.int(),
   id: z.int(),
+  marks: zMarksOut,
   saved: z.boolean(),
   sources: z.array(zSourceName),
   title: z.string(),
@@ -790,6 +893,7 @@ export const zEntryOut = z.object({
   coverage: z.array(zSourceCoverageOut),
   entry: zNamedOut,
   library: zLibraryRelationOut,
+  marks: zMarksOut,
   releases: z.int(),
 });
 
@@ -819,6 +923,7 @@ export const zSourceProblem = z.object({
  */
 export const zSourceCost = z.object({
   at_least: z.boolean(),
+  hidden: z.boolean(),
   problem: zSourceProblem.nullable(),
   requests: z.int().nullable(),
   seconds: z.number().nullable(),
@@ -1036,6 +1141,36 @@ export const zStatisticsOut = z.object({
 });
 
 /**
+ * TagCountOut
+ */
+export const zTagCountOut = z.object({
+  counts: zKindCountsOut,
+  tag: z.string(),
+});
+
+/**
+ * SummaryOut
+ *
+ * Counts of catalog entries.
+ */
+export const zSummaryOut = z.object({
+  favourites: zKindCountsOut,
+  hidden: zKindCountsOut,
+  tags: z.array(zTagCountOut),
+});
+
+/**
+ * TagIn
+ */
+export const zTagIn = z.object({
+  tag: z
+    .string()
+    .min(1)
+    .max(50)
+    .regex(/^[^\x00]*$/),
+});
+
+/**
  * TaskKind
  *
  * What a task was asked to do. ``TASK_KINDS`` says which source knows which kind.
@@ -1152,6 +1287,7 @@ export const zTrackOut = z.object({
   explicit: z.boolean().nullable(),
   id: z.int(),
   isrc: z.string().nullable(),
+  marks: zMarksOut,
   release_title: z.string().nullable(),
   source: zSourceName,
   title: z.string(),
@@ -1351,6 +1487,14 @@ export const zArtistsListQuery = z.object({
   sort: zEntrySort.optional().default('name'),
   cursor: z.string().max(2000).nullish(),
   limit: z.int().gte(1).lte(200).optional().default(50),
+  tag: z
+    .string()
+    .min(1)
+    .max(50)
+    .regex(/^[^\x00]*$/)
+    .nullish(),
+  favourite: z.boolean().nullish(),
+  hidden: z.boolean().optional().default(false),
 });
 
 /**
@@ -1390,6 +1534,63 @@ export const zBuildShowResponse = zBuildOut;
  * Successful Response
  */
 export const zBuildRequestResponse = zBuildOut;
+
+/**
+ * Successful Response
+ */
+export const zCurationSummaryResponse = zSummaryOut;
+
+export const zCurationShowPath = z.object({
+  kind: zCurationKind,
+  entry_id: z.int().gte(1).lte(4611686018427388000),
+});
+
+/**
+ * Successful Response
+ */
+export const zCurationShowResponse = zOwnOut;
+
+export const zCurationChangeBody = zOwnIn;
+
+export const zCurationChangePath = z.object({
+  kind: zCurationKind,
+  entry_id: z.int().gte(1).lte(4611686018427388000),
+});
+
+/**
+ * Successful Response
+ */
+export const zCurationChangeResponse = zOwnOut;
+
+export const zCurationRemoveTagPath = z.object({
+  kind: zCurationKind,
+  entry_id: z.int().gte(1).lte(4611686018427388000),
+});
+
+export const zCurationRemoveTagQuery = z.object({
+  tag: z
+    .string()
+    .min(1)
+    .max(50)
+    .regex(/^[^\x00]*$/),
+});
+
+/**
+ * Successful Response
+ */
+export const zCurationRemoveTagResponse = zOwnOut;
+
+export const zCurationAddTagBody = zTagIn;
+
+export const zCurationAddTagPath = z.object({
+  kind: zCurationKind,
+  entry_id: z.int().gte(1).lte(4611686018427388000),
+});
+
+/**
+ * Successful Response
+ */
+export const zCurationAddTagResponse = zOwnOut;
 
 /**
  * Successful Response
@@ -1527,6 +1728,14 @@ export const zLabelsListQuery = z.object({
   sort: zEntrySort.optional().default('name'),
   cursor: z.string().max(2000).nullish(),
   limit: z.int().gte(1).lte(200).optional().default(50),
+  tag: z
+    .string()
+    .min(1)
+    .max(50)
+    .regex(/^[^\x00]*$/)
+    .nullish(),
+  favourite: z.boolean().nullish(),
+  hidden: z.boolean().optional().default(false),
 });
 
 /**
@@ -1683,6 +1892,20 @@ export const zMatchesDecideBody = zDecisionIn;
  */
 export const zMatchesDecideResponse = zDecisionResult;
 
+export const zMatchesSideQuery = z.object({
+  kind: zCatalogKind,
+  key: z
+    .string()
+    .min(3)
+    .max(500)
+    .regex(/^[^\x00]*$/),
+});
+
+/**
+ * Successful Response
+ */
+export const zMatchesSideResponse = zMatchSideOut;
+
 /**
  * Successful Response
  */
@@ -1754,6 +1977,14 @@ export const zReleasesListQuery = z.object({
   sort: zReleaseSort.optional().default('name'),
   cursor: z.string().max(2000).nullish(),
   limit: z.int().gte(1).lte(200).optional().default(50),
+  tag: z
+    .string()
+    .min(1)
+    .max(50)
+    .regex(/^[^\x00]*$/)
+    .nullish(),
+  favourite: z.boolean().nullish(),
+  hidden: z.boolean().optional().default(false),
 });
 
 /**
@@ -1815,6 +2046,14 @@ export const zTracksListQuery = z.object({
     .nullish(),
   cursor: z.string().max(2000).nullish(),
   limit: z.int().gte(1).lte(200).optional().default(50),
+  tag: z
+    .string()
+    .min(1)
+    .max(50)
+    .regex(/^[^\x00]*$/)
+    .nullish(),
+  favourite: z.boolean().nullish(),
+  hidden: z.boolean().optional().default(false),
 });
 
 /**

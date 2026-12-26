@@ -9,7 +9,7 @@ the others from answering.
 
 import asyncio
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Protocol
@@ -95,6 +95,8 @@ class Cost:
     at_least: bool = False
     seconds: float | None = None
     problem: Problem | None = None
+    # The artist or label confirmed for it is hidden: ask before making the job.
+    hidden: bool = False
 
 
 class SourcePreview(Protocol):
@@ -203,13 +205,17 @@ class PreviewJobUseCase:
         request = complete(request)
         async with self._uow_factory() as uow:
             settings = read_settings(await uow.settings.read())
+            hidden = await uow.hidden.sources(request.goal, request.subjects)
         try:
             costs = await asyncio.gather(
                 *(self._price(source, request, settings) for source in request.sources)
             )
         finally:
             await self._note_usage()
-        return dict(zip(request.sources, costs, strict=True))
+        return {
+            source: replace(cost, hidden=source in hidden)
+            for source, cost in zip(request.sources, costs, strict=True)
+        }
 
     async def _price(self, source: TaskSource, request: JobRequest, settings: ScanSettings) -> Cost:
         if refused := self._refused(request.goal, source):

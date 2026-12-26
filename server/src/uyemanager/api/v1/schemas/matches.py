@@ -7,6 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from uyemanager.api.v1.schemas.browse import (
     KeyText,
+    Read,
+    ReleaseKind,
+    Sourced,
 )
 from uyemanager.api.v1.schemas.status import (
     BuildOut,
@@ -53,6 +56,42 @@ class SideOut(BaseModel):
             year=info.year if info else None,
             fetched_at=info.fetched_at if info else None,
         )
+
+
+class SideReleaseOut(Read):
+    id: int = Field(description="Of the release group")
+    title: str
+    type: ReleaseKind
+    year: int | None
+    artists: str
+
+
+class SideTrackOut(Read):
+    number: str
+    title: str
+    duration_ms: int | None
+
+
+class MatchSideOut(Sourced):
+    """The entry a source record belongs to, which confirming would join with the other one.
+
+    Of an artist or label `sample` has its latest releases; of a release `tracks` are those
+    the record's source lists.
+    """
+
+    entry_id: int
+    name: str
+    releases: int = Field(description="Release groups of an artist or label")
+    sample: list[SideReleaseOut]
+    artists: list[str]
+    labels: list[str]
+    countries: list[str]
+    formats: list[str]
+    barcodes: list[str]
+    type: ReleaseKind | None
+    year: int | None
+    editions: int
+    tracks: list[SideTrackOut]
 
 
 class SuggestionOut(BaseModel):

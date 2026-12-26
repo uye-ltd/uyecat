@@ -15,10 +15,12 @@ from uyemanager.jobs.builds import (
     BuildRecord,
 )
 from uyemanager.jobs.models import (
+    Goal,
     Job,
     JobEvent,
     JobStep,
     StopRequest,
+    Subject,
 )
 
 
@@ -132,6 +134,16 @@ class UsageRepository(Protocol):
         ...
 
 
+class HiddenRepository(Protocol):
+    """What the user has hidden, as far as jobs are concerned."""
+
+    async def sources(
+        self, goal: Goal, subjects: Mapping[TaskSource, Subject]
+    ) -> frozenset[TaskSource]:
+        """Return the sources in which the artist or label a job is about is hidden."""
+        ...
+
+
 class BuildRepository(Protocol):
     async def read(self, *, lock: bool = False) -> BuildRecord: ...
 
@@ -152,6 +164,9 @@ class JobUnitOfWork(TaskUnitOfWork, Protocol):
 
     @property
     def builds(self) -> BuildRepository: ...
+
+    @property
+    def hidden(self) -> HiddenRepository: ...
 
 
 type JobUnitOfWorkFactory = Callable[[], JobUnitOfWork]

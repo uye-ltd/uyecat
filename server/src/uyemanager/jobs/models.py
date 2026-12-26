@@ -128,6 +128,8 @@ class EventKind(StrEnum):
     cancelled = "cancelled"
     finished = "finished"
     repeat_changed = "repeat_changed"
+    # A repeat passed over sources whose artist or label the user has hidden.
+    skipped_hidden = "skipped_hidden"
 
 
 @dataclass(frozen=True, slots=True)

@@ -240,6 +240,13 @@ export type CostList = {
 export type CreditRole = 'main' | 'appearance';
 
 /**
+ * CurationKind
+ *
+ * What can carry data of the user. ``group`` is a release as a work.
+ */
+export type CurationKind = 'artist' | 'label' | 'group' | 'track';
+
+/**
  * DecidedList
  */
 export type DecidedList = {
@@ -548,6 +555,7 @@ export type EntryOut = {
   coverage: Array<SourceCoverageOut>;
   entry: NamedOut;
   library: LibraryRelationOut;
+  marks: MarksOut;
   /**
    * Releases
    *
@@ -589,7 +597,8 @@ export type EventKind =
   | 'continued'
   | 'cancelled'
   | 'finished'
-  | 'repeat_changed';
+  | 'repeat_changed'
+  | 'skipped_hidden';
 
 /**
  * EventList
@@ -1053,6 +1062,28 @@ export type JobState =
   'queued' | 'running' | 'waiting' | 'paused' | 'succeeded' | 'partial' | 'failed' | 'cancelled';
 
 /**
+ * KindCountsOut
+ */
+export type KindCountsOut = {
+  /**
+   * Artists
+   */
+  artists: number;
+  /**
+   * Labels
+   */
+  labels: number;
+  /**
+   * Releases
+   */
+  releases: number;
+  /**
+   * Tracks
+   */
+  tracks: number;
+};
+
+/**
  * LabelArtistOut
  */
 export type LabelArtistOut = {
@@ -1318,6 +1349,32 @@ export type LookupOut = {
 };
 
 /**
+ * MarksOut
+ *
+ * What the user's own data says of an entry, in short; ``curation-show`` has the note.
+ */
+export type MarksOut = {
+  /**
+   * Favourite
+   */
+  favourite: boolean;
+  /**
+   * Hidden
+   */
+  hidden: boolean;
+  /**
+   * Noted
+   *
+   * It has a note
+   */
+  noted: boolean;
+  /**
+   * Tags
+   */
+  tags: Array<string>;
+};
+
+/**
  * MatchMethod
  *
  * Why two source entities were linked or proposed.
@@ -1332,6 +1389,83 @@ export type MatchMethod =
   | 'name'
   | 'isrc'
   | 'artist_title_duration';
+
+/**
+ * MatchSideOut
+ *
+ * The entry a source record belongs to, which confirming would join with the other one.
+ *
+ * Of an artist or label `sample` has its latest releases; of a release `tracks` are those
+ * the record's source lists.
+ */
+export type MatchSideOut = {
+  /**
+   * Artists
+   */
+  artists: Array<string>;
+  /**
+   * Barcodes
+   */
+  barcodes: Array<string>;
+  /**
+   * Countries
+   */
+  countries: Array<string>;
+  /**
+   * Discogs Fetched At
+   *
+   * Set when Discogs is among them: how old its data is
+   */
+  discogs_fetched_at: string | null;
+  /**
+   * Editions
+   */
+  editions: number;
+  /**
+   * Entry Id
+   */
+  entry_id: number;
+  /**
+   * Formats
+   */
+  formats: Array<string>;
+  /**
+   * Labels
+   */
+  labels: Array<string>;
+  /**
+   * Name
+   */
+  name: string;
+  /**
+   * Releases
+   *
+   * Release groups of an artist or label
+   */
+  releases: number;
+  /**
+   * Sample
+   */
+  sample: Array<SideReleaseOut>;
+  /**
+   * Sources
+   *
+   * Who the data comes from
+   */
+  sources: Array<SourceName>;
+  /**
+   * Tracks
+   */
+  tracks: Array<SideTrackOut>;
+  /**
+   * Type
+   */
+  type: 'album' | 'ep' | 'single' | 'compilation' | 'unknown' | null;
+  /**
+   * Year
+   */
+  year: number | null;
+};
 
 /**
  * Me
@@ -1424,6 +1558,56 @@ export type OverviewOut = {
    * Sources
    */
   sources: Array<SourceOut>;
+};
+
+/**
+ * OwnIn
+ */
+export type OwnIn = {
+  /**
+   * Favourite
+   */
+  favourite?: boolean | null;
+  /**
+   * Hidden
+   */
+  hidden?: boolean | null;
+  /**
+   * Note
+   */
+  note?: string | null;
+};
+
+/**
+ * OwnOut
+ *
+ * What the user says of an entry. An entry has what any of its source records has.
+ */
+export type OwnOut = {
+  /**
+   * Favourite
+   */
+  favourite: boolean;
+  /**
+   * Hidden
+   *
+   * Left out of lists and search, and scans pass over it
+   */
+  hidden: boolean;
+  /**
+   * Note
+   *
+   * Two notes of entries that became one are both here
+   */
+  note: string;
+  /**
+   * Noted At
+   */
+  noted_at: string | null;
+  /**
+   * Tags
+   */
+  tags: Array<string>;
 };
 
 /**
@@ -1722,6 +1906,7 @@ export type ReleaseOut = {
    * Id
    */
   id: number;
+  marks: MarksOut;
   /**
    * Saved
    *
@@ -2020,6 +2205,52 @@ export type SideOut = {
 };
 
 /**
+ * SideReleaseOut
+ */
+export type SideReleaseOut = {
+  /**
+   * Artists
+   */
+  artists: string;
+  /**
+   * Id
+   *
+   * Of the release group
+   */
+  id: number;
+  /**
+   * Title
+   */
+  title: string;
+  /**
+   * Type
+   */
+  type: 'album' | 'ep' | 'single' | 'compilation' | 'unknown';
+  /**
+   * Year
+   */
+  year: number | null;
+};
+
+/**
+ * SideTrackOut
+ */
+export type SideTrackOut = {
+  /**
+   * Duration Ms
+   */
+  duration_ms: number | null;
+  /**
+   * Number
+   */
+  number: string;
+  /**
+   * Title
+   */
+  title: string;
+};
+
+/**
  * SourceCandidates
  */
 export type SourceCandidates = {
@@ -2043,6 +2274,12 @@ export type SourceCost = {
    * More may show up once the work has begun
    */
   at_least: boolean;
+  /**
+   * Hidden
+   *
+   * Its artist or label is hidden: the job is not refused, but ask first
+   */
+  hidden: boolean;
   problem: SourceProblem | null;
   /**
    * Requests
@@ -2473,6 +2710,20 @@ export type SuggestionPage = {
 };
 
 /**
+ * SummaryOut
+ *
+ * Counts of catalog entries.
+ */
+export type SummaryOut = {
+  favourites: KindCountsOut;
+  hidden: KindCountsOut;
+  /**
+   * Tags
+   */
+  tags: Array<TagCountOut>;
+};
+
+/**
  * TableOut
  */
 export type TableOut = {
@@ -2496,6 +2747,27 @@ export type TableOut = {
    * Schema
    */
   schema: string;
+};
+
+/**
+ * TagCountOut
+ */
+export type TagCountOut = {
+  counts: KindCountsOut;
+  /**
+   * Tag
+   */
+  tag: string;
+};
+
+/**
+ * TagIn
+ */
+export type TagIn = {
+  /**
+   * Tag
+   */
+  tag: string;
 };
 
 /**
@@ -2659,6 +2931,7 @@ export type TrackOut = {
    * Isrc
    */
   isrc: string | null;
+  marks: MarksOut;
   /**
    * Release Title
    */
@@ -2750,6 +3023,22 @@ export type ArtistsListData = {
      * Limit
      */
     limit?: number;
+    /**
+     * Tag
+     *
+     * Has this tag
+     */
+    tag?: string | null;
+    /**
+     * Favourite
+     */
+    favourite?: boolean | null;
+    /**
+     * Hidden
+     *
+     * Hidden entries are left out; true gives them alone
+     */
+    hidden?: boolean;
   };
   url: '/api/v1/artists';
 };
@@ -2986,6 +3275,261 @@ export type BuildRequestResponses = {
 };
 
 export type BuildRequestResponse = BuildRequestResponses[keyof BuildRequestResponses];
+
+export type CurationSummaryData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/curation';
+};
+
+export type CurationSummaryErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Not Found
+   */
+  404: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type CurationSummaryError = CurationSummaryErrors[keyof CurationSummaryErrors];
+
+export type CurationSummaryResponses = {
+  /**
+   * Successful Response
+   */
+  200: SummaryOut;
+};
+
+export type CurationSummaryResponse = CurationSummaryResponses[keyof CurationSummaryResponses];
+
+export type CurationShowData = {
+  body?: never;
+  path: {
+    kind: CurationKind;
+    /**
+     * Entry Id
+     */
+    entry_id: number;
+  };
+  query?: never;
+  url: '/api/v1/curation/{kind}/{entry_id}';
+};
+
+export type CurationShowErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Not Found
+   */
+  404: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type CurationShowError = CurationShowErrors[keyof CurationShowErrors];
+
+export type CurationShowResponses = {
+  /**
+   * Successful Response
+   */
+  200: OwnOut;
+};
+
+export type CurationShowResponse = CurationShowResponses[keyof CurationShowResponses];
+
+export type CurationChangeData = {
+  body: OwnIn;
+  path: {
+    kind: CurationKind;
+    /**
+     * Entry Id
+     */
+    entry_id: number;
+  };
+  query?: never;
+  url: '/api/v1/curation/{kind}/{entry_id}';
+};
+
+export type CurationChangeErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Not Found
+   */
+  404: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type CurationChangeError = CurationChangeErrors[keyof CurationChangeErrors];
+
+export type CurationChangeResponses = {
+  /**
+   * Successful Response
+   */
+  200: OwnOut;
+};
+
+export type CurationChangeResponse = CurationChangeResponses[keyof CurationChangeResponses];
+
+export type CurationRemoveTagData = {
+  body?: never;
+  path: {
+    kind: CurationKind;
+    /**
+     * Entry Id
+     */
+    entry_id: number;
+  };
+  query: {
+    /**
+     * Tag
+     */
+    tag: string;
+  };
+  url: '/api/v1/curation/{kind}/{entry_id}/tags';
+};
+
+export type CurationRemoveTagErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Not Found
+   */
+  404: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type CurationRemoveTagError = CurationRemoveTagErrors[keyof CurationRemoveTagErrors];
+
+export type CurationRemoveTagResponses = {
+  /**
+   * Successful Response
+   */
+  200: OwnOut;
+};
+
+export type CurationRemoveTagResponse =
+  CurationRemoveTagResponses[keyof CurationRemoveTagResponses];
+
+export type CurationAddTagData = {
+  body: TagIn;
+  path: {
+    kind: CurationKind;
+    /**
+     * Entry Id
+     */
+    entry_id: number;
+  };
+  query?: never;
+  url: '/api/v1/curation/{kind}/{entry_id}/tags';
+};
+
+export type CurationAddTagErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Not Found
+   */
+  404: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type CurationAddTagError = CurationAddTagErrors[keyof CurationAddTagErrors];
+
+export type CurationAddTagResponses = {
+  /**
+   * Successful Response
+   */
+  200: OwnOut;
+};
+
+export type CurationAddTagResponse = CurationAddTagResponses[keyof CurationAddTagResponses];
 
 export type GoalsListData = {
   body?: never;
@@ -3727,6 +4271,22 @@ export type LabelsListData = {
      * Limit
      */
     limit?: number;
+    /**
+     * Tag
+     *
+     * Has this tag
+     */
+    tag?: string | null;
+    /**
+     * Favourite
+     */
+    favourite?: boolean | null;
+    /**
+     * Hidden
+     *
+     * Hidden entries are left out; true gives them alone
+     */
+    hidden?: boolean;
   };
   url: '/api/v1/labels';
 };
@@ -4506,6 +5066,57 @@ export type MatchesDecideResponses = {
 
 export type MatchesDecideResponse = MatchesDecideResponses[keyof MatchesDecideResponses];
 
+export type MatchesSideData = {
+  body?: never;
+  path?: never;
+  query: {
+    kind: CatalogKind;
+    /**
+     * Key
+     */
+    key: string;
+  };
+  url: '/api/v1/matches/side';
+};
+
+export type MatchesSideErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Not Found
+   */
+  404: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type MatchesSideError = MatchesSideErrors[keyof MatchesSideErrors];
+
+export type MatchesSideResponses = {
+  /**
+   * Successful Response
+   */
+  200: MatchSideOut;
+};
+
+export type MatchesSideResponse = MatchesSideResponses[keyof MatchesSideResponses];
+
 export type MeProfileData = {
   body?: never;
   path?: never;
@@ -4837,6 +5448,22 @@ export type ReleasesListData = {
      * Limit
      */
     limit?: number;
+    /**
+     * Tag
+     *
+     * Has this tag
+     */
+    tag?: string | null;
+    /**
+     * Favourite
+     */
+    favourite?: boolean | null;
+    /**
+     * Hidden
+     *
+     * Hidden entries are left out; true gives them alone
+     */
+    hidden?: boolean;
   };
   url: '/api/v1/releases';
 };
@@ -5165,6 +5792,22 @@ export type TracksListData = {
      * Limit
      */
     limit?: number;
+    /**
+     * Tag
+     *
+     * Has this tag
+     */
+    tag?: string | null;
+    /**
+     * Favourite
+     */
+    favourite?: boolean | null;
+    /**
+     * Hidden
+     *
+     * Hidden entries are left out; true gives them alone
+     */
+    hidden?: boolean;
   };
   url: '/api/v1/tracks';
 };

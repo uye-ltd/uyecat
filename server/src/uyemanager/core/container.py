@@ -99,6 +99,9 @@ from uyemanager.app.browse import (
     BrowseCatalogUseCase,
     BrowseLibraryUseCase,
 )
+from uyemanager.app.curation import (
+    CurationUseCase,
+)
 from uyemanager.app.decide import (
     DecideMatchUseCase,
     ListDecisionsUseCase,
@@ -122,6 +125,9 @@ from uyemanager.infra.db.browse.uow import (
 )
 from uyemanager.infra.db.catalog.uow import (
     SqlAlchemyCatalogUnitOfWork,
+)
+from uyemanager.infra.db.curation.uow import (
+    SqlAlchemyCurationUnitOfWork,
 )
 from uyemanager.infra.db.discogs.uow import (
     SqlAlchemyDiscogsUnitOfWork,
@@ -557,6 +563,7 @@ class ApiContext:
     review: ReviewMatchesUseCase
     decide: DecideMatchUseCase
     decisions: ListDecisionsUseCase
+    own: CurationUseCase
     # None without Keycloak: no access token is accepted.
     identities: IdentityVerifier | None
     database_answers: Callable[[], Awaitable[bool]]
@@ -605,6 +612,9 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
         def browse_uow_factory() -> SqlAlchemyBrowseUnitOfWork:
             return SqlAlchemyBrowseUnitOfWork(session_factory)
 
+        def curation_uow_factory() -> SqlAlchemyCurationUnitOfWork:
+            return SqlAlchemyCurationUnitOfWork(session_factory)
+
         status = StatusUseCase(
             uow_factory,
             builds,
@@ -635,6 +645,7 @@ async def api_context(settings: Settings) -> AsyncIterator[ApiContext]:
                 review=ReviewMatchesUseCase(catalog_uow_factory, discogs=True),
                 decide=DecideMatchUseCase(catalog_uow_factory),
                 decisions=ListDecisionsUseCase(catalog_uow_factory),
+                own=CurationUseCase(curation_uow_factory),
                 identities=identities,
                 database_answers=database_answers,
             )

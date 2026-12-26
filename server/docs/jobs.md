@@ -176,6 +176,10 @@ so runs never overlap, and any number of missed runs becomes one.
 Each run is a job of its own that points to the first one with `repeat_of`. The newest carries the repeat,
 so changing or stopping it works from any job of the series. Cancelling a run does not stop the repeat.
 
+A run passes over artists and labels that are [hidden](data_model.md#your-own-data-schema-curation),
+with a `skipped_hidden` event. When all of its sources are hidden no job is made and the next date is
+set. Jobs already queued keep their steps.
+
 ## Preview
 
 `PreviewJobUseCase` asks the sources before a job is made and stores nothing but the requests it spent.

@@ -20,6 +20,21 @@ import type {
   BuildShowData,
   BuildShowErrors,
   BuildShowResponses,
+  CurationAddTagData,
+  CurationAddTagErrors,
+  CurationAddTagResponses,
+  CurationChangeData,
+  CurationChangeErrors,
+  CurationChangeResponses,
+  CurationRemoveTagData,
+  CurationRemoveTagErrors,
+  CurationRemoveTagResponses,
+  CurationShowData,
+  CurationShowErrors,
+  CurationShowResponses,
+  CurationSummaryData,
+  CurationSummaryErrors,
+  CurationSummaryResponses,
   GoalsListData,
   GoalsListErrors,
   GoalsListResponses,
@@ -104,6 +119,9 @@ import type {
   MatchesReviewData,
   MatchesReviewErrors,
   MatchesReviewResponses,
+  MatchesSideData,
+  MatchesSideErrors,
+  MatchesSideResponses,
   MatchesUndecideData,
   MatchesUndecideErrors,
   MatchesUndecideResponses,
@@ -163,6 +181,18 @@ import {
   zArtistsShowResponse,
   zBuildRequestResponse,
   zBuildShowResponse,
+  zCurationAddTagBody,
+  zCurationAddTagPath,
+  zCurationAddTagResponse,
+  zCurationChangeBody,
+  zCurationChangePath,
+  zCurationChangeResponse,
+  zCurationRemoveTagPath,
+  zCurationRemoveTagQuery,
+  zCurationRemoveTagResponse,
+  zCurationShowPath,
+  zCurationShowResponse,
+  zCurationSummaryResponse,
   zGoalsListResponse,
   zHealthLiveResponse,
   zHealthReadyResponse,
@@ -220,6 +250,8 @@ import {
   zMatchesDecisionsResponse,
   zMatchesReviewQuery,
   zMatchesReviewResponse,
+  zMatchesSideQuery,
+  zMatchesSideResponse,
   zMatchesUndecideQuery,
   zMatchesUndecideResponse,
   zMeProfileResponse,
@@ -381,6 +413,128 @@ export const buildRequest = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) => await zBuildRequestResponse.parseAsync(data),
     url: '/api/v1/catalog/build',
     ...options,
+  });
+
+/**
+ * Summary
+ *
+ * Return the tags with how many entries have each, and how many are favourite or hidden.
+ */
+export const curationSummary = <ThrowOnError extends boolean = false>(
+  options?: Options<CurationSummaryData, ThrowOnError>,
+): RequestResult<CurationSummaryResponses, CurationSummaryErrors, ThrowOnError> =>
+  (options?.client ?? client).get<CurationSummaryResponses, CurationSummaryErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zCurationSummaryResponse.parseAsync(data),
+    url: '/api/v1/curation',
+    ...options,
+  });
+
+/**
+ * Show
+ *
+ * Return everything of the user's about an entry, the note included.
+ */
+export const curationShow = <ThrowOnError extends boolean = false>(
+  options: Options<CurationShowData, ThrowOnError>,
+): RequestResult<CurationShowResponses, CurationShowErrors, ThrowOnError> =>
+  (options.client ?? client).get<CurationShowResponses, CurationShowErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zCurationShowPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zCurationShowResponse.parseAsync(data),
+    url: '/api/v1/curation/{kind}/{entry_id}',
+    ...options,
+  });
+
+/**
+ * Change
+ *
+ * Set what is sent: favourite, hidden, or the note; an empty note removes it.
+ */
+export const curationChange = <ThrowOnError extends boolean = false>(
+  options: Options<CurationChangeData, ThrowOnError>,
+): RequestResult<CurationChangeResponses, CurationChangeErrors, ThrowOnError> =>
+  (options.client ?? client).patch<CurationChangeResponses, CurationChangeErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zCurationChangeBody,
+          path: zCurationChangePath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zCurationChangeResponse.parseAsync(data),
+    url: '/api/v1/curation/{kind}/{entry_id}',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Remove Tag
+ *
+ * Take a tag off an entry.
+ */
+export const curationRemoveTag = <ThrowOnError extends boolean = false>(
+  options: Options<CurationRemoveTagData, ThrowOnError>,
+): RequestResult<CurationRemoveTagResponses, CurationRemoveTagErrors, ThrowOnError> =>
+  (options.client ?? client).delete<
+    CurationRemoveTagResponses,
+    CurationRemoveTagErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zCurationRemoveTagPath,
+          query: zCurationRemoveTagQuery,
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zCurationRemoveTagResponse.parseAsync(data),
+    url: '/api/v1/curation/{kind}/{entry_id}/tags',
+    ...options,
+  });
+
+/**
+ * Add Tag
+ *
+ * Tag an entry. Tags compare without case, and keep the spelling they were first given.
+ */
+export const curationAddTag = <ThrowOnError extends boolean = false>(
+  options: Options<CurationAddTagData, ThrowOnError>,
+): RequestResult<CurationAddTagResponses, CurationAddTagErrors, ThrowOnError> =>
+  (options.client ?? client).post<CurationAddTagResponses, CurationAddTagErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zCurationAddTagBody,
+          path: zCurationAddTagPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zCurationAddTagResponse.parseAsync(data),
+    url: '/api/v1/curation/{kind}/{entry_id}/tags',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
   });
 
 /**
@@ -995,6 +1149,28 @@ export const matchesDecide = <ThrowOnError extends boolean = false>(
       'Content-Type': 'application/json',
       ...options.headers,
     },
+  });
+
+/**
+ * Side
+ *
+ * Describe what is known of one side of a suggestion, to tell it from the other.
+ */
+export const matchesSide = <ThrowOnError extends boolean = false>(
+  options: Options<MatchesSideData, ThrowOnError>,
+): RequestResult<MatchesSideResponses, MatchesSideErrors, ThrowOnError> =>
+  (options.client ?? client).get<MatchesSideResponses, MatchesSideErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: zMatchesSideQuery,
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zMatchesSideResponse.parseAsync(data),
+    url: '/api/v1/matches/side',
+    ...options,
   });
 
 /**

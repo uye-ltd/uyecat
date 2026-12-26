@@ -43,6 +43,9 @@ from uyemanager.domain.catalog import (
     ReleaseType,
     SourceKey,
 )
+from uyemanager.domain.curation import (
+    OwnFilter,
+)
 
 WHEN = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
 S, D = CatalogSource.spotify, CatalogSource.discogs
@@ -106,6 +109,7 @@ async def test_artists_are_listed_as_asked(client: httpx.AsyncClient, world: Wor
     assert found.json() == {
         "items": [
             {
+                "marks": {"favourite": False, "hidden": False, "tags": [], "noted": False},
                 "entry": {
                     "id": 7,
                     "name": "Burial",
@@ -295,7 +299,7 @@ async def test_the_other_readings(client: httpx.AsyncClient, world: World) -> No
         ("artists/1/collaborators", "collaborators", (1, None, 50)),
         ("labels/1/artists", "label_artists", (1, None, 50)),
         ("labels?saved=true", "entries", None),
-        ("tracks?q=a", "tracks", ("a", None, 50)),
+        ("tracks?q=a", "tracks", ("a", OwnFilter(), None, 50)),
         ("library/artists", "library.followed", (False, None, 50)),
         ("library/albums", "library.albums", (False, None, 50)),
         ("library/tracks", "library.tracks", (False, None, 50)),

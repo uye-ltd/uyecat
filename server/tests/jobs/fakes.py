@@ -60,6 +60,7 @@ class State:
     events: list[JobEvent] = field(default_factory=list)
     settings: dict[str, Any] = field(default_factory=dict)
     usage: dict[tuple[TaskSource, datetime, bool], int] = field(default_factory=dict)
+    hidden: set[tuple[TaskSource, str]] = field(default_factory=set)
     tasks: dict[UUID, ScrapeTask] = field(default_factory=dict)
     build: BuildRecord = field(default_factory=BuildRecord)
     last_id: int = 0
@@ -107,6 +108,20 @@ class FakeBuilds:
 
     async def save(self, record: BuildRecord) -> None:
         self._state.build = record
+
+
+class FakeHidden:
+    def __init__(self, state: State) -> None:
+        self._state = state
+
+    async def sources(
+        self, goal: Goal, subjects: Mapping[TaskSource, Subject]
+    ) -> frozenset[TaskSource]:
+        return frozenset(
+            source
+            for source, subject in subjects.items()
+            if goal is not Goal.own_playlists and (source, subject.key) in self._state.hidden
+        )
 
 
 class FakeUsage:
@@ -265,6 +280,7 @@ class FakeJobUnitOfWork:
     settings: FakeSettings
     usage: FakeUsage
     builds: FakeBuilds
+    hidden: FakeHidden
     tasks: FakeTasks
 
     def __init__(self, database: FakeJobDatabase) -> None:
@@ -280,6 +296,7 @@ class FakeJobUnitOfWork:
         self.settings = FakeSettings(self._state)
         self.usage = FakeUsage(self._state)
         self.builds = FakeBuilds(self._state)
+        self.hidden = FakeHidden(self._state)
         self.tasks = FakeTasks(self._state)
 
     async def __aexit__(

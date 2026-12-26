@@ -13,6 +13,7 @@ from uyemanager.domain.browse import (
     LabelArtist,
     LibrarySummary,
     LibraryTrack,
+    MatchSide,
     Page,
     Playlist,
     RawRecord,
@@ -32,6 +33,9 @@ from uyemanager.domain.browse_ports import (
 )
 from uyemanager.domain.catalog import (
     CatalogKind,
+)
+from uyemanager.domain.curation import (
+    OwnFilter,
 )
 from uyemanager.domain.source_keys import (
     format_source_key,
@@ -95,9 +99,30 @@ class BrowseCatalogUseCase:
             raise _missing("release", group_id)
         return found
 
-    async def tracks(self, query: str | None, *, cursor: str | None, limit: int) -> Page[TrackItem]:
+    async def side(self, kind: CatalogKind, key: str) -> MatchSide:
+        """Describe one side of a suggestion, given as ``source:key``.
+
+        Raises:
+            InvalidSourceKeyError: the key is malformed.
+            EntryNotFoundError: the catalog has no entry with that record.
+        """
+        parsed = parse_source_key(kind, key)
         async with self._uow_factory() as uow:
-            return await uow.collection.tracks(query, cursor, limit)
+            for spelled in spellings(kind, parsed):
+                if found := await uow.collection.side(kind, spelled):
+                    return found
+        raise EntryNotFoundError(f"no {kind.value} {key!r} in the catalog")
+
+    async def tracks(
+        self,
+        query: str | None,
+        own: OwnFilter | None = None,
+        *,
+        cursor: str | None,
+        limit: int,
+    ) -> Page[TrackItem]:
+        async with self._uow_factory() as uow:
+            return await uow.collection.tracks(query, own or OwnFilter(), cursor, limit)
 
     async def track(self, track_id: int) -> TrackDetail:
         async with self._uow_factory() as uow:

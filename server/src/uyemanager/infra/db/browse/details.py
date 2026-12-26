@@ -35,6 +35,9 @@ from uyemanager.domain.catalog import (
     ReleaseType,
     SourceKey,
 )
+from uyemanager.domain.curation import (
+    CurationKind,
+)
 from uyemanager.infra.db.bandcamp.models import (
     BandcampReleaseRow,
     BandcampTrackRow,
@@ -73,6 +76,9 @@ from uyemanager.infra.db.catalog.models import (
     CatalogTrackReleaseItemRow,
     CatalogTrackReleaseRow,
     CatalogTrackRow,
+)
+from uyemanager.infra.db.curation.repository import (
+    marks_of,
 )
 from uyemanager.infra.db.discogs.models import (
     DiscogsReleaseArtistRow,
@@ -532,8 +538,9 @@ async def track(session: AsyncSession, track_id: int) -> TrackDetail | None:
     }
     sources = await _track_sources(session, track_id)
     appearances = await _track_appearances(session, track_id)
+    marks = await marks_of(session, CurationKind.track, [track_id])
     return TrackDetail(
-        track=track_item(row),
+        track=track_item(row, marks.get(track_id)),
         artist_entries=await _track_artists(session, sources, appearances),
         tags=tuple(names.get(("tag", key), key) for key in facets.tags),
         labels=tuple(names.get(("label", key), key) for key in facets.label_keys),

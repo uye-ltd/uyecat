@@ -61,6 +61,8 @@ apart, where the source says it: a picture, followers, genres. None of it is sto
 | `/library/...` | Followed artists, saved albums and tracks, playlists of the Spotify library; with `past=true`, what was there earlier |
 | `/records`, `/records/entry` | The stored responses of a source record; the entry it belongs to now |
 | `/matches`, `/matches/decisions` | Suggested matches and the decisions made |
+| `/curation`, `/curation/{kind}/{id}`, `.../tags` | [Your tags, notes, favourites and hidden entries](data_model.md#your-own-data-schema-curation); lists take `tag`, `favourite`, `hidden` and their items carry `marks` |
+| `/matches/side` | What the catalog knows of one side of a suggestion |
 | `/statistics` | Artists, labels, releases and tracks listed; size of the database, rows and records; the last build |
 
 Reads see one state of the database and wait for nobody, a catalog build included. Before the first

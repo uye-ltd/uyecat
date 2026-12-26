@@ -1,6 +1,7 @@
 """Fakes of what the interface reads and of the match decisions: they answer as told."""
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any, Self, cast
 
 from uyemanager.domain.browse_ports import (
@@ -14,6 +15,16 @@ from uyemanager.domain.catalog import (
     SourceInfo,
     SourceKey,
     StoredDecision,
+)
+from uyemanager.domain.curation import (
+    CurationKind,
+    KindCounts,
+    OwnChange,
+    OwnData,
+    OwnSummary,
+)
+from uyemanager.domain.curation_ports import (
+    CurationUnitOfWork,
 )
 
 
@@ -122,3 +133,52 @@ class FakeDecisions:
             item.decision.kind is kind and {item.decision.left, item.decision.right} == pair
             for item in self.stored
         )
+
+
+class FakeOwn:
+    """The user's data of entry 7 alone; any other entry is not in the catalog."""
+
+    def __init__(self) -> None:
+        self.data = OwnData()
+        self.summed = OwnSummary((), KindCounts(), KindCounts())
+        self.changes: list[OwnChange] = []
+
+    def uow(self) -> CurationUnitOfWork:
+        return cast("CurationUnitOfWork", self)
+
+    @property
+    def curation(self) -> Self:
+        return self
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        pass
+
+    async def commit(self) -> None:
+        pass
+
+    async def show(self, kind: CurationKind, entry_id: int) -> OwnData | None:  # noqa: ARG002
+        return self.data if entry_id == 7 else None
+
+    async def change(self, kind: CurationKind, entry_id: int, change: OwnChange) -> OwnData | None:
+        self.changes.append(change)
+        if change.note is not None:
+            self.data = replace(self.data, note=change.note)
+        if change.favourite is not None:
+            self.data = replace(self.data, favourite=change.favourite)
+        if change.hidden is not None:
+            self.data = replace(self.data, hidden=change.hidden)
+        return await self.show(kind, entry_id)
+
+    async def add_tag(self, kind: CurationKind, entry_id: int, tag: str) -> OwnData | None:
+        self.data = replace(self.data, tags=(*self.data.tags, tag))
+        return await self.show(kind, entry_id)
+
+    async def remove_tag(self, kind: CurationKind, entry_id: int, tag: str) -> OwnData | None:
+        self.data = replace(self.data, tags=tuple(t for t in self.data.tags if t != tag))
+        return await self.show(kind, entry_id)
+
+    async def summary(self) -> OwnSummary:
+        return self.summed

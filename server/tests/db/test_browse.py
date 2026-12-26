@@ -740,3 +740,31 @@ async def test_reading_needs_no_more_than_the_rights_of_the_application(
         await ListDecisionsUseCase(uows).execute(None, 5)
     finally:
         await engine.dispose()
+
+
+async def test_each_side_of_a_suggestion_is_described(
+    session: AsyncSession, session_factory: Factory, build: Build
+) -> None:
+    await seed_three_sources(session)
+    await build()
+    await session.execute(update(DiscogsReleaseRow).values(fetched_at=WHEN))
+    await session.commit()
+    catalog = catalog_of(session_factory)
+
+    artist = await catalog.side(CatalogKind.artist, "discogs:77")
+    label = await catalog.side(CatalogKind.label, "bandcamp:account:50")
+    group = await catalog.side(CatalogKind.group, "spotify:untrue")
+    edition = await catalog.side(CatalogKind.release, "discogs:2")
+
+    assert (artist.name, artist.releases, artist.discogs_fetched_at) == ("Burial", 2, WHEN)
+    assert [release.title for release in artist.sample] == ["Street Halo", "Untrue"]
+    assert artist.labels == ("Hyperdub",)
+    assert artist.countries == ("UK",)
+    assert label.artists[0] == "Burial"
+    assert (group.editions, group.year, group.artists) == (2, 2006, ("Burial",))
+    assert "Hyperdub HDBCD002" in group.labels
+    assert group.barcodes
+    assert (edition.editions, edition.formats) == (1, ("2xVinyl, LP, Album",))
+    assert edition.labels == ("Hyperdub HDBLP002",)
+    with pytest.raises(EntryNotFoundError):
+        await catalog.side(CatalogKind.artist, "discogs:79")

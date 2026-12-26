@@ -218,6 +218,9 @@ class SourceCost(BaseModel):
     at_least: bool = Field(description="More may show up once the work has begun")
     seconds: float | None = Field(description="With the days spent waiting for a daily ceiling")
     problem: SourceProblem | None
+    hidden: bool = Field(
+        description="Its artist or label is hidden: the job is not refused, but ask first"
+    )
 
 
 class CostList(BaseModel):
@@ -233,6 +236,7 @@ class CostList(BaseModel):
                     at_least=cost.at_least,
                     seconds=cost.seconds,
                     problem=SourceProblem.of(cost.problem),
+                    hidden=cost.hidden,
                 )
                 for source, cost in costs.items()
             ]

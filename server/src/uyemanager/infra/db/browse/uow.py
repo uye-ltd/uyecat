@@ -16,6 +16,7 @@ from uyemanager.domain.browse import (
     LabelArtist,
     LibrarySummary,
     LibraryTrack,
+    MatchSide,
     Page,
     Playlist,
     RawRecord,
@@ -39,12 +40,16 @@ from uyemanager.domain.catalog import (
     CatalogKind,
     SourceKey,
 )
+from uyemanager.domain.curation import (
+    OwnFilter,
+)
 from uyemanager.infra.db.browse import (
     details,
     library,
     lists,
     records,
     search,
+    side,
     statistics,
 )
 from uyemanager.infra.db.browse.common import (
@@ -95,14 +100,19 @@ class SqlCollectionReader:
     async def release(self, group_id: int) -> ReleaseDetail | None:
         return await details.release(self._session, group_id)
 
-    async def tracks(self, query: str | None, cursor: str | None, limit: int) -> Page[TrackItem]:
-        return await lists.tracks(self._session, query, cursor, limit)
+    async def tracks(
+        self, query: str | None, own: OwnFilter, cursor: str | None, limit: int
+    ) -> Page[TrackItem]:
+        return await lists.tracks(self._session, query, own, cursor, limit)
 
     async def track(self, track_id: int) -> TrackDetail | None:
         return await details.track(self._session, track_id)
 
     async def search(self, query: str, limit: int) -> SearchResults:
         return await search.search(self._session, query, limit)
+
+    async def side(self, kind: CatalogKind, key: SourceKey) -> MatchSide | None:
+        return await side.side(self._session, kind, key)
 
     async def lookup(self, kind: CatalogKind, key: SourceKey) -> int | None:
         return await search.lookup(self._session, kind, key)

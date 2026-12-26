@@ -48,6 +48,11 @@ from uyemanager.domain.catalog import (
     CreditRole,
     ReleaseType,
 )
+from uyemanager.domain.curation import (
+    CurationKind,
+    Marks,
+    OwnFilter,
+)
 from uyemanager.infra.db.browse.collected import (
     counts_for_collected,
     followed_artist_ids,
@@ -86,6 +91,12 @@ from uyemanager.infra.db.catalog.models import (
     CatalogReleaseRow,
     CatalogTrackReleaseRow,
     CatalogTrackRow,
+)
+from uyemanager.infra.db.curation.links import (
+    own_conditions,
+)
+from uyemanager.infra.db.curation.repository import (
+    marks_of,
 )
 from uyemanager.infra.db.models import (
     ArtistExternalIdRow,
@@ -164,6 +175,7 @@ def _entry_conditions(kind: CatalogKind, where: EntryFilter) -> list[ColumnEleme
         conditions.append(_among(row.id, _in_library(kind, where.library)))
     if where.collected is not None:
         conditions.append(_with_collected(kind, where.collected))
+    conditions += own_conditions(CurationKind(kind.value), row.id, where.own)
     return conditions
 
 
@@ -217,6 +229,7 @@ async def entries(
     found_links = await links_of(session, kind, ids)
     walks = await walks_of(session, kind, [link for _, link in found_links])
     known = await known_releases(session, kind, ids)
+    marks = await marks_of(session, CurationKind(kind.value), ids)
     records: defaultdict[int, list[WalkFacts]] = defaultdict(list)
     for entry_id, link in found_links:
         records[entry_id].append(walks[link.key])
@@ -229,6 +242,7 @@ async def entries(
                 collected=collected.get(found.id, Collected.none),
                 library=relation.get(found.id, LibraryRelation()),
                 coverage=coverage(records[found.id], known.get(found.id, {})),
+                marks=marks.get(found.id, Marks()),
             )
             for found in rows
         ],
@@ -295,6 +309,7 @@ async def collaborators(
             func.sum(shared.c.releases).label("releases"),
             func.sum(shared.c.tracks).label("tracks"),
         )
+        .where(*own_conditions(CurationKind.artist, shared.c.artist_id, OwnFilter()))
         .group_by(shared.c.artist_id)
         .subquery()
     )
@@ -325,7 +340,12 @@ async def label_artists(
     )
     counted = (
         select(credit.artist_id, func.count().label("releases"))
-        .where(credit.group_id.in_(groups), credit.role == _MAIN, credit.artist_id.is_not(None))
+        .where(
+            credit.group_id.in_(groups),
+            credit.role == _MAIN,
+            credit.artist_id.is_not(None),
+            *own_conditions(CurationKind.artist, credit.artist_id, OwnFilter()),
+        )
         .group_by(credit.artist_id)
         .subquery()
     )
@@ -390,6 +410,7 @@ def _release_conditions(where: ReleaseFilter) -> list[ColumnElement[bool]]:
             .where(label.label_id == where.label_id)
         )
         conditions.append(_among(group.id, labelled))
+    conditions += own_conditions(CurationKind.group, group.id, where.own)
     return conditions
 
 
@@ -461,6 +482,7 @@ async def release_items(session: AsyncSession, group_ids: list[int]) -> list[Rel
     )
     saved = set(await session.scalars(saved_group_ids().where(release.group_id.in_(group_ids))))
     origin = await stamps(session, CatalogKind.group, group_ids)
+    marks = await marks_of(session, CurationKind.group, group_ids)
     return [
         ReleaseItem(
             id=row.id,
@@ -476,6 +498,7 @@ async def release_items(session: AsyncSession, group_ids: list[int]) -> list[Rel
             editions=editions.get(row.id, 0),
             saved=row.id in saved,
             stamp=origin.get(row.id, Stamp()),
+            marks=marks.get(row.id, Marks()),
         )
         for row in (found[group_id] for group_id in group_ids)
     ]
@@ -505,7 +528,7 @@ def track_statement() -> Select[Any]:
     )
 
 
-def track_item(row: Any) -> TrackItem:  # noqa: ANN401
+def track_item(row: Any, marks: Marks | None = None) -> TrackItem:  # noqa: ANN401
     return TrackItem(
         id=row.id,
         source=CatalogSource(row.source),
@@ -518,14 +541,15 @@ def track_item(row: Any) -> TrackItem:  # noqa: ANN401
         release_title=row.release_title,
         cover_url=row.cover_url,
         added_at=row.added_at,
+        marks=marks or Marks(),
     )
 
 
 async def tracks(
-    session: AsyncSession, query: str | None, cursor: str | None, limit: int
+    session: AsyncSession, query: str | None, own: OwnFilter, cursor: str | None, limit: int
 ) -> Page[TrackItem]:
     track = CatalogTrackRow
-    statement = track_statement()
+    statement = track_statement().where(*own_conditions(CurationKind.track, track.id, own))
     if query is not None:
         statement = statement.where(track.search.bool_op("@@")(func.published.search_query(query)))
     rows, following = await read_page(
@@ -537,4 +561,5 @@ async def tracks(
         cursor=cursor,
         limit=limit,
     )
-    return Page([track_item(row) for row in rows], following)
+    marks = await marks_of(session, CurationKind.track, [row.id for row in rows])
+    return Page([track_item(row, marks.get(row.id)) for row in rows], following)

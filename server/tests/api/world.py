@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from tests.api.collection import (
     FakeBrowse,
     FakeDecisions,
+    FakeOwn,
 )
 from tests.api.realm import (
     FakeRealm,
@@ -41,6 +42,9 @@ from uyemanager.api.main import (
 from uyemanager.app.browse import (
     BrowseCatalogUseCase,
     BrowseLibraryUseCase,
+)
+from uyemanager.app.curation import (
+    CurationUseCase,
 )
 from uyemanager.app.decide import (
     DecideMatchUseCase,
@@ -113,6 +117,7 @@ class World:
     catalog: FakeCatalogState = field(default_factory=FakeCatalogState)
     browse: FakeBrowse = field(default_factory=FakeBrowse)
     decisions: FakeDecisions = field(default_factory=FakeDecisions)
+    own: FakeOwn = field(default_factory=FakeOwn)
     clock: Clock = field(default_factory=Clock)
     realm: FakeRealm = field(default_factory=FakeRealm)
     database_up: bool = True
@@ -165,6 +170,7 @@ class World:
             review=ReviewMatchesUseCase(self.catalog.uows, discogs=True),
             decide=DecideMatchUseCase(self.catalog.uows),
             decisions=ListDecisionsUseCase(self.catalog.uows),
+            own=CurationUseCase(self.own.uow),
             identities=self.realm.verifier(),
             database_answers=database_answers,
         )

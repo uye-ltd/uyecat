@@ -243,3 +243,27 @@ async def test_missed_runs_are_run_once(
     clock.pass_(days=1)
     (third,) = await queue.start_due()
     assert third.repeat_of == first.id
+
+
+async def test_a_repeat_passes_over_what_the_user_has_hidden(
+    manage: ManageJobsUseCase, queue: WorkQueue, clock: Clock, database: FakeJobDatabase
+) -> None:
+    first = await manage.create(artist_job(), repeat=Repeat.day)
+    await queue.settle(await take(queue), DONE, done=1, total=1, requests=1)
+    subject = first.request.subjects[DISCOGS]
+    database.state.hidden.add((DISCOGS, subject.key))
+    clock.pass_(days=1, hours=1)
+
+    assert await queue.start_due() == []
+
+    kept = await manage.show(first.id)
+    assert (kept.repeat, kept.next_run_at) == (Repeat.day, NOW + timedelta(days=2))
+    events = await manage.events(first.id)
+    assert (events[-1].kind, events[-1].data) == (
+        EventKind.skipped_hidden,
+        {"sources": ["discogs"]},
+    )
+    database.state.hidden.clear()
+    clock.pass_(days=1)
+    (run,) = await queue.start_due()
+    assert [step.source for step in run.steps] == [DISCOGS]

@@ -11,6 +11,7 @@ from uyemanager.core.settings import (
 )
 from uyemanager.infra.db.bandcamp import models as bandcamp_models  # noqa: F401  (registers tables)
 from uyemanager.infra.db.catalog import models as catalog_models  # noqa: F401  (registers tables)
+from uyemanager.infra.db.curation import models as curation_models  # noqa: F401  (registers tables)
 from uyemanager.infra.db.discogs import models as discogs_models  # noqa: F401  (registers tables)
 from uyemanager.infra.db.engine import (
     report_unavailable,
@@ -33,7 +34,9 @@ if not config.get_main_option("sqlalchemy.url", None):
 target_metadata = Base.metadata
 
 # Schemas whose tables this project owns. Later sources add their own name here.
-MANAGED_SCHEMAS = frozenset({"spotify", "discogs", "bandcamp", "catalog", "ops", "published"})
+MANAGED_SCHEMAS = frozenset(
+    {"spotify", "discogs", "bandcamp", "catalog", "ops", "published", "curation"}
+)
 
 
 COLLATED_INDEXES = frozenset({"ix_artists_folded", "ix_labels_folded", "ix_release_groups_folded"})

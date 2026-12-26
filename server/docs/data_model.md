@@ -12,6 +12,7 @@ history of runs:
 | `discogs` | Discogs artists, labels, masters and releases | `discogs` |
 | `bandcamp` | Bandcamp accounts and releases | `bandcamp` |
 | `catalog` | The same artists, labels, releases and tracks linked across sources | `catalog build` |
+| `curation` | Your own data about catalog entries: [tags, notes, favourites, hidden](#your-own-data-schema-curation) | the web interface |
 | `published` | Views of the tracks for other projects, and the search functions | migrations |
 | `public` | Enum types, `alembic_version` and the `blue_tracks` view | migrations |
 
@@ -427,13 +428,43 @@ where label_id = (
 order by year, catno;
 ```
 
+## Your own data (schema `curation`)
+
+| Table | One row is |
+|---|---|
+| `marks` | A source record with a favourite or hidden flag or a note |
+| `tags` | A tag of a source record; `tag_key` is the case-folded tag |
+
+It belongs to artists, labels, releases as works (`group`) and tracks. Rows name source keys, as
+match decisions do, because catalog ids change. The rules:
+
+- A change is written for every record the entry is made of, and an entry has what any of its records
+  has. A record linked to the entry later gets no row of its own.
+- When entries become one, the result has the tags and flags of all of them, and every distinct note,
+  the oldest first.
+- When an entry splits, each part keeps what it had while they were one.
+- A record that leaves the catalog keeps its rows, and they apply again when it is back.
+- Tags compare case-insensitively; the first spelling stays. A tag is at most 50 characters, a note
+  10,000.
+
+**Hidden** entries are left out of the lists, the search, collaborators and label artists; a list
+asked for `hidden=true` gives them alone, and their pages still open. Only the entry itself is left
+out: the releases and tracks of a hidden artist stay in their lists, and the Spotify library is not
+filtered. Scans also pass over hidden artists and labels: `deepen` does not owe them, and a
+[repeat](jobs.md#repeats) skips them. A job made for one on purpose runs; its preview says so.
+
+The schemas `published` and `public` show none of it. The application needs only to read and write
+rows of the two tables.
+
 ## What `db reset` keeps
 
-`db reset` drops all six schemas and recreates them empty, the queue of jobs and the task history included. Three
-tables come back with their rows: `spotify.oauth_tokens`, `catalog.match_decisions` and `ops.settings`. They are first copied to the schema
+`db reset` drops all seven schemas and recreates them empty, the queue of jobs and the task history included. Five
+tables come back with their rows: `spotify.oauth_tokens`, `catalog.match_decisions`, `ops.settings`,
+`curation.marks` and `curation.tags`. They are first copied to the schema
 `db_reset_stash`, which no migration touches and which is dropped once the rows are restored. If
 the reset fails after dropping the tables, the copy stays and the next `db reset` restores it.
-`db downgrade` has no such protection: going below `ab1200000009` drops the decisions,
+`db downgrade` has no such protection: going below `ab1200000026` drops your own data, below
+`ab1200000009` the decisions,
 and below `ab1200000023` the job queue with its settings.
 Going below `ab1200000011` is refused, and changes nothing, while `ops.tasks` holds tasks of a source
 other than Spotify: the older schema has no place for them. Going below `ab1200000016` is refused the

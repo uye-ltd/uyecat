@@ -56,7 +56,7 @@ async def scratch_dsn(postgres_dsn: str) -> AsyncIterator[str]:
         await admin.dispose()
 
 
-OWNED_SCHEMAS = ("spotify", "discogs", "bandcamp", "catalog", "ops", "published")
+OWNED_SCHEMAS = ("spotify", "discogs", "bandcamp", "catalog", "ops", "published", "curation")
 
 
 def _all_tables(sync: Connection) -> set[str]:

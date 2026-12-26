@@ -10,6 +10,7 @@ from uyemanager.api.v1.params import (
     Cursor,
     EntryId,
     Limit,
+    Own,
     Words,
 )
 from uyemanager.api.v1.schemas.browse import (
@@ -37,6 +38,7 @@ router = APIRouter(prefix="/labels", tags=["labels"], responses=problem_response
 @router.get("", name="list")
 async def find(
     context: Context,
+    own: Own,
     *,
     q: Words = None,
     source: CatalogSource | None = None,
@@ -51,7 +53,7 @@ async def find(
     Spotify records no walk of a label per entry, so `collected` goes by the other sources.
     """
     library = ArtistLibrary.saved if saved else None
-    where = EntryFilter(q, source, library, collected)
+    where = EntryFilter(q, source, library, collected, own)
     page = await context.catalog.entries(CatalogKind.label, where, sort, cursor=cursor, limit=limit)
     return EntryPage.model_validate(page)
 

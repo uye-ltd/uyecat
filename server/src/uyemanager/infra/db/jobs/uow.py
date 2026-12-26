@@ -5,6 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from uyecat.domain.ports import (
     TaskRepository,
 )
+from uyemanager.infra.db.curation.subjects import (
+    SqlHiddenSubjects,
+)
 from uyemanager.infra.db.jobs.repository import (
     SqlAlchemyBuildRepository,
     SqlAlchemyJobRepository,
@@ -19,6 +22,7 @@ from uyemanager.infra.db.uow_base import (
 )
 from uyemanager.jobs.ports import (
     BuildRepository,
+    HiddenRepository,
     JobRepository,
     SettingsRepository,
     UsageRepository,
@@ -32,6 +36,7 @@ class SqlAlchemyJobUnitOfWork(SqlUnitOfWorkBase):
     settings: SettingsRepository
     usage: UsageRepository
     builds: BuildRepository
+    hidden: HiddenRepository
     tasks: TaskRepository
 
     def _open(self, session: AsyncSession) -> None:
@@ -39,4 +44,5 @@ class SqlAlchemyJobUnitOfWork(SqlUnitOfWorkBase):
         self.settings = SqlAlchemySettingsRepository(session)
         self.usage = SqlAlchemyUsageRepository(session)
         self.builds = SqlAlchemyBuildRepository(session)
+        self.hidden = SqlHiddenSubjects(session)
         self.tasks = SqlAlchemyTaskRepository(session)

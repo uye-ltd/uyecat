@@ -10,7 +10,7 @@ deepening to run days later, from any source, in slices. Tasks with a `parent_id
 an artist seen only while deepening another is never owed, or every run would add to the queue.
 
 Everything that decides who is owed is in `_owed_stmt` (`infra/db/queries_repository.py`), so the estimate and the
-walk cannot disagree; a rule that leaves artists out goes there. `DeepenRequest.playlists` narrows the
+walk cannot disagree; a rule that leaves artists out goes there, as the hidden artists do. `DeepenRequest.playlists` narrows the
 artists to those credited in the user's own playlists (`playlists.owner_id`) or in one playlist, by what is
 stored in them now.
 

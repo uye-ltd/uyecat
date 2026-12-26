@@ -10,6 +10,7 @@ from uyemanager.api.v1.params import (
     Cursor,
     EntryId,
     Limit,
+    Own,
     Words,
 )
 from uyemanager.api.v1.schemas.browse import (
@@ -22,10 +23,10 @@ router = APIRouter(prefix="/tracks", tags=["tracks"], responses=problem_response
 
 @router.get("", name="list")
 async def find(
-    context: Context, q: Words = None, cursor: Cursor = None, limit: Limit = 50
+    context: Context, own: Own, q: Words = None, cursor: Cursor = None, limit: Limit = 50
 ) -> TrackPage:
     """List recordings, the latest added first. `q` looks in title, artists and release."""
-    page = await context.catalog.tracks(q, cursor=cursor, limit=limit)
+    page = await context.catalog.tracks(q, own, cursor=cursor, limit=limit)
     return TrackPage.model_validate(page)
 
 

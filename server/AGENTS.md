@@ -122,11 +122,14 @@ src/uyemanager/
     db/catalog/                  models (schema `catalog`), sources (reader), repository and
                                  tracks (build), differences (writes only what differs),
                                  decisions (review, match_decisions), uow
+    db/curation/                 models (schema `curation`), repository, uow, the hidden subjects
+                                 of scans
     db/jobs/                     models (schema `ops`), mappers, repository, uow
     db/browse/                   The queries of the interface: read-only, one state per request,
                                  keyset cursors (keyset.py)
     db/source_provenance.py      task_entities of the sources keyed by their own ids
-    db/reset_stash.py            What `db reset` carries across: logins, match decisions, settings
+    db/reset_stash.py            What `db reset` carries across: logins, match decisions, settings, the
+                                 user's tags, notes and marks
     db/migrations.py             `upgrade head` from inside the program, under a lock
     keycloak.py                  Checks access tokens
   core/
@@ -180,7 +183,8 @@ Scopes are declared per command and checked **eagerly in `app_context`**, before
 exists — a missing consent is not a failed scrape. So is the login itself, for `deepen` and its
 resume, which need no scope. The token lives in `oauth_tokens` in the same database, which is why
 containers need no extra plumbing, and `db reset` carries it across, together with
-`catalog.match_decisions` and `ops.settings`: they are copied to the schema `db_reset_stash` first and
+`catalog.match_decisions`, `ops.settings` and the schema `curation` (the user's own data, which, like
+the decisions, cannot be rebuilt): they are copied to the schema `db_reset_stash` first and
 restored from it, so a failed reset loses none (`infra/db/reset_stash.py`).
 See [Authorization](docs/auth.md) before touching `user_auth.py`, `pkce.py` or `callback.py`
 in the library.

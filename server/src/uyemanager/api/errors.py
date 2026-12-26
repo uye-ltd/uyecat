@@ -35,6 +35,9 @@ from uyemanager.domain.browse import (
     EntryNotFoundError,
     InvalidCursorError,
 )
+from uyemanager.domain.curation import (
+    InvalidTagError,
+)
 from uyemanager.infra.keycloak import (
     IdentityUnavailableError,
 )
@@ -77,6 +80,7 @@ _ERRORS: Final[Mapping[type[ScraperError], _Mapped]] = {
     UnknownSourceKeyError: _NOT_FOUND,
     EntryNotFoundError: _NOT_FOUND,
     InvalidCursorError: _INVALID,
+    InvalidTagError: _INVALID,
     InvalidJobError: _INVALID,
     InvalidSettingError: _INVALID,
     InvalidArtistRefError: _INVALID,

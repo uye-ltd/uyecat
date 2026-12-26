@@ -549,6 +549,9 @@ async def app_role(engine: AsyncEngine, migrated_database: str) -> AsyncIterator
             f"GRANT USAGE ON SCHEMA ops TO {role}",
             f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ops TO {role}",
             f"GRANT USAGE ON ALL SEQUENCES IN SCHEMA ops TO {role}",
+            # A repeat asks what the user has hidden, by the keys the catalog links.
+            f"GRANT USAGE ON SCHEMA catalog, curation TO {role}",
+            f"GRANT SELECT ON ALL TABLES IN SCHEMA catalog, curation TO {role}",
         ):
             await connection.execute(text(statement))
     limited = create_async_engine(

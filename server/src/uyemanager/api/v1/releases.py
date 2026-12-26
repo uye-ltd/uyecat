@@ -11,6 +11,7 @@ from uyemanager.api.v1.params import (
     EntryId,
     EntryIdQuery,
     Limit,
+    Own,
     Words,
     Year,
 )
@@ -35,6 +36,7 @@ router = APIRouter(prefix="/releases", tags=["releases"], responses=problem_resp
 @router.get("", name="list")
 async def find(
     context: Context,
+    own: Own,
     *,
     q: Words = None,
     source: CatalogSource | None = None,
@@ -65,6 +67,7 @@ async def find(
         artist_id=artist_id,
         role=role,
         label_id=label_id,
+        own=own,
     )
     page = await context.catalog.releases(where, sort, cursor=cursor, limit=limit)
     return ReleasePage.model_validate(page)

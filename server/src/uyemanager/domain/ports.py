@@ -11,6 +11,8 @@ class Kept:
     logins: int = 0
     decisions: int = 0
     settings: int = 0
+    # Favourites, hidden entries, notes and tags, a row for each record.
+    own: int = 0
 
 
 class ResetStash(Protocol):

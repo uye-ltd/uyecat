@@ -14,6 +14,10 @@ from uyemanager.domain.catalog import (
     CatalogKind,
     SourceKey,
 )
+from uyemanager.domain.curation import (
+    CurationKind,
+    OwnFilter,
+)
 from uyemanager.infra.db.browse.common import (
     ENTRIES,
     LINKS,
@@ -32,6 +36,12 @@ from uyemanager.infra.db.catalog.models import (
     CatalogGroupRow,
     CatalogTrackRow,
 )
+from uyemanager.infra.db.curation.links import (
+    own_conditions,
+)
+from uyemanager.infra.db.curation.repository import (
+    marks_of,
+)
 
 # Sorts after every text that begins with what was typed.
 _LAST = "\U0010ffff"
@@ -45,6 +55,8 @@ async def _by_name(
     text: ColumnElement[str],
     query: str,
     limit: int,
+    *,
+    kind: CurationKind,
 ) -> list[int]:
     """Return names that begin with *query*, the exact one first, then those with its words.
 
@@ -52,10 +64,11 @@ async def _by_name(
     """
     begins = func.published.fold(query)
     name = folded(text)
+    shown = own_conditions(kind, row.id, OwnFilter())
     found = list(
         await session.scalars(
             select(row.id)
-            .where(name >= begins, name < begins.concat(_LAST))
+            .where(name >= begins, name < begins.concat(_LAST), *shown)
             .order_by(name, row.id)
             .limit(limit)
         )
@@ -63,7 +76,7 @@ async def _by_name(
     if len(found) < limit:
         found += await session.scalars(
             select(row.id)
-            .where(words_match(text, query), row.id.not_in(found))
+            .where(words_match(text, query), row.id.not_in(found), *shown)
             .order_by(func.length(text), row.id)
             .limit(limit - len(found))
         )
@@ -75,7 +88,10 @@ async def _tracks(session: AsyncSession, query: str, limit: int) -> list[TrackIt
     wanted = func.published.search_query(query)
     matching = (
         select(track.id, track.search)
-        .where(track.search.bool_op("@@")(wanted))
+        .where(
+            track.search.bool_op("@@")(wanted),
+            *own_conditions(CurationKind.track, track.id, OwnFilter()),
+        )
         .limit(_RANKED)
         .subquery()
     )
@@ -89,17 +105,22 @@ async def _tracks(session: AsyncSession, query: str, limit: int) -> list[TrackIt
     rows = {
         row.id: row for row in await session.execute(track_statement().where(track.id.in_(best)))
     }
-    return [track_item(rows[entry_id]) for entry_id in best]
+    marks = await marks_of(session, CurationKind.track, best)
+    return [track_item(rows[entry_id], marks.get(entry_id)) for entry_id in best]
 
 
 async def search(session: AsyncSession, query: str, limit: int) -> SearchResults:
     found: dict[CatalogKind, list[Named]] = {}
     for kind, row in ENTRIES.items():
-        ids = await _by_name(session, row, row.name.expression, query, limit)
+        ids = await _by_name(
+            session, row, row.name.expression, query, limit, kind=CurationKind(kind.value)
+        )
         names = await named(session, kind, ids)
         found[kind] = [names[entry_id] for entry_id in ids]
     group = CatalogGroupRow
-    groups = await _by_name(session, group, group.title.expression, query, limit)
+    groups = await _by_name(
+        session, group, group.title.expression, query, limit, kind=CurationKind.group
+    )
     return SearchResults(
         artists=found[CatalogKind.artist],
         labels=found[CatalogKind.label],

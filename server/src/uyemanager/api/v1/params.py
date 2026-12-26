@@ -2,7 +2,12 @@
 
 from typing import Annotated
 
-from fastapi import Path, Query
+from fastapi import Depends, Path, Query
+
+from uyemanager.domain.curation import (
+    MAX_TAG_LENGTH,
+    OwnFilter,
+)
 
 # PostgreSQL takes no NUL character in a text.
 _TEXT = r"^[^\x00]*$"
@@ -25,3 +30,19 @@ type EntryId = Annotated[int, Path(ge=1, le=2**62)]
 type EntryIdQuery = Annotated[int | None, Query(ge=1, le=2**62)]
 type SpotifyId = Annotated[str, Path(max_length=100, pattern=_TEXT)]
 type Year = Annotated[int | None, Query(ge=0, le=9999)]
+
+
+def _own(
+    tag: Annotated[
+        str | None,
+        Query(min_length=1, max_length=MAX_TAG_LENGTH, pattern=_TEXT, description="Has this tag"),
+    ] = None,
+    favourite: bool | None = None,
+    hidden: Annotated[
+        bool, Query(description="Hidden entries are left out; true gives them alone")
+    ] = False,
+) -> OwnFilter:
+    return OwnFilter(tag, favourite, hidden)
+
+
+type Own = Annotated[OwnFilter, Depends(_own)]

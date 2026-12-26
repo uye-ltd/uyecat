@@ -22,6 +22,10 @@ from uyemanager.domain.catalog import (
     ReleaseType,
     SourceKey,
 )
+from uyemanager.domain.curation import (
+    Marks,
+    OwnFilter,
+)
 
 
 class EntryNotFoundError(ScraperError):
@@ -112,6 +116,7 @@ class EntryFilter:
     source: CatalogSource | None = None
     library: ArtistLibrary | None = None
     collected: Collected | None = None
+    own: OwnFilter = field(default_factory=OwnFilter)
 
 
 class CollectionState(StrEnum):
@@ -252,6 +257,7 @@ class EntryItem:
     collected: Collected
     library: LibraryRelation
     coverage: tuple[SourceCoverage, ...] = ()
+    marks: Marks = field(default_factory=Marks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -268,6 +274,7 @@ class ReleaseFilter:
     # With ``artist_id``: what it is credited on, or only heard on.
     role: CreditRole | None = None
     label_id: int | None = None
+    own: OwnFilter = field(default_factory=OwnFilter)
 
 
 @dataclass(frozen=True, slots=True)
@@ -283,6 +290,7 @@ class ReleaseItem(Stamped):
     editions: int
     saved: bool
     stamp: Stamp
+    marks: Marks = field(default_factory=Marks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -447,6 +455,7 @@ class TrackItem:
     release_title: str | None
     cover_url: str | None
     added_at: datetime
+    marks: Marks = field(default_factory=Marks)
 
 
 @dataclass(frozen=True, slots=True)
@@ -484,6 +493,50 @@ class TrackDetail:
     labels: tuple[str, ...]
     sources: tuple[TrackSource, ...]
     appearances: tuple[TrackAppearance, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class SideRelease:
+    """A release group as a hint of what one side of a suggestion has."""
+
+    id: int
+    title: str
+    type: ReleaseType
+    year: int | None
+    artists: str
+
+
+@dataclass(frozen=True, slots=True)
+class SideTrack:
+    number: str
+    title: str
+    duration_ms: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class MatchSide(Stamped):
+    """What helps to tell whether a source record is the same as another one.
+
+    It describes the entry the record belongs to now, which a confirmation would join with the
+    other one. Of an artist or label the releases are a sample, the latest first; of a release
+    the editions, labels and barcodes are all its own and ``tracks`` are those the record's source
+    lists. ``stamp`` dates the Discogs data.
+    """
+
+    entry_id: int
+    name: str
+    stamp: Stamp
+    releases: int = 0
+    sample: tuple[SideRelease, ...] = ()
+    artists: tuple[str, ...] = ()
+    labels: tuple[str, ...] = ()
+    countries: tuple[str, ...] = ()
+    formats: tuple[str, ...] = ()
+    barcodes: tuple[str, ...] = ()
+    type: ReleaseType | None = None
+    year: int | None = None
+    editions: int = 0
+    tracks: tuple[SideTrack, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

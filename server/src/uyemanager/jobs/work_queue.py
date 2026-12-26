@@ -54,6 +54,7 @@ from uyemanager.jobs.transitions import (
     claim,
     events_between,
     hold,
+    scheduled,
     settle,
     with_step,
 )
@@ -200,21 +201,40 @@ class WorkQueue:
 
     async def start_due(self) -> list[Job]:
         """Start the jobs whose next run is due, once each however many runs were missed."""
-        started = []
-        while job := await self._start_one():
-            started.append(job)
+        started: list[Job] = []
+        while (found := await self._start_one()) is not None:
+            started += found
         return started
 
-    async def _start_one(self) -> Job | None:
+    async def _start_one(self) -> tuple[Job, ...] | None:
+        """Start the next due repeat; ``None`` when no more is due.
+
+        A repeat passes over the sources whose artist or label is hidden. With all of them
+        hidden there is no run, and the repeat waits for its next date.
+        """
         now = self._clock()
         async with self._uow_factory() as uow:
             last = await uow.jobs.lock_due_repeat(now)
             if last is None:
                 return None
+            request = last.request
+            hidden = await uow.hidden.sources(request.goal, request.subjects)
+            shown = tuple(source for source in request.sources if source not in hidden)
+            skipped = [source.value for source in request.sources if source in hidden]
+            if not shown:
+                await uow.jobs.save(scheduled(last, now))
+                event = JobEvent(last.id, EventKind.skipped_hidden, now, {"sources": skipped})
+                await uow.jobs.add_events([event])
+                await uow.commit()
+                return ()
             job_id = uuid4()
             settings = read_settings(await uow.settings.read())
             steps = plan(
-                job_id, last.request, settings=settings, defaults=self._defaults, repeated=True
+                job_id,
+                replace(request, sources=shown),
+                settings=settings,
+                defaults=self._defaults,
+                repeated=True,
             )
             job = Job(
                 job_id,
@@ -228,9 +248,12 @@ class WorkQueue:
             await uow.jobs.save(replace(last, repeat=None, repeat_anchor=None, next_run_at=None))
             job = await uow.jobs.add(job)
             data = {"repeat_of": str(last.series)}
-            await uow.jobs.add_events([JobEvent(job_id, EventKind.created, now, data)])
+            events = [JobEvent(job_id, EventKind.created, now, data)]
+            if skipped:
+                events.append(JobEvent(job_id, EventKind.skipped_hidden, now, {"sources": skipped}))
+            await uow.jobs.add_events(events)
             await uow.commit()
-        return job
+        return (job,)
 
     async def _settled(
         self, uow: JobUnitOfWork, job: Job, step: JobStep, outcome: Outcome, now: datetime

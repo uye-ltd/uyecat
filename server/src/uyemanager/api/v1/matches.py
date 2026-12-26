@@ -16,6 +16,7 @@ from uyemanager.api.v1.schemas.matches import (
     DecidedList,
     DecisionIn,
     DecisionResult,
+    MatchSideOut,
     SourceKeyText,
     SuggestionPage,
 )
@@ -32,6 +33,14 @@ async def review(
 ) -> SuggestionPage:
     """List the suggestions that wait for a decision, the surest first."""
     return SuggestionPage.of(await context.review.execute(kind, limit, cursor))
+
+
+@router.get("/side")
+async def side(
+    context: Context, kind: CatalogKind, key: Annotated[SourceKeyText, Query()]
+) -> MatchSideOut:
+    """Describe what is known of one side of a suggestion, to tell it from the other."""
+    return MatchSideOut.model_validate(await context.catalog.side(kind, key))
 
 
 @router.get("/decisions")

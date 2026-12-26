@@ -1,4 +1,4 @@
-"""Carrying logins, match decisions and scan settings across ``db reset``.
+"""Carrying logins, match decisions, scan settings and the user's own data across ``db reset``.
 
 A reset drops every schema of ours, and these tables hold what no source can give back. So they
 are first copied, and committed, to a schema of their own that no migration knows about. It is
@@ -16,6 +16,10 @@ from uyemanager.domain.ports import (
 )
 from uyemanager.infra.db.catalog.models import (
     CatalogMatchDecisionRow,
+)
+from uyemanager.infra.db.curation.models import (
+    CurationMarkRow,
+    CurationTagRow,
 )
 from uyemanager.infra.db.jobs.models import (
     SettingRow,
@@ -37,9 +41,11 @@ def _table(model: type[Base]) -> Table:
 _TOKENS = _table(OAuthTokenRow)
 _DECISIONS = _table(CatalogMatchDecisionRow)
 _SETTINGS = _table(SettingRow)
+_MARKS = _table(CurationMarkRow)
+_TAGS = _table(CurationTagRow)
 _STASH = {
     table: table.to_metadata(MetaData(), schema=STASH_SCHEMA)
-    for table in (_TOKENS, _DECISIONS, _SETTINGS)
+    for table in (_TOKENS, _DECISIONS, _SETTINGS, _MARKS, _TAGS)
 }
 # Where the tables are in a database at an older revision. The others have never moved.
 _FORMER = {_TOKENS: _TOKENS.to_metadata(MetaData(), schema="public")}
@@ -94,6 +100,7 @@ def _restore(connection: Connection) -> Kept:
         logins=kept.get(_TOKENS, 0),
         decisions=kept.get(_DECISIONS, 0),
         settings=kept.get(_SETTINGS, 0),
+        own=kept.get(_MARKS, 0) + kept.get(_TAGS, 0),
     )
 
 

@@ -84,6 +84,7 @@ async def test_a_job_is_previewed_and_queued(client: httpx.AsyncClient, world: W
         "at_least": False,
         "seconds": 10.0,
         "problem": None,
+        "hidden": False,
     }
     assert job["state"] == "queued"
     assert (job["repeat"], job["created_at"]) == ("week", "2026-03-01T12:30:00Z")
@@ -110,6 +111,17 @@ async def test_a_preview_says_why_a_source_cannot_answer(
         "retry_at": "2026-03-01T15:30:00Z",
     }
     assert discogs["problem"]["kind"] == "login"
+
+
+async def test_a_preview_says_that_the_subject_is_hidden(
+    client: httpx.AsyncClient, world: World
+) -> None:
+    world.database.state.hidden.add((SPOTIFY, SPOTIFY_ARTIST))
+
+    spotify, discogs = (await client.post(f"{API}/preview/cost", json=SPEC)).json()["items"]
+
+    assert (spotify["hidden"], discogs["hidden"]) == (True, False)
+    assert (await client.post(f"{API}/jobs", json=SPEC)).status_code == 201
 
 
 async def test_the_life_of_a_job(client: httpx.AsyncClient, world: World) -> None:

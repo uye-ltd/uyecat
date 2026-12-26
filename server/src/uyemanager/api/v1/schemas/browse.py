@@ -82,7 +82,17 @@ class SourceCoverageOut(Read):
     known: int = Field(description="Releases of the catalog it has a record of, however they came")
 
 
+class MarksOut(Read):
+    """What the user's own data says of an entry, in short; ``curation-show`` has the note."""
+
+    favourite: bool
+    hidden: bool
+    tags: list[str]
+    noted: bool = Field(description="It has a note")
+
+
 class EntryOut(Read):
+    marks: MarksOut
     entry: NamedOut
     added_at: datetime
     releases: int = Field(description="Release groups credited to it")
@@ -234,6 +244,7 @@ class LabelArtistPage(PageOut[LabelArtistOut]):
 class ReleaseOut(Sourced):
     """A release group: an album as a work, whatever the number of its editions."""
 
+    marks: MarksOut
     id: int
     title: str
     type: ReleaseKind
@@ -312,6 +323,7 @@ class ReleaseDetailOut(Read):
 
 
 class TrackOut(Read):
+    marks: MarksOut
     id: int
     source: SourceName
     title: str
