@@ -1,0 +1,11 @@
+.search {
+  flex: 1 1 var(--width-side);
+  max-width: var(--width-side);
+}
+
+@media (width <= 31.25rem) {
+  .search {
+    flex-basis: 100%;
+    max-width: none;
+  }
+}

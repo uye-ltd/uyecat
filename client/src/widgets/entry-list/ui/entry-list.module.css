@@ -19,11 +19,6 @@
   margin-bottom: var(--space-2);
 }
 
-.search {
-  flex: 1 1 var(--width-side);
-  max-width: var(--width-side);
-}
-
 .legend {
   color: var(--color-text-muted);
 }
@@ -51,11 +46,6 @@
 }
 
 @media (width <= 31.25rem) {
-  .search {
-    flex-basis: 100%;
-    max-width: none;
-  }
-
   .legend {
     display: none;
   }

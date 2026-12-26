@@ -18,11 +18,13 @@ Direction "Matrix": dense tables, hairline borders, flat boxes, one accent. Ligh
 | `TextField`, `Select`, `MultiSelect`             | Boxed, or `appearance="sentence"` for the job sentence         |
 | `Combobox`                                       | Suggestions searched as the text is typed                      |
 | `Checkbox`, `RadioGroup`                         | Choices in sight                                               |
-| `Dialog`, `ConfirmDialog`                        | Short forms; a question before what cannot be undone           |
-| `Tabs`                                           | Views of one object                                            |
+| `Dialog`, `ConfirmDialog`                        | Short forms, `wide` ones; a question before what needs one     |
+| `Tabs`                                           | Views of one object; the chosen one can be held by the caller  |
 | `Panel`                                          | A box with a heading: every block of a page                    |
 | `DataTable`                                      | The matrix of rows; `numeric`, `sorted`, `optional` columns    |
 | `LoadMore`                                       | The key that reads the next page of a list                     |
+| `SearchField`                                    | The search box of a list, reported after a pause in typing     |
+| `Cover`                                          | A cover in a box of a fixed size, or the box saying it is none |
 | `SourceBadge`, `sourceName`                      | A source by name                                               |
 | `CompletenessMark`                               | ● complete, ◐ partial, ○ not loaded, – not found               |
 | `Status`                                         | A state in words with its glyph                                |

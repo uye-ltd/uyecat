@@ -1,16 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { EntryKind } from '@/entities/collection';
-import { Select, sourceName, TextField } from '@/shared/ui';
+import { SearchField, Select, sourceName } from '@/shared/ui';
 
 import { libraryChoices, SORTS, SOURCES } from '../model/search';
 import type { EntrySearch } from '../model/search';
 
 import styles from './entry-list.module.css';
-
-// Long enough that a typed name is asked for once.
-const PAUSE_MS = 300;
 
 const LIBRARY_WORDS = {
   saved: 'In my library',
@@ -28,62 +24,6 @@ const COMPLETENESS = [
 const SORT_WORDS = { name: 'By name', releases: 'Most releases', added: 'Recently added' } as const;
 
 const any = <Value extends string>(value: Value | 'any') => (value === 'any' ? undefined : value);
-
-/** The search box: what is typed reaches the address a moment after the typing stops. */
-function Search({
-  label,
-  value,
-  onSearch,
-}: {
-  readonly label: string;
-  readonly value: string;
-  readonly onSearch: (q: string | undefined) => void;
-}): ReactNode {
-  const [text, setText] = useState(value);
-  const [seen, setSeen] = useState(value);
-  const timer = useRef<number | undefined>(undefined);
-  // The address changes by other ways too, such as going back.
-  if (seen !== value) {
-    setSeen(value);
-    if (text.trim() !== value) {
-      setText(value);
-    }
-  }
-  useEffect(
-    () => () => {
-      window.clearTimeout(timer.current);
-    },
-    [],
-  );
-  const send = (next: string, delay: number) => {
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => {
-      onSearch(next.trim() === '' ? undefined : next.trim());
-    }, delay);
-  };
-  return (
-    <form
-      role="search"
-      className={styles.search}
-      onSubmit={(event) => {
-        event.preventDefault();
-        send(text, 0);
-      }}
-    >
-      <TextField
-        type="search"
-        label={label}
-        hideLabel
-        placeholder={`${label} (press /)`}
-        value={text}
-        onChange={(event) => {
-          setText(event.currentTarget.value);
-          send(event.currentTarget.value, PAUSE_MS);
-        }}
-      />
-    </form>
-  );
-}
 
 /** Search, filters and order of a list of artists or labels. */
 export function Filters({
@@ -103,7 +43,7 @@ export function Filters({
   };
   return (
     <div className={styles.filters}>
-      <Search
+      <SearchField
         label={kind === 'artist' ? 'Search artists' : 'Search labels'}
         value={search.q ?? ''}
         onSearch={(q) => {

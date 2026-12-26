@@ -4,5 +4,6 @@ export {
   formatCount,
   formatDay,
   formatDuration,
+  formatLength,
   formatMoment,
 } from './format';

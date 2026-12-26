@@ -33,3 +33,6 @@ blob-report/
 
 # The root .gitignore drops every `lib/` as a Python build directory; `shared/lib` is source.
 !lib/
+
+# The root .gitignore drops cover/ for Python reports; here it is a component.
+!cover/

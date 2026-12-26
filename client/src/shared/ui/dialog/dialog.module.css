@@ -34,6 +34,10 @@
   width: min(24rem, calc(100vw - 2rem));
 }
 
+.popup[data-size='lg'] {
+  width: min(52rem, calc(100vw - 1rem));
+}
+
 .popup[data-starting-style],
 .popup[data-ending-style] {
   opacity: 0;

@@ -87,3 +87,17 @@ export function formatDay(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
   return (date.getFullYear() === now.getFullYear() ? shortDay : shortFullDay).format(date);
 }
+
+const two = (value: number) => String(value).padStart(2, '0');
+
+/** The length of a track: "4:05", "1:02:03"; a dash where the source gave none. */
+export function formatLength(milliseconds: number | null): string {
+  if (milliseconds === null) {
+    return '–';
+  }
+  const seconds = Math.round(milliseconds / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const rest = two(seconds % 60);
+  return hours > 0 ? `${String(hours)}:${two(minutes)}:${rest}` : `${String(minutes)}:${rest}`;
+}

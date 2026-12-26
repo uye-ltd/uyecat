@@ -1,0 +1,19 @@
+.cover,
+.none {
+  display: block;
+  flex: none;
+  width: var(--size-cover-sm);
+  height: var(--size-cover-sm);
+  border: 1px solid var(--color-border);
+  object-fit: cover;
+}
+
+.cover[data-size='lg'],
+.none[data-size='lg'] {
+  width: var(--size-cover-lg);
+  height: var(--size-cover-lg);
+}
+
+.none {
+  background-color: var(--color-bg);
+}

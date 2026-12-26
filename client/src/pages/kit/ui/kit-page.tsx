@@ -8,6 +8,7 @@ import {
   Combobox,
   CompletenessMark,
   ConfirmDialog,
+  Cover,
   DataTable,
   Dialog,
   EmptyState,
@@ -18,6 +19,7 @@ import {
   ProgressBar,
   QueryView,
   RadioGroup,
+  SearchField,
   Select,
   SourceBadge,
   Spinner,
@@ -266,6 +268,15 @@ export function KitPage(): ReactNode {
             },
           ]}
         />
+      </Panel>
+      <Panel title="Search and covers">
+        <div className={styles.column}>
+          <SearchField label="Search the sample" value="" onSearch={() => undefined} />
+          <div className={styles.row}>
+            <Cover src={null} of="Sample release" />
+            <Cover src={null} of="Sample release" size="lg" />
+          </div>
+        </div>
       </Panel>
       <Panel title="States">
         <div className={styles.column}>
