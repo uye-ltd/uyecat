@@ -149,6 +149,12 @@ import type {
   ReleasesShowData,
   ReleasesShowErrors,
   ReleasesShowResponses,
+  ReparseRequestData,
+  ReparseRequestErrors,
+  ReparseRequestResponses,
+  ReparseShowData,
+  ReparseShowErrors,
+  ReparseShowResponses,
   SearchFindData,
   SearchFindErrors,
   SearchFindResponses,
@@ -161,6 +167,18 @@ import type {
   SourcesListData,
   SourcesListErrors,
   SourcesListResponses,
+  SpotifyFinishData,
+  SpotifyFinishErrors,
+  SpotifyFinishResponses,
+  SpotifyForgetData,
+  SpotifyForgetErrors,
+  SpotifyForgetResponses,
+  SpotifyShowData,
+  SpotifyShowErrors,
+  SpotifyShowResponses,
+  SpotifyStartData,
+  SpotifyStartErrors,
+  SpotifyStartResponses,
   StatisticsShowData,
   StatisticsShowErrors,
   StatisticsShowResponses,
@@ -268,12 +286,19 @@ import {
   zReleasesListResponse,
   zReleasesShowPath,
   zReleasesShowResponse,
+  zReparseRequestResponse,
+  zReparseShowResponse,
   zSearchFindQuery,
   zSearchFindResponse,
   zSettingsChangeBody,
   zSettingsChangeResponse,
   zSettingsShowResponse,
   zSourcesListResponse,
+  zSpotifyFinishBody,
+  zSpotifyFinishResponse,
+  zSpotifyForgetResponse,
+  zSpotifyShowResponse,
+  zSpotifyStartResponse,
   zStatisticsShowResponse,
   zTracksListQuery,
   zTracksListResponse,
@@ -412,6 +437,50 @@ export const buildRequest = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zBuildRequestResponse.parseAsync(data),
     url: '/api/v1/catalog/build',
+    ...options,
+  });
+
+/**
+ * Show
+ *
+ * Return how parsing the stored responses again goes, or went.
+ */
+export const reparseShow = <ThrowOnError extends boolean = false>(
+  options?: Options<ReparseShowData, ThrowOnError>,
+): RequestResult<ReparseShowResponses, ReparseShowErrors, ThrowOnError> =>
+  (options?.client ?? client).get<ReparseShowResponses, ReparseShowErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zReparseShowResponse.parseAsync(data),
+    url: '/api/v1/catalog/reparse',
+    ...options,
+  });
+
+/**
+ * Request
+ *
+ * Ask the worker to parse the stored responses again. It sends no request to any source.
+ */
+export const reparseRequest = <ThrowOnError extends boolean = false>(
+  options?: Options<ReparseRequestData, ThrowOnError>,
+): RequestResult<ReparseRequestResponses, ReparseRequestErrors, ThrowOnError> =>
+  (options?.client ?? client).post<ReparseRequestResponses, ReparseRequestErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zReparseRequestResponse.parseAsync(data),
+    url: '/api/v1/catalog/reparse',
     ...options,
   });
 
@@ -1456,6 +1525,98 @@ export const sourcesList = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zSourcesListResponse.parseAsync(data),
     url: '/api/v1/sources',
+    ...options,
+  });
+
+/**
+ * Finish
+ *
+ * Take what Spotify sent back to the page of the client. It is in the body to stay unlogged.
+ */
+export const spotifyFinish = <ThrowOnError extends boolean = false>(
+  options: Options<SpotifyFinishData, ThrowOnError>,
+): RequestResult<SpotifyFinishResponses, SpotifyFinishErrors, ThrowOnError> =>
+  (options.client ?? client).post<SpotifyFinishResponses, SpotifyFinishErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zSpotifyFinishBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zSpotifyFinishResponse.parseAsync(data),
+    url: '/api/v1/spotify/callback',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Forget
+ *
+ * Log out of Spotify: the stored tokens are deleted.
+ */
+export const spotifyForget = <ThrowOnError extends boolean = false>(
+  options?: Options<SpotifyForgetData, ThrowOnError>,
+): RequestResult<SpotifyForgetResponses, SpotifyForgetErrors, ThrowOnError> =>
+  (options?.client ?? client).delete<SpotifyForgetResponses, SpotifyForgetErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zSpotifyForgetResponse.parseAsync(data),
+    url: '/api/v1/spotify/login',
+    ...options,
+  });
+
+/**
+ * Show
+ *
+ * Return who is logged in to Spotify and what the login lacks. No token is ever given.
+ */
+export const spotifyShow = <ThrowOnError extends boolean = false>(
+  options?: Options<SpotifyShowData, ThrowOnError>,
+): RequestResult<SpotifyShowResponses, SpotifyShowErrors, ThrowOnError> =>
+  (options?.client ?? client).get<SpotifyShowResponses, SpotifyShowErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zSpotifyShowResponse.parseAsync(data),
+    url: '/api/v1/spotify/login',
+    ...options,
+  });
+
+/**
+ * Start
+ *
+ * Start a login: send the browser to the address that comes back.
+ */
+export const spotifyStart = <ThrowOnError extends boolean = false>(
+  options?: Options<SpotifyStartData, ThrowOnError>,
+): RequestResult<SpotifyStartResponses, SpotifyStartErrors, ThrowOnError> =>
+  (options?.client ?? client).post<SpotifyStartResponses, SpotifyStartErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zSpotifyStartResponse.parseAsync(data),
+    url: '/api/v1/spotify/login',
     ...options,
   });
 

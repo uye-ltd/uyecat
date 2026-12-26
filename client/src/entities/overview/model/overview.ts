@@ -3,6 +3,7 @@ import type {
   BuildOut,
   JobBrief,
   OverviewOut,
+  ReparseOut,
   SourceOut,
   StepProgress,
 } from '@/shared/api';
@@ -15,6 +16,7 @@ export type Overview = OverviewOut;
 export type SourceState = SourceOut;
 export type SourceWait = SourceOut['waiting'][number];
 export type CatalogBuild = BuildOut;
+export type Reparse = ReparseOut;
 export type Attention = AttentionOut;
 export type ActiveJob = JobBrief;
 export type ActiveStep = StepProgress;

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { errorWords } from '@/entities/job';
 import type { Attention } from '@/entities/overview';
+import { AppLink } from '@/shared/lib/navigation';
 import { formatCount } from '@/shared/lib/time';
 import { Panel, sourceName } from '@/shared/ui';
 
@@ -38,7 +39,12 @@ export function AttentionPanel({ items }: { readonly items: readonly Attention[]
                 <br />
                 {errorWords(item.error_kind, item.source === null ? '' : sourceName(item.source)) ??
                   item.message}
-                {item.kind === 'login_required' && '. Run “uyecat auth login” on the server.'}
+                {item.kind === 'login_required' && (
+                  <>
+                    <br />
+                    <AppLink to="/settings">Log in on the Settings page</AppLink>
+                  </>
+                )}
                 {item.job_id !== null && (
                   <>
                     <br />

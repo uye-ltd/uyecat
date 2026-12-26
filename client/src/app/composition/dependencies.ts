@@ -12,8 +12,12 @@ import { createHttpMatchRepository } from '@/entities/match';
 import type { MatchRepository } from '@/entities/match';
 import { createHttpOverviewRepository } from '@/entities/overview';
 import type { OverviewRepository } from '@/entities/overview';
+import { createHttpSettingsRepository } from '@/entities/scan-setting';
+import type { SettingsRepository } from '@/entities/scan-setting';
 import { createHttpSessionRepository, sessionQueries } from '@/entities/session';
 import type { SessionRepository } from '@/entities/session';
+import { createHttpSpotifyRepository } from '@/entities/spotify';
+import type { SpotifyRepository, SpotifyReturn } from '@/entities/spotify';
 import { createApiClient, getProblemCode, isApiError, isTransientError } from '@/shared/api';
 import type { AppConfig } from '@/shared/config';
 import type { Logger } from '@/shared/lib/logger';
@@ -29,6 +33,10 @@ export interface AppDependencies {
   readonly libraryRepository: LibraryRepository;
   readonly matchRepository: MatchRepository;
   readonly curationRepository: CurationRepository;
+  readonly settingsRepository: SettingsRepository;
+  readonly spotifyRepository: SpotifyRepository;
+  /** What Spotify sent back, when the application was opened on the callback page. */
+  readonly spotifyReturn: SpotifyReturn | null;
 }
 
 /** Whether an error says that the session no longer opens the application. */
@@ -74,7 +82,11 @@ function createQueryClient(
 }
 
 /** Composition root: binds ports to adapters for the running application. */
-export function createDependencies(config: AppConfig, logger: Logger): AppDependencies {
+export function createDependencies(
+  config: AppConfig,
+  logger: Logger,
+  spotifyReturn: SpotifyReturn | null = null,
+): AppDependencies {
   const apiClient = createApiClient({ baseUrl: config.apiBaseUrl });
   const sessionRepository = createHttpSessionRepository(apiClient);
   return {
@@ -90,5 +102,8 @@ export function createDependencies(config: AppConfig, logger: Logger): AppDepend
     libraryRepository: createHttpLibraryRepository(apiClient),
     matchRepository: createHttpMatchRepository(apiClient),
     curationRepository: createHttpCurationRepository(apiClient),
+    settingsRepository: createHttpSettingsRepository(apiClient),
+    spotifyRepository: createHttpSpotifyRepository(apiClient),
+    spotifyReturn,
   };
 }

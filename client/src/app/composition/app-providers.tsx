@@ -7,7 +7,9 @@ import { JobRepositoryProvider } from '@/entities/job';
 import { LibraryRepositoryProvider } from '@/entities/library';
 import { MatchRepositoryProvider } from '@/entities/match';
 import { OverviewRepositoryProvider } from '@/entities/overview';
+import { SettingsRepositoryProvider } from '@/entities/scan-setting';
 import { SessionRepositoryProvider } from '@/entities/session';
+import { SpotifyRepositoryProvider } from '@/entities/spotify';
 import { LoggerProvider } from '@/shared/lib/logger';
 import { UiProvider } from '@/shared/ui';
 
@@ -31,7 +33,11 @@ export function AppProviders({
                 <LibraryRepositoryProvider value={dependencies.libraryRepository}>
                   <MatchRepositoryProvider value={dependencies.matchRepository}>
                     <CurationRepositoryProvider value={dependencies.curationRepository}>
-                      <UiProvider>{children}</UiProvider>
+                      <SettingsRepositoryProvider value={dependencies.settingsRepository}>
+                        <SpotifyRepositoryProvider value={dependencies.spotifyRepository}>
+                          <UiProvider>{children}</UiProvider>
+                        </SpotifyRepositoryProvider>
+                      </SettingsRepositoryProvider>
                     </CurationRepositoryProvider>
                   </MatchRepositoryProvider>
                 </LibraryRepositoryProvider>

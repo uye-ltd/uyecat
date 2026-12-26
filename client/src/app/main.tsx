@@ -9,12 +9,16 @@ import './styles/global.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { takeSpotifyReturn } from '@/entities/spotify';
 import { readAppConfig } from '@/shared/config';
 import { createLogger } from '@/shared/lib/logger';
 import { applyStoredTheme } from '@/shared/lib/theme';
 
 import { App } from './app';
 import { createDependencies } from './composition/dependencies';
+
+// Before anything is loaded or logged: the code of a Spotify login must not stay in the address.
+const spotifyReturn = takeSpotifyReturn(window);
 
 async function bootstrap(container: HTMLElement): Promise<void> {
   applyStoredTheme();
@@ -36,7 +40,7 @@ async function bootstrap(container: HTMLElement): Promise<void> {
     },
   }).render(
     <StrictMode>
-      <App dependencies={createDependencies(config, logger)} />
+      <App dependencies={createDependencies(config, logger, spotifyReturn)} />
     </StrictMode>,
   );
 }

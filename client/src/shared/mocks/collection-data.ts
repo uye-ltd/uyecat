@@ -40,9 +40,23 @@ export function createStatistics(): StatisticsOut {
   return {
     database_bytes: 11_400_000_000,
     entries: { artists: 12_412, labels: 940, releases: 41_906, tracks: 291_830 },
-    records: {},
-    schemas: [],
-    tables: [],
+    records: {
+      artist: { spotify: 9800, discogs: 4100, bandcamp: 350 },
+      group: { spotify: 38_000, discogs: 9000, bandcamp: 1200 },
+    },
+    added: {
+      artist: { last_7_days: 41, last_30_days: 390 },
+      label: { last_7_days: 3, last_30_days: 12 },
+      group: { last_7_days: 160, last_30_days: 1204 },
+    },
+    schemas: [
+      { name: 'spotify', rows: 2_400_000, bytes: 7_100_000_000 },
+      { name: 'catalog', rows: 900_000, bytes: 4_300_000_000 },
+    ],
+    tables: [
+      { schema: 'catalog', name: 'artists', rows: 12_400, bytes: 9_000_000 },
+      { schema: 'spotify', name: 'tracks', rows: null, bytes: 4_000_000_000 },
+    ],
     build: {
       built_at: null,
       due: false,

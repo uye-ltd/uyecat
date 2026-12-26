@@ -9,7 +9,14 @@ import { Button, Status } from '@/shared/ui';
 
 import styles from './build-state.module.css';
 
-function words({ running_since, requested_at, due, built_at }: CatalogBuild): string {
+const REASONS: Readonly<Record<CatalogBuild['reasons'][number], string>> = {
+  first: 'it has never been built',
+  rules: 'the way it is built has changed',
+  sources: 'new data is stored',
+  decisions: 'you have decided on matches',
+};
+
+function words({ running_since, requested_at, due, built_at, reasons }: CatalogBuild): string {
   if (running_since !== null) {
     return `The catalog is being built, since ${formatMoment(running_since)}.`;
   }
@@ -20,7 +27,9 @@ function words({ running_since, requested_at, due, built_at }: CatalogBuild): st
     return 'The catalog has not been built yet.';
   }
   const last = `Last built ${formatMoment(built_at)}.`;
-  return due ? `${last} It is behind what you have decided or stored.` : `${last} Up to date.`;
+  return due
+    ? `${last} It is behind: ${reasons.map((reason) => REASONS[reason]).join(', ')}.`
+    : `${last} Up to date.`;
 }
 
 /** Where the catalog build stands, with the way to ask for one now. */

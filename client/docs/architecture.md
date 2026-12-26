@@ -8,19 +8,20 @@ Entities define repository ports; HTTP adapters implement them over the client g
 
 A section appears in the navigation once its page exists. The names and order are those of the chosen design:
 
-| Group | Section             | Path        | Phone |
-| ----- | ------------------- | ----------- | ----- |
-| 1     | Dashboard           | `/`         | key   |
-| 1     | Search              | `/search`   | key   |
-| 1     | Artists             | `/artists`  | More  |
-| 1     | Labels              | `/labels`   | More  |
-| 1     | Releases            | `/releases` | More  |
-| 1     | Tracks              | `/tracks`   | More  |
-| 1     | My library          | `/library`  | key   |
-| 2     | Queue               | `/jobs`     | key   |
-| 2     | Matches             | `/matches`  | More  |
-| 2     | Tags and favourites | `/marked`   | More  |
-| 2     | Settings            | `/settings` | More  |
+| Group | Section             | Path          | Phone |
+| ----- | ------------------- | ------------- | ----- |
+| 1     | Dashboard           | `/`           | key   |
+| 1     | Search              | `/search`     | key   |
+| 1     | Artists             | `/artists`    | More  |
+| 1     | Labels              | `/labels`     | More  |
+| 1     | Releases            | `/releases`   | More  |
+| 1     | Tracks              | `/tracks`     | More  |
+| 1     | My library          | `/library`    | key   |
+| 2     | Queue               | `/jobs`       | key   |
+| 2     | Matches             | `/matches`    | More  |
+| 2     | Tags and favourites | `/marked`     | More  |
+| 2     | Statistics          | `/statistics` | More  |
+| 2     | Settings            | `/settings`   | More  |
 
 A phone has one row of keys; `ON_PHONE` in `app/layouts/app-shell.tsx` says which sections have one, and the rest are in the sheet behind "More".
 
@@ -45,6 +46,13 @@ A phone has one row of keys; `ON_PHONE` in `app/layouts/app-shell.tsx` says whic
 - The answer of a source is read only when asked for (`/records`).
 - Discogs data is shown with the date it was fetched, and its names stay out of document titles.
 - `/` reaches the search field of the page or the search page; Ctrl or Cmd+K the search page.
+
+## Spotify login
+
+`main.tsx` takes `code` and `state` out of the address of `/spotify/callback` before anything else runs
+(`takeSpotifyReturn`), so they reach neither the history nor a log nor the sign-in link. The page hands
+them to the API once. A login can be started only where the client is open at the origin of the return
+address the server names.
 
 ## Session
 

@@ -27,8 +27,8 @@ export function advice(source: SourceId, state: SourceState | undefined): string
   if (state !== undefined && !state.configured) {
     return `The server has no key or token for ${name}. Set it, then run the job again.`;
   }
-  if (state?.login && !state.login.logged_in) {
-    return 'Run “uyecat auth login” on the server, then run the job again.';
+  if (state?.login && (!state.login.logged_in || state.login.renewal_failed)) {
+    return 'Log in to Spotify on the Settings page, then run the job again.';
   }
   return 'Run the job again: what is stored already is not asked for twice.';
 }

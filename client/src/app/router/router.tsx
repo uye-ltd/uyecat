@@ -6,11 +6,13 @@ import {
   lazyRouteComponent,
   useNavigate,
   useParams,
+  useRouteContext,
   useSearch,
 } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 
 import type { Prefill } from '@/entities/collection';
+import { SPOTIFY_CALLBACK_PATH } from '@/entities/spotify';
 import { HomePage } from '@/pages/home';
 import { NotFoundPage } from '@/pages/not-found';
 import { APP_NAME } from '@/shared/config';
@@ -421,6 +423,37 @@ const newJobRoute = createRoute({
   }),
 });
 
+const LazySettingsPage = lazyRouteComponent(() => import('@/pages/settings'), 'SettingsPage');
+const LazyStatisticsPage = lazyRouteComponent(() => import('@/pages/statistics'), 'StatisticsPage');
+const LazySpotifyCallbackPage = lazyRouteComponent(
+  () => import('@/pages/spotify-callback'),
+  'SpotifyCallbackPage',
+);
+
+const settingsRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/settings',
+  head: title('Settings'),
+  component: LazySettingsPage,
+});
+
+const statisticsRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/statistics',
+  head: title('Statistics'),
+  component: LazyStatisticsPage,
+});
+
+const spotifyCallbackRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: SPOTIFY_CALLBACK_PATH,
+  head: title('Spotify login'),
+  component: lazyPage(LazySpotifyCallbackPage, function SpotifyCallbackRoute() {
+    const { spotifyReturn } = useRouteContext({ from: '/session/spotify/callback' });
+    return <LazySpotifyCallbackPage sent={spotifyReturn} />;
+  }),
+});
+
 // Component samples; the condition also keeps their chunk out of production builds.
 const kitRoutes = import.meta.env.DEV
   ? [
@@ -456,6 +489,9 @@ const routeTree = rootRoute.addChildren([
     playlistRoute,
     matchesRoute,
     markedRoute,
+    statisticsRoute,
+    settingsRoute,
+    spotifyCallbackRoute,
     queueRoute,
     newJobRoute,
     jobRoute,

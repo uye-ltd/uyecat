@@ -774,6 +774,20 @@ export type GoalSource = {
 };
 
 /**
+ * GrowthOut
+ */
+export type GrowthOut = {
+  /**
+   * Last 30 Days
+   */
+  last_30_days: number;
+  /**
+   * Last 7 Days
+   */
+  last_7_days: number;
+};
+
+/**
  * JobBrief
  */
 export type JobBrief = {
@@ -1955,6 +1969,44 @@ export type ReleasePage = {
 export type ReleaseSort = 'name' | 'added' | 'year';
 
 /**
+ * ReparseOut
+ */
+export type ReparseOut = {
+  /**
+   * Done
+   *
+   * Stored responses read, by the run on or by the last one
+   */
+  done: number;
+  /**
+   * Error
+   */
+  error: string | null;
+  /**
+   * Finished At
+   *
+   * Of the last run that has ended
+   */
+  finished_at: string | null;
+  /**
+   * Requested At
+   *
+   * Set until the run that was asked for ends
+   */
+  requested_at: string | null;
+  /**
+   * Running Since
+   */
+  running_since: string | null;
+  /**
+   * Total
+   *
+   * How many there were when it began
+   */
+  total: number | null;
+};
+
+/**
  * Repeat
  */
 export type Repeat = 'day' | 'week' | 'month';
@@ -2084,6 +2136,58 @@ export type ScanSettingsChange = {
  * ScanSettingsOut
  */
 export type ScanSettingsOut = {
+  /**
+   * Bandcamp Daily Ceiling
+   *
+   * Requests large jobs may send to Bandcamp in 24 hours; empty means no limit
+   */
+  bandcamp_daily_ceiling: number | null;
+  /**
+   * Catalog Max Age Hours
+   *
+   * The catalog is rebuilt at least this often while jobs run
+   */
+  catalog_max_age_hours: number;
+  /**
+   * What a setting is unless it is changed
+   */
+  defaults: ScanSettingsValues;
+  /**
+   * Discogs Daily Ceiling
+   *
+   * Requests large jobs may send to Discogs in 24 hours; empty means no limit
+   */
+  discogs_daily_ceiling: number | null;
+  /**
+   * Large Job Requests
+   *
+   * A step that takes more requests than this is a large one
+   */
+  large_job_requests: number;
+  /**
+   * Slice Requests
+   *
+   * Requests a step may send before others get a turn
+   */
+  slice_requests: number;
+  /**
+   * Spotify Daily Ceiling
+   *
+   * Requests large jobs may send to Spotify in 24 hours; empty means no limit
+   */
+  spotify_daily_ceiling: number | null;
+  /**
+   * Stale After Days
+   *
+   * An artist walked in the last days is passed over when a list is collected
+   */
+  stale_after_days: number;
+};
+
+/**
+ * ScanSettingsValues
+ */
+export type ScanSettingsValues = {
   /**
    * Bandcamp Daily Ceiling
    *
@@ -2352,6 +2456,12 @@ export type SourceLogin = {
    * Of those the goals need
    */
   missing_scopes: Array<string>;
+  /**
+   * Renewal Failed
+   *
+   * Spotify refused to renew it
+   */
+  renewal_failed: boolean;
 };
 
 /**
@@ -2385,6 +2495,12 @@ export type SourceOut = {
    * Only for Spotify
    */
   login: SourceLogin | null;
+  /**
+   * Missing Variables
+   *
+   * Environment variables that are still to set
+   */
+  missing_variables: Array<string>;
   /**
    * Queued Steps
    */
@@ -2436,9 +2552,97 @@ export type SourceWait = {
 };
 
 /**
+ * SpotifyAuthorizationOut
+ */
+export type SpotifyAuthorizationOut = {
+  /**
+   * Authorize Url
+   */
+  authorize_url: string;
+};
+
+/**
+ * SpotifyLoginOut
+ */
+export type SpotifyLoginOut = {
+  /**
+   * Authorized At
+   *
+   * When the login was made, where known
+   */
+  authorized_at: string | null;
+  /**
+   * Display Name
+   */
+  display_name: string | null;
+  /**
+   * Logged In
+   */
+  logged_in: boolean;
+  /**
+   * Missing Scopes
+   *
+   * What the application needs beyond that
+   */
+  missing_scopes: Array<string>;
+  /**
+   * Missing Variables
+   *
+   * Environment variables to set before the web client can log in
+   */
+  missing_variables: Array<string>;
+  /**
+   * Redirect Uri
+   *
+   * Where Spotify returns to; it must be in the Spotify dashboard exactly
+   */
+  redirect_uri: string | null;
+  /**
+   * Renewal Failed At
+   *
+   * When Spotify last refused to renew it; null once it works again
+   */
+  renewal_failed_at: string | null;
+  /**
+   * Scopes
+   *
+   * What the login allows
+   */
+  scopes: Array<string>;
+};
+
+/**
+ * SpotifyReturn
+ *
+ * The query of the address Spotify returned to.
+ */
+export type SpotifyReturn = {
+  /**
+   * Code
+   */
+  code?: string | null;
+  /**
+   * Error
+   */
+  error?: string | null;
+  /**
+   * State
+   */
+  state: string;
+};
+
+/**
  * StatisticsOut
  */
 export type StatisticsOut = {
+  /**
+   * Added
+   *
+   * Entries first seen lately; tracks do not keep that
+   */
+  added: {
+    [key in CatalogKind]?: GrowthOut;
+  };
   build: BuildOut;
   /**
    * Database Bytes
@@ -3275,6 +3479,88 @@ export type BuildRequestResponses = {
 };
 
 export type BuildRequestResponse = BuildRequestResponses[keyof BuildRequestResponses];
+
+export type ReparseShowData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/catalog/reparse';
+};
+
+export type ReparseShowErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type ReparseShowError = ReparseShowErrors[keyof ReparseShowErrors];
+
+export type ReparseShowResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReparseOut;
+};
+
+export type ReparseShowResponse = ReparseShowResponses[keyof ReparseShowResponses];
+
+export type ReparseRequestData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/catalog/reparse';
+};
+
+export type ReparseRequestErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type ReparseRequestError = ReparseRequestErrors[keyof ReparseRequestErrors];
+
+export type ReparseRequestResponses = {
+  /**
+   * Successful Response
+   */
+  202: ReparseOut;
+};
+
+export type ReparseRequestResponse = ReparseRequestResponses[keyof ReparseRequestResponses];
 
 export type CurationSummaryData = {
   body?: never;
@@ -5730,6 +6016,186 @@ export type SourcesListResponses = {
 };
 
 export type SourcesListResponse = SourcesListResponses[keyof SourcesListResponses];
+
+export type SpotifyFinishData = {
+  body: SpotifyReturn;
+  path?: never;
+  query?: never;
+  url: '/api/v1/spotify/callback';
+};
+
+export type SpotifyFinishErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Conflict
+   */
+  409: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type SpotifyFinishError = SpotifyFinishErrors[keyof SpotifyFinishErrors];
+
+export type SpotifyFinishResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type SpotifyFinishResponse = SpotifyFinishResponses[keyof SpotifyFinishResponses];
+
+export type SpotifyForgetData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/spotify/login';
+};
+
+export type SpotifyForgetErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Conflict
+   */
+  409: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type SpotifyForgetError = SpotifyForgetErrors[keyof SpotifyForgetErrors];
+
+export type SpotifyForgetResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type SpotifyForgetResponse = SpotifyForgetResponses[keyof SpotifyForgetResponses];
+
+export type SpotifyShowData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/spotify/login';
+};
+
+export type SpotifyShowErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Conflict
+   */
+  409: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type SpotifyShowError = SpotifyShowErrors[keyof SpotifyShowErrors];
+
+export type SpotifyShowResponses = {
+  /**
+   * Successful Response
+   */
+  200: SpotifyLoginOut;
+};
+
+export type SpotifyShowResponse = SpotifyShowResponses[keyof SpotifyShowResponses];
+
+export type SpotifyStartData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/spotify/login';
+};
+
+export type SpotifyStartErrors = {
+  /**
+   * Unauthorized
+   */
+  401: Problem;
+  /**
+   * Forbidden
+   */
+  403: Problem;
+  /**
+   * Conflict
+   */
+  409: Problem;
+  /**
+   * Unprocessable Content
+   */
+  422: Problem;
+  /**
+   * Internal Server Error
+   */
+  500: Problem;
+  /**
+   * Service Unavailable
+   */
+  503: Problem;
+};
+
+export type SpotifyStartError = SpotifyStartErrors[keyof SpotifyStartErrors];
+
+export type SpotifyStartResponses = {
+  /**
+   * Successful Response
+   */
+  200: SpotifyAuthorizationOut;
+};
+
+export type SpotifyStartResponse = SpotifyStartResponses[keyof SpotifyStartResponses];
 
 export type StatisticsShowData = {
   body?: never;

@@ -47,6 +47,7 @@ export function createOverview(
   const at = (hours: number) => new Date(now.getTime() + hours * HOUR).toISOString();
   const source = (values: Partial<SourceOut> & Pick<SourceOut, 'source'>): SourceOut => ({
     configured: true,
+    missing_variables: [],
     login: null,
     requests_24h: 0,
     large_requests_24h: 0,
@@ -63,7 +64,7 @@ export function createOverview(
     sources: [
       source({
         source: 'spotify',
-        login: { logged_in: true, missing_scopes: [] },
+        login: { logged_in: true, missing_scopes: [], renewal_failed: false },
         requests_24h: 4120,
         large_requests_24h: 3900,
         daily_ceiling: 5000,

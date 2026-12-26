@@ -119,7 +119,7 @@ describe('the review of matches', () => {
     [{ running_since: '2026-12-01T10:00:00Z' }, /^The catalog is being built/],
     [{ requested_at: '2026-12-01T10:00:00Z' }, 'A build is asked for and waits for a worker.'],
     [{ built_at: null }, 'The catalog has not been built yet.'],
-    [{ built_at: '2026-12-01T10:00:00Z', due: true }, /behind what you have decided/],
+    [{ built_at: '2026-12-01T10:00:00Z', due: true }, /It is behind: new data is stored/],
     [{ built_at: '2026-12-01T10:00:00Z', error: 'out of room' }, /Up to date\.$/],
   ])('says where the build stands: %o', async (state, words) => {
     const dependencies = mockDependencies();

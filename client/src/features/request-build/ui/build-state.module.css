@@ -8,3 +8,9 @@
 .error {
   color: var(--color-danger);
 }
+
+.progress {
+  display: grid;
+  gap: var(--space-1);
+  width: 100%;
+}

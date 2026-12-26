@@ -132,7 +132,11 @@ describe('the dashboard', () => {
           counts: { total: 2, running: 0, queued: 0, waiting: 1, paused: 1 },
           attention: [],
           sources: [
-            { ...spotify, login: { logged_in: false, missing_scopes: [] }, waiting: [] },
+            {
+              ...spotify,
+              login: { logged_in: false, missing_scopes: [], renewal_failed: false },
+              waiting: [],
+            },
             {
               ...discogs,
               configured: false,
@@ -140,7 +144,10 @@ describe('the dashboard', () => {
               waiting: [{ reason: 'daily_ceiling', until: overview.generated_at, endpoint: '' }],
               daily_ceiling: 100,
             },
-            { ...bandcamp, login: { logged_in: true, missing_scopes: ['x'] } },
+            {
+              ...bandcamp,
+              login: { logged_in: true, missing_scopes: ['x'], renewal_failed: false },
+            },
           ],
           build: { ...overview.build, due: false, built_at: null, next_at: null },
         }),

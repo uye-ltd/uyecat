@@ -211,6 +211,14 @@ export const zGoal = z.enum([
 ]);
 
 /**
+ * GrowthOut
+ */
+export const zGrowthOut = z.object({
+  last_30_days: z.int(),
+  last_7_days: z.int(),
+});
+
+/**
  * JobCounts
  *
  * Of the unfinished jobs.
@@ -558,6 +566,18 @@ export const zEditionRecordOut = z.object({
 export const zReleaseSort = z.enum(['name', 'added', 'year']);
 
 /**
+ * ReparseOut
+ */
+export const zReparseOut = z.object({
+  done: z.int(),
+  error: z.string().nullable(),
+  finished_at: z.iso.datetime().nullable(),
+  requested_at: z.iso.datetime().nullable(),
+  running_since: z.iso.datetime().nullable(),
+  total: z.int().nullable(),
+});
+
+/**
  * Repeat
  */
 export const zRepeat = z.enum(['day', 'week', 'month']);
@@ -608,11 +628,25 @@ export const zScanSettingsChange = z.object({
 });
 
 /**
+ * ScanSettingsValues
+ */
+export const zScanSettingsValues = z.object({
+  bandcamp_daily_ceiling: z.int().nullable(),
+  catalog_max_age_hours: z.int(),
+  discogs_daily_ceiling: z.int().nullable(),
+  large_job_requests: z.int(),
+  slice_requests: z.int(),
+  spotify_daily_ceiling: z.int().nullable(),
+  stale_after_days: z.int(),
+});
+
+/**
  * ScanSettingsOut
  */
 export const zScanSettingsOut = z.object({
   bandcamp_daily_ceiling: z.int().nullable(),
   catalog_max_age_hours: z.int(),
+  defaults: zScanSettingsValues,
   discogs_daily_ceiling: z.int().nullable(),
   large_job_requests: z.int(),
   slice_requests: z.int(),
@@ -689,6 +723,7 @@ export const zSideTrackOut = z.object({
 export const zSourceLogin = z.object({
   logged_in: z.boolean(),
   missing_scopes: z.array(z.string()),
+  renewal_failed: z.boolean(),
 });
 
 /**
@@ -938,6 +973,38 @@ export const zCostList = z.object({
 });
 
 /**
+ * SpotifyAuthorizationOut
+ */
+export const zSpotifyAuthorizationOut = z.object({
+  authorize_url: z.string(),
+});
+
+/**
+ * SpotifyLoginOut
+ */
+export const zSpotifyLoginOut = z.object({
+  authorized_at: z.iso.datetime().nullable(),
+  display_name: z.string().nullable(),
+  logged_in: z.boolean(),
+  missing_scopes: z.array(z.string()),
+  missing_variables: z.array(z.string()),
+  redirect_uri: z.string().nullable(),
+  renewal_failed_at: z.iso.datetime().nullable(),
+  scopes: z.array(z.string()),
+});
+
+/**
+ * SpotifyReturn
+ *
+ * The query of the address Spotify returned to.
+ */
+export const zSpotifyReturn = z.object({
+  code: z.string().max(2000).nullish(),
+  error: z.string().max(200).nullish(),
+  state: z.string().min(1).max(200),
+});
+
+/**
  * StepErrorKind
  */
 export const zStepErrorKind = z.enum([
@@ -1132,6 +1199,7 @@ export const zTableOut = z.object({
  * StatisticsOut
  */
 export const zStatisticsOut = z.object({
+  added: z.record(z.string(), zGrowthOut),
   build: zBuildOut,
   database_bytes: z.int(),
   entries: zEntriesOut,
@@ -1356,6 +1424,7 @@ export const zSourceOut = z.object({
   daily_ceiling: z.int().nullable(),
   large_requests_24h: z.int(),
   login: zSourceLogin.nullable(),
+  missing_variables: z.array(z.string()),
   queued_steps: z.int(),
   requests_24h: z.int(),
   running: zRunningStep.nullable(),
@@ -1534,6 +1603,16 @@ export const zBuildShowResponse = zBuildOut;
  * Successful Response
  */
 export const zBuildRequestResponse = zBuildOut;
+
+/**
+ * Successful Response
+ */
+export const zReparseShowResponse = zReparseOut;
+
+/**
+ * Successful Response
+ */
+export const zReparseRequestResponse = zReparseOut;
 
 /**
  * Successful Response
@@ -2031,6 +2110,28 @@ export const zSettingsChangeResponse = zScanSettingsOut;
  * Successful Response
  */
 export const zSourcesListResponse = zSourceList;
+
+export const zSpotifyFinishBody = zSpotifyReturn;
+
+/**
+ * Successful Response
+ */
+export const zSpotifyFinishResponse = z.void();
+
+/**
+ * Successful Response
+ */
+export const zSpotifyForgetResponse = z.void();
+
+/**
+ * Successful Response
+ */
+export const zSpotifyShowResponse = zSpotifyLoginOut;
+
+/**
+ * Successful Response
+ */
+export const zSpotifyStartResponse = zSpotifyAuthorizationOut;
 
 /**
  * Successful Response

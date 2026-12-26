@@ -36,6 +36,8 @@ const GROUPS: readonly (readonly Section[])[] = [
     { to: '/jobs', label: 'Queue' },
     { to: '/matches', label: 'Matches' },
     { to: '/marked', label: 'Tags and favourites' },
+    { to: '/statistics', label: 'Statistics' },
+    { to: '/settings', label: 'Settings' },
   ],
 ];
 

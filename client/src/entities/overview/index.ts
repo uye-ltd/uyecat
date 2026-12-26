@@ -5,6 +5,7 @@ export type {
   Attention,
   CatalogBuild,
   Overview,
+  Reparse,
   SourceState,
   SourceWait,
 } from './model/overview';

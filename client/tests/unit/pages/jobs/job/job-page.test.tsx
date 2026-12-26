@@ -65,7 +65,10 @@ describe('the page of a job', () => {
 
   it.each([
     [{ configured: false }, 'no key or token for Discogs'],
-    [{ login: { logged_in: false, missing_scopes: [] } }, 'uyecat auth login'],
+    [
+      { login: { logged_in: false, missing_scopes: [], renewal_failed: false } },
+      'Log in to Spotify on the Settings page',
+    ],
   ])('advises by the state of the source %o', async (change, words) => {
     const dependencies = mockDependencies();
     const overview = createOverview();
