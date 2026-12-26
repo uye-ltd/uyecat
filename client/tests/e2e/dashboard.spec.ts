@@ -18,7 +18,7 @@ for (const scheme of ['light', 'dark'] as const) {
 
 test('the page does not scroll sideways', async ({ page }) => {
   await page.goto('/');
-  await expect(page.getByRole('region', { name: 'Catalog' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Collection' })).toBeVisible();
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,

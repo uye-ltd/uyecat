@@ -11,10 +11,6 @@
   min-width: 0;
 }
 
-.stale {
-  margin-bottom: var(--space-3);
-}
-
 @media (width <= 62.5rem) {
   .grid {
     grid-template-columns: minmax(0, 1fr);

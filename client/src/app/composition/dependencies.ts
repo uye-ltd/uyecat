@@ -1,5 +1,9 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 
+import { createHttpCollectionRepository } from '@/entities/collection';
+import type { CollectionRepository } from '@/entities/collection';
+import { createHttpJobRepository } from '@/entities/job';
+import type { JobRepository } from '@/entities/job';
 import { createHttpOverviewRepository } from '@/entities/overview';
 import type { OverviewRepository } from '@/entities/overview';
 import { createHttpSessionRepository, sessionQueries } from '@/entities/session';
@@ -14,6 +18,8 @@ export interface AppDependencies {
   readonly queryClient: QueryClient;
   readonly sessionRepository: SessionRepository;
   readonly overviewRepository: OverviewRepository;
+  readonly jobRepository: JobRepository;
+  readonly collectionRepository: CollectionRepository;
 }
 
 /** Whether an error says that the session no longer opens the application. */
@@ -45,8 +51,11 @@ function createQueryClient(
       },
     }),
     defaultOptions: {
+      mutations: { networkMode: 'always' },
       queries: {
         staleTime: 30_000,
+        // Offline, a request fails and says so rather than waiting unseen.
+        networkMode: 'always',
         // Client errors, missing entities, and invalid responses fail the same way on every attempt.
         retry: (failureCount, error) => failureCount < 1 && isTransientError(error),
       },
@@ -67,5 +76,7 @@ export function createDependencies(config: AppConfig, logger: Logger): AppDepend
     }),
     sessionRepository,
     overviewRepository: createHttpOverviewRepository(apiClient),
+    jobRepository: createHttpJobRepository(apiClient),
+    collectionRepository: createHttpCollectionRepository(apiClient),
   };
 }

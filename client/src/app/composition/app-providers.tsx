@@ -1,6 +1,8 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
+import { CollectionRepositoryProvider } from '@/entities/collection';
+import { JobRepositoryProvider } from '@/entities/job';
 import { OverviewRepositoryProvider } from '@/entities/overview';
 import { SessionRepositoryProvider } from '@/entities/session';
 import { LoggerProvider } from '@/shared/lib/logger';
@@ -21,7 +23,11 @@ export function AppProviders({
       <LoggerProvider value={dependencies.logger}>
         <SessionRepositoryProvider value={dependencies.sessionRepository}>
           <OverviewRepositoryProvider value={dependencies.overviewRepository}>
-            <UiProvider>{children}</UiProvider>
+            <JobRepositoryProvider value={dependencies.jobRepository}>
+              <CollectionRepositoryProvider value={dependencies.collectionRepository}>
+                <UiProvider>{children}</UiProvider>
+              </CollectionRepositoryProvider>
+            </JobRepositoryProvider>
           </OverviewRepositoryProvider>
         </SessionRepositoryProvider>
       </LoggerProvider>

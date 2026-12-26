@@ -109,13 +109,14 @@ describe('the dashboard', () => {
 
     const table = await screen.findByRole('table', { name: 'State of the sources' });
     expect(within(table).getByRole('row', { name: /Discogs.*190 of 512 releases/ })).toBeVisible();
+    expect(within(table).getByRole('row', { name: /Spotify.*Waiting until/ })).toBeVisible();
     const quotas = screen.getByRole('region', { name: 'Quotas' });
     expect(quotas).toHaveTextContent('3,900 of your ceiling of 5,000');
     expect(quotas).toHaveTextContent('Refused by the source (albums). Continues');
     expect(screen.getByRole('region', { name: 'Needs attention' })).toHaveTextContent(
-      'A job failed: Paper Lanterns, Discogs',
+      'A job failed: Glass Orchard, Discogs',
     );
-    expect(screen.getByRole('region', { name: 'Catalog' })).toHaveTextContent(
+    expect(screen.getByRole('region', { name: 'Collection' })).toHaveTextContent(
       'Behind the stored data',
     );
   });
@@ -152,12 +153,14 @@ describe('the dashboard', () => {
     expect(sources).toHaveTextContent('Login needed');
     expect(sources).toHaveTextContent('Not configured');
     expect(sources).toHaveTextContent('Login lacks permissions');
-    expect(sources).toHaveTextContent('1 waiting, 1 paused');
+    expect(screen.getByRole('region', { name: 'Running and queued' })).toHaveTextContent(
+      '1 waiting, 1 paused',
+    );
     expect(screen.getByRole('region', { name: 'Quotas' })).toHaveTextContent(
       'Daily ceiling reached. Continues',
     );
     expect(screen.getByText('Nothing needs you.')).toBeVisible();
-    expect(screen.getByRole('region', { name: 'Catalog' })).toHaveTextContent(
+    expect(screen.getByRole('region', { name: 'Collection' })).toHaveTextContent(
       'Nothing to build yet',
     );
   });
@@ -178,7 +181,9 @@ describe('the dashboard', () => {
 
     renderApp('/', dependencies);
 
-    expect(await screen.findByRole('region', { name: 'Catalog' })).toHaveTextContent(expected);
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Collection' })).toHaveTextContent(expected);
+    });
   });
 
   it('offers to try again when it cannot be loaded', async () => {

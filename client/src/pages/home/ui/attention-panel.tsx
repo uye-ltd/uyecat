@@ -4,6 +4,8 @@ import type { Attention } from '@/entities/overview';
 import { formatCount } from '@/shared/lib/time';
 import { Panel, sourceName } from '@/shared/ui';
 
+import { JobLink } from './job-link';
+
 import styles from './attention-panel.module.css';
 
 const KINDS: Readonly<Record<Attention['kind'], string>> = {
@@ -34,6 +36,15 @@ export function AttentionPanel({ items }: { readonly items: readonly Attention[]
                 <b>{heading(item)}</b>
                 <br />
                 {item.message}
+                {item.kind === 'login_required' && '. Run “uyecat auth login” on the server.'}
+                {item.job_id !== null && (
+                  <>
+                    <br />
+                    <JobLink id={item.job_id} label={`Open the job: ${heading(item)}`}>
+                      Open the job
+                    </JobLink>
+                  </>
+                )}
               </p>
             </li>
           ))}

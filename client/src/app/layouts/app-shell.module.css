@@ -67,6 +67,11 @@
   font-weight: var(--weight-strong);
 }
 
+.count {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .account {
   display: grid;
   justify-items: start;

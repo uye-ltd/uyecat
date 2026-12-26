@@ -1,9 +1,13 @@
-import { Link } from '@tanstack/react-router';
+import { useQuery } from '@tanstack/react-query';
+import { Link, useLocation } from '@tanstack/react-router';
 import type { LinkProps } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { useEffect, useRef } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
+import { overviewQueries, useOverviewRepository } from '@/entities/overview';
 import { APP_NAME } from '@/shared/config';
 import { useTheme } from '@/shared/lib/theme';
+import { formatCount } from '@/shared/lib/time';
 import { Button } from '@/shared/ui';
 
 import { SignOutButton } from './sign-out-button';
@@ -17,7 +21,24 @@ interface Section {
 
 // The sections of the frame, in the groups the rules divide. A section is listed once its page
 // exists: see docs/architecture.md for the ones to come.
-const GROUPS: readonly (readonly Section[])[] = [[{ to: '/', label: 'Dashboard' }]];
+const GROUPS: readonly (readonly Section[])[] = [
+  [{ to: '/', label: 'Dashboard' }],
+  [{ to: '/jobs', label: 'Queue' }],
+];
+
+/** Moves the focus to the page after a change of it, as a loaded document would start. */
+function usePageFocus(): RefObject<HTMLElement | null> {
+  const page = useRef<HTMLElement>(null);
+  const path = useLocation({ select: (location) => location.pathname });
+  const shown = useRef(path);
+  useEffect(() => {
+    if (shown.current !== path) {
+      shown.current = path;
+      page.current?.focus();
+    }
+  }, [path]);
+  return page;
+}
 
 /** Application frame: the rail with the sections and the account, and the page beside it. */
 export function AppShell({
@@ -28,6 +49,8 @@ export function AppShell({
   readonly children: ReactNode;
 }): ReactNode {
   const { theme, toggle } = useTheme();
+  const page = usePageFocus();
+  const jobs = useQuery(overviewQueries.current(useOverviewRepository())).data?.counts.total;
   return (
     <div className={styles.shell}>
       <a href="#content" className={styles.skip}>
@@ -44,6 +67,9 @@ export function AppShell({
                 <li key={to}>
                   <Link to={to} activeOptions={{ exact: to === '/' }} className={styles.section}>
                     {label}
+                    {to === '/jobs' && jobs !== undefined && jobs > 0 && (
+                      <span className={styles.count}>{` ${formatCount(jobs)}`}</span>
+                    )}
                   </Link>
                 </li>
               ))}
@@ -56,7 +82,7 @@ export function AppShell({
           <SignOutButton />
         </div>
       </header>
-      <main id="content" tabIndex={-1} className={styles.main}>
+      <main id="content" ref={page} tabIndex={-1} className={styles.main}>
         {children}
       </main>
     </div>

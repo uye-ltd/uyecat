@@ -4,7 +4,10 @@ import {
   createRoute,
   createRouter,
   lazyRouteComponent,
+  useNavigate,
+  useParams,
 } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
 
 import { HomePage } from '@/pages/home';
 import { NotFoundPage } from '@/pages/not-found';
@@ -39,11 +42,50 @@ const sessionRoute = createRoute({
   component: SessionGate,
 });
 
+function useOpenJob(): (id: string) => void {
+  const navigate = useNavigate();
+  return (id) => {
+    void navigate({ to: '/jobs/$jobId', params: { jobId: id } });
+  };
+}
+
 const homeRoute = createRoute({
   getParentRoute: () => sessionRoute,
   path: '/',
   head: title('Dashboard'),
-  component: HomePage,
+  component: function HomeRoute() {
+    return <HomePage onOpenJob={useOpenJob()} />;
+  },
+});
+
+const LazyQueuePage = lazyRouteComponent(() => import('@/pages/queue'), 'QueuePage');
+const LazyJobPage = lazyRouteComponent(() => import('@/pages/job'), 'JobPage');
+
+/** A route component that passes props to a lazy page; the router still loads it in advance. */
+function lazyPage(
+  { preload }: { preload?: (() => Promise<void> | undefined) | undefined },
+  component: () => ReactNode,
+) {
+  return preload === undefined ? component : Object.assign(component, { preload });
+}
+
+const queueRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/jobs',
+  head: title('Queue'),
+  component: lazyPage(LazyQueuePage, function QueueRoute() {
+    return <LazyQueuePage onOpenJob={useOpenJob()} />;
+  }),
+});
+
+const jobRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/jobs/$jobId',
+  head: title('Job'),
+  component: lazyPage(LazyJobPage, function JobRoute() {
+    const { jobId } = useParams({ from: '/session/jobs/$jobId' });
+    return <LazyJobPage jobId={jobId} onOpenJob={useOpenJob()} />;
+  }),
 });
 
 // Component samples; the condition also keeps their chunk out of production builds.
@@ -66,7 +108,7 @@ const notFoundRoute = createRoute({
 });
 
 const routeTree = rootRoute.addChildren([
-  sessionRoute.addChildren([homeRoute, notFoundRoute, ...kitRoutes]),
+  sessionRoute.addChildren([homeRoute, queueRoute, jobRoute, notFoundRoute, ...kitRoutes]),
 ]);
 
 /** Creates the application router; tests pass a memory history. */
