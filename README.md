@@ -3,7 +3,7 @@
 Collect music catalogs into a local PostgreSQL database: Spotify (artists, releases, tracks,
 credits, your library), Discogs (artists and labels) and Bandcamp (accounts and releases).
 `catalog build` links the same artists, labels and releases across the sources.
-`uyecat serve` is an HTTP API over the job queue, for a web client to come.
+`uyecat serve` is an HTTP API over the job queue, and `client/` is its web interface.
 
 > Catalog data comes from the **Spotify Web API**. Content is © Spotify and its licensors; attribute
 > it to Spotify wherever you surface it, and do not use it to train machine learning models. See the
@@ -11,6 +11,7 @@ credits, your library), Discogs (artists and labels) and Bandcamp (accounts and 
 
 | Directory | Contents |
 | --- | --- |
+| [client/](client/) | The web interface |
 | [server/](server/) | `uyemanager`: database, migrations, catalog build and the `uyecat` command |
 | [server/packages/uyecat/](server/packages/uyecat/) | `uyecat`: the library that reads and parses the sources; no database |
 
@@ -49,13 +50,18 @@ The `library` commands read your own Spotify library and need a login first, see
 The CLI and the app containers read `server/.env`; compose fills the `postgres` service from the
 `.env` in the repository root. Both are git-ignored.
 
-## HTTP API
+## Web interface
 
 ```bash
-docker compose -f compose.dev.yaml up --build   # http://127.0.0.1:8040/docs, sign in at /auth/login
+docker compose -f compose.dev.yaml up --build   # http://127.0.0.1:8041
 ```
 
-It has a database of its own. See [HTTP API](server/docs/api.md) for running it on the host, login,
+It has a database of its own and runs the API too. See [the client](client/docs/getting-started.md)
+for running it on the host, the built images and a full login.
+
+## HTTP API
+
+`uyecat serve`, on http://127.0.0.1:8040 (`/docs` outside production). See [HTTP API](server/docs/api.md) for running it on the host, login,
 errors and the schema.
 
 ## Documentation
@@ -73,6 +79,7 @@ errors and the schema.
 ```bash
 cd server
 uv run poe check    # format, lint, import contracts, types and tests
+cd ../client && pnpm check
 ```
 
 Database tests start a throwaway Postgres container, so Docker must be running. Git hooks, CI and
