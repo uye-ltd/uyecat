@@ -4,6 +4,7 @@ import type { EntryDetail, ReleaseType } from '@/entities/collection';
 import { formatCount } from '@/shared/lib/time';
 import { Panel, Select } from '@/shared/ui';
 import { EntryRecord } from '@/widgets/entry-record';
+import { OwnData } from '@/widgets/own-data';
 import { ReleaseList } from '@/widgets/release-list';
 
 import { CollaboratorsPanel } from './collaborators-panel';
@@ -84,6 +85,7 @@ export function ArtistPage({
       recordKey={recordKey}
       onRecordKey={onRecordKey}
       onMoved={onMoved}
+      own={<OwnData kind="artist" id={artistId} />}
     >
       {(detail) => (
         <>

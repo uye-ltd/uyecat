@@ -60,7 +60,18 @@ export type SourceId = NamedOut['sources'][number];
 export type EntrySort = 'name' | 'added' | 'releases';
 
 /** Which artists or labels a list shows, and in what order. */
-export interface EntryQuery {
+/** Filters by what the user has said of the entries; hidden ones are listed only alone. */
+export interface OwnFiltered {
+  readonly tag?: string | undefined;
+  readonly favourite?: true | undefined;
+  readonly hidden?: true | undefined;
+}
+
+export interface TrackQuery extends OwnFiltered {
+  readonly q?: string | undefined;
+}
+
+export interface EntryQuery extends OwnFiltered {
   readonly q?: string | undefined;
   readonly source?: SourceId | undefined;
   readonly library?: 'followed' | 'saved' | 'former' | undefined;
@@ -71,7 +82,7 @@ export interface EntryQuery {
 export type ReleaseSort = 'name' | 'added' | 'year';
 
 /** Which releases a list shows: all of them, or those of one artist or label. */
-export interface ReleaseQuery {
+export interface ReleaseQuery extends OwnFiltered {
   readonly artistId?: number | undefined;
   readonly labelId?: number | undefined;
   /** With an artist: what it is credited on, or only heard on. */
@@ -98,7 +109,7 @@ export interface CollectionRepository {
   labelArtists(labelId: number, cursor: string | null): Promise<LabelArtistList>;
   search(q: string, limit: number): Promise<SearchResults>;
   release(id: number): Promise<ReleaseDetail>;
-  tracks(q: string | undefined, cursor: string | null): Promise<TrackList>;
+  tracks(query: TrackQuery, cursor: string | null): Promise<TrackList>;
   track(id: number): Promise<TrackDetail>;
   /** The stored responses of a source record. */
   raw(kind: RecordKind, key: string): Promise<RawRecord[]>;

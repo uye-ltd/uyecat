@@ -141,7 +141,14 @@ describe('a new job', () => {
       http.post(`${API}/preview/cost`, () =>
         HttpResponse.json({
           items: [
-            { source: 'spotify', requests: null, at_least: false, seconds: null, problem: null },
+            {
+              source: 'spotify',
+              requests: null,
+              at_least: false,
+              seconds: null,
+              problem: null,
+              hidden: false,
+            },
           ],
         }),
       ),
@@ -160,6 +167,48 @@ describe('a new job', () => {
       'Your library',
     );
     expect(await form()).toHaveTextContent('The cost on Spotify is not known');
+  });
+
+  it('asks before collecting something that is hidden', async () => {
+    const dependencies = mockDependencies();
+    let started = 0;
+    server.use(
+      http.post(`${API}/preview/cost`, () =>
+        HttpResponse.json({
+          items: [
+            {
+              source: 'spotify',
+              requests: 4,
+              at_least: false,
+              seconds: 2,
+              problem: null,
+              hidden: true,
+            },
+          ],
+        }),
+      ),
+      http.post(`${API}/jobs`, () => {
+        started += 1;
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp('/', dependencies);
+    await form();
+    await screen.findByRole('combobox', { name: 'What to collect' });
+    await choose(user, 'What to collect', 'All artists');
+    await choose(user, 'Of whom', 'in my own playlists');
+    await choose(user, 'Of whom', 'I follow');
+    await user.click(screen.getByRole('button', { name: 'Preview' }));
+
+    expect(await screen.findByText(/You have hidden this on Spotify/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Start job' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Collect something you have hidden?' });
+    expect(started).toBe(0);
+    await user.click(within(dialog).getByRole('button', { name: 'Start anyway' }));
+    await waitFor(() => {
+      expect(started).toBe(1);
+    });
   });
 
   it('shows options of numbers and sources of a label', async () => {
@@ -241,10 +290,18 @@ describe('a new job', () => {
               source: 'spotify',
               requests: null,
               at_least: false,
+              hidden: false,
               seconds: null,
               problem: { kind: 'error', message: 'it is down', retry_at: null },
             },
-            { source: 'discogs', requests: 3, at_least: false, seconds: null, problem: null },
+            {
+              source: 'discogs',
+              requests: 3,
+              at_least: false,
+              seconds: null,
+              problem: null,
+              hidden: false,
+            },
           ],
         }),
       ),

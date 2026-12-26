@@ -1,0 +1,170 @@
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.kinds {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* Not a grid: the keys stick within the whole review, not within a row of their own. */
+.review {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.left,
+.why,
+.said,
+.note {
+  color: var(--color-text-muted);
+}
+
+.why {
+  color: var(--color-text);
+  font-weight: var(--weight-strong);
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  align-items: start;
+}
+
+.side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  overflow-wrap: anywhere;
+}
+
+.source {
+  font-size: var(--font-size-sm);
+}
+
+.name {
+  font-size: var(--font-size-lg);
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+}
+
+.fact {
+  display: grid;
+  grid-template-columns: 6rem minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.fact dt {
+  color: var(--color-text-muted);
+}
+
+.fact dd {
+  margin: 0;
+}
+
+.list {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) 0 0;
+  border-top: 1px solid var(--color-border);
+  list-style: none;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  position: sticky;
+  z-index: var(--z-sticky);
+  bottom: 0;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+}
+
+.key {
+  padding: 0 var(--space-1);
+  border: 1px solid currentcolor;
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+}
+
+.error {
+  color: var(--color-danger);
+}
+
+.empty {
+  padding: var(--space-3);
+}
+
+.decided {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+
+.row:first-child {
+  border-top: none;
+}
+
+.text {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.records {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+@media (width <= 31.25rem) {
+  .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Above the bar of the sections, under the thumb. */
+  .actions {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--space-1);
+    padding: var(--space-1);
+    bottom: var(--size-bottom-bar);
+  }
+
+  .key {
+    display: none;
+  }
+}

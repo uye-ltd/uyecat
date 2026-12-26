@@ -1,4 +1,7 @@
-import type { Prefill, ReleaseType } from '@/entities/collection';
+import type { Prefill, ReleaseType, TrackQuery } from '@/entities/collection';
+import { parseOwnSearch } from '@/entities/curation';
+import { MATCH_KINDS } from '@/entities/match';
+import type { MatchKind } from '@/entities/match';
 import type { LibraryView } from '@/pages/library';
 import type { ReleaseSearch } from '@/pages/releases';
 import { apiSchemas } from '@/shared/api';
@@ -30,6 +33,10 @@ export function parseQuerySearch(raw: Record<string, unknown>): { q?: string | u
   return { q: q?.slice(0, 200) };
 }
 
+export function parseTracksSearch(raw: Record<string, unknown>): TrackQuery {
+  return { ...parseQuerySearch(raw), ...parseOwnSearch(raw) };
+}
+
 /** A prefilled job as the API gives it, or nothing. */
 export function parsePrefillSearch(raw: Record<string, unknown>): Partial<Prefill> {
   const found = apiSchemas.zJobPrefill.safeParse(raw);
@@ -47,6 +54,7 @@ const year = (value: unknown): number | undefined =>
 export function parseReleaseSearch(raw: Record<string, unknown>): ReleaseSearch {
   return {
     ...parseQuerySearch(raw),
+    ...parseOwnSearch(raw),
     type: oneOf(TYPES, raw['type']),
     source: oneOf(['spotify', 'discogs', 'bandcamp'] as const, raw['source']),
     saved: oneOf(['saved', 'unsaved', 'before'] as const, raw['saved']),
@@ -60,4 +68,8 @@ export function parseLibrarySearch(raw: Record<string, unknown>): {
   view?: LibraryView | undefined;
 } {
   return { view: oneOf(['artists', 'albums', 'tracks', 'playlists'] as const, raw['view']) };
+}
+
+export function parseMatchSearch(raw: Record<string, unknown>): { kind?: MatchKind | undefined } {
+  return { kind: oneOf(MATCH_KINDS, raw['kind']) };
 }

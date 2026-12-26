@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { CoverageCell, EntryLink, formerWords, libraryWords } from '@/entities/collection';
 import type { Entry, EntryKind, EntrySort, SourceId } from '@/entities/collection';
+import { OwnMarks } from '@/entities/curation';
 import { formatCount, formatDay, formatMoment } from '@/shared/lib/time';
 import { DataTable, sourceName } from '@/shared/ui';
 import type { DataTableColumn } from '@/shared/ui';
@@ -20,7 +21,8 @@ function Name({ kind, entry }: { readonly kind: EntryKind; readonly entry: Entry
     <>
       <EntryLink kind={kind} id={id} className={styles.name}>
         {name}
-      </EntryLink>
+      </EntryLink>{' '}
+      <OwnMarks marks={entry.marks} />
       <span className={styles.phone}>
         {[
           libraryWords(entry.library),

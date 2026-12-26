@@ -46,7 +46,8 @@
   --size-cover-lg: 10rem;
 
   /* Room a page leaves for the keys at the bottom of a phone. */
-  --size-bottom-room: 7rem;
+  --size-bottom-bar: 3.5rem;
+  --size-bottom-room: 4.5rem;
 
   --radius-sm: 3px;
   --radius-full: 999px;

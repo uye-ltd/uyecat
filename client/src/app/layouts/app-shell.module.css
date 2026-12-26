@@ -72,6 +72,34 @@
   font-variant-numeric: tabular-nums;
 }
 
+.more {
+  display: none;
+}
+
+.sheet {
+  margin: 0;
+  padding: 0;
+  font-family: var(--font-condensed);
+  font-size: var(--font-size-nav);
+  list-style: none;
+}
+
+.entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: var(--size-control-lg);
+  padding: var(--space-1) var(--space-2);
+  border-left: 3px solid transparent;
+  text-decoration: none;
+}
+
+.entry[aria-current='page'] {
+  border-left-color: var(--color-accent);
+  background-color: var(--color-selected);
+  font-weight: var(--weight-strong);
+}
+
 .account {
   display: grid;
   justify-items: start;
@@ -151,19 +179,44 @@
 
 /* On a phone the sections are keys at the bottom, under the thumb. */
 @media (width <= 31.25rem) {
+  /* One row of keys: the groups dissolve into it, and what has no key is behind "More". */
   .nav {
     position: fixed;
     z-index: var(--z-bar);
     inset: auto 0 0;
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    min-height: var(--size-bottom-bar);
     border-top: 1px solid var(--color-border);
     background-color: var(--color-surface);
   }
 
-  /* Eight keys in two rows: the groups dissolve into them, and the counts stay on wider screens. */
   .group {
     display: contents;
+  }
+
+  .group li:not([data-phone]) {
+    display: none;
+  }
+
+  .more {
+    display: grid;
+  }
+
+  .moreKey {
+    height: 100%;
+    border: none;
+    border-top: 3px solid transparent;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .moreKey[data-current] {
+    border-top-color: var(--color-accent);
+    font-weight: var(--weight-strong);
   }
 
   .count {
@@ -172,6 +225,8 @@
 
   .section {
     justify-content: center;
+    height: 100%;
+    text-align: center;
     padding-inline: var(--space-2);
     border-top: 3px solid transparent;
     border-bottom: none;

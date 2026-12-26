@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 import { CollectionRepositoryProvider } from '@/entities/collection';
+import { CurationRepositoryProvider } from '@/entities/curation';
 import { JobRepositoryProvider } from '@/entities/job';
 import { LibraryRepositoryProvider } from '@/entities/library';
 import { MatchRepositoryProvider } from '@/entities/match';
@@ -29,7 +30,9 @@ export function AppProviders({
               <CollectionRepositoryProvider value={dependencies.collectionRepository}>
                 <LibraryRepositoryProvider value={dependencies.libraryRepository}>
                   <MatchRepositoryProvider value={dependencies.matchRepository}>
-                    <UiProvider>{children}</UiProvider>
+                    <CurationRepositoryProvider value={dependencies.curationRepository}>
+                      <UiProvider>{children}</UiProvider>
+                    </CurationRepositoryProvider>
                   </MatchRepositoryProvider>
                 </LibraryRepositoryProvider>
               </CollectionRepositoryProvider>

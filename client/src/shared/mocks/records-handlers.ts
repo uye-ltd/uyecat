@@ -1,8 +1,9 @@
 import { http, HttpResponse } from 'msw';
 
-import type { DecidedOut, DecisionIn, ReleaseOut, SideOut } from '@/shared/api';
+import type { ReleaseOut } from '@/shared/api';
 
-import { createStatistics } from './collection-data';
+import type { OwnStore } from './curation-handlers';
+import { createMatchHandlers } from './match-handlers';
 import { page } from './page';
 import { problem } from './problem';
 import {
@@ -46,68 +47,12 @@ export function listReleases(releases: readonly ReleaseOut[], query: URLSearchPa
   return page(found.sort(ORDERS[query.get('sort') ?? 'name']), query);
 }
 
-const side = (key: string): SideOut => ({
-  key,
-  url: null,
-  name: 'Low Tide',
-  artists: 'Glass Orchard',
-  year: 2025,
-  fetched_at: null,
-});
-
-const build = () => ({ ...createStatistics().build, due: true });
-
-/** Decisions about matches over a store of their own. */
-function createDecisionHandlers(api: string) {
-  let decisions: DecidedOut[] = [];
-  const same = (one: DecidedOut, kind: string, first: string, second: string) =>
-    one.kind === kind && one.first.key === first && one.second.key === second;
-  return [
-    http.get(`${api}/matches/decisions`, () =>
-      HttpResponse.json({ items: decisions, next_cursor: null }),
-    ),
-    http.post(`${api}/matches/decisions`, async ({ request }) => {
-      const { kind, first, second, decision } = (await request.json()) as DecisionIn;
-      decisions = [
-        {
-          kind,
-          first: side(first),
-          second: side(second),
-          decision,
-          decided_at: new Date().toISOString(),
-          applied: false,
-        },
-        ...decisions.filter((one) => !same(one, kind, first, second)),
-      ];
-      return HttpResponse.json({
-        kind,
-        first,
-        second,
-        decision,
-        change: 'recorded',
-        build: build(),
-      });
-    }),
-    http.delete(`${api}/matches/decisions`, ({ request }) => {
-      const query = new URL(request.url).searchParams;
-      const kind = query.get('kind') ?? 'release';
-      const first = query.get('first') ?? '';
-      const second = query.get('second') ?? '';
-      decisions = decisions.filter((one) => !same(one, kind, first, second));
-      return HttpResponse.json({
-        kind,
-        first,
-        second,
-        decision: null,
-        change: 'removed',
-        build: build(),
-      });
-    }),
-  ];
-}
-
 /** Handlers of releases, tracks, stored records and the decisions about them. */
-export function createRecordHandlers(api: string) {
+export function createRecordHandlers(
+  api: string,
+  own: OwnStore,
+  catalog: { requestedAt: string | null },
+) {
   const releases = createAllReleases();
   const tracks = createTracks();
   return [
@@ -120,7 +65,9 @@ export function createRecordHandlers(api: string) {
       const q = query.get('q') ?? '';
       return HttpResponse.json(
         page(
-          tracks.filter((one) => matching(q, one.title)),
+          own
+            .marked('track', tracks, (one) => one.id, query)
+            .filter((one) => matching(q, one.title)),
           query,
         ),
       );
@@ -133,6 +80,6 @@ export function createRecordHandlers(api: string) {
       const key = new URL(request.url).searchParams.get('key') ?? '';
       return HttpResponse.json({ key, items: createRawRecords(key) });
     }),
-    ...createDecisionHandlers(api),
+    ...createMatchHandlers(api, catalog),
   ];
 }

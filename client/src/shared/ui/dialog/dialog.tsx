@@ -16,6 +16,8 @@ export interface DialogProps {
   readonly actions?: ReactNode;
   /** For text that needs the width, such as a stored record. */
   readonly wide?: boolean | undefined;
+  /** A sheet at the bottom of the screen, within reach of a thumb. */
+  readonly sheet?: boolean | undefined;
 }
 
 /** Modal window for a short form. It is controlled, so the opener keeps its state. */
@@ -27,12 +29,17 @@ export function Dialog({
   children,
   actions,
   wide = false,
+  sheet = false,
 }: DialogProps): ReactNode {
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange}>
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={styles.backdrop} />
-        <BaseDialog.Popup className={styles.popup} data-size={wide ? 'lg' : undefined}>
+        <BaseDialog.Popup
+          className={styles.popup}
+          data-size={wide ? 'lg' : undefined}
+          data-sheet={sheet || undefined}
+        >
           <div className={styles.header}>
             <BaseDialog.Title className={styles.title}>{title}</BaseDialog.Title>
             <BaseDialog.Close

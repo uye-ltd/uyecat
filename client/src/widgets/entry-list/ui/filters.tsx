@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import type { EntryKind } from '@/entities/collection';
+import { OwnFilters, parseOwnSearch } from '@/entities/curation';
 import { SearchField, Select, sourceName } from '@/shared/ui';
 
 import { libraryChoices, SORTS, SOURCES } from '../model/search';
@@ -35,8 +36,10 @@ export function Filters({
   readonly search: EntrySearch;
   readonly onChange: (next: EntrySearch) => void;
 }): ReactNode {
-  const change = (patch: Partial<Record<keyof EntrySearch, string | undefined>>): void => {
-    const next = Object.entries<string | undefined>({ ...search, ...patch }).filter(
+  const change = (patch: {
+    [Key in keyof EntrySearch]?: EntrySearch[Key] | undefined;
+  }): void => {
+    const next = Object.entries<string | true | undefined>({ ...search, ...patch }).filter(
       ([, value]) => value !== undefined,
     );
     onChange(Object.fromEntries(next));
@@ -83,6 +86,7 @@ export function Filters({
           change({ library: any(value) });
         }}
       />
+      <OwnFilters value={parseOwnSearch({ ...search })} onChange={change} />
       <Select
         label="Order"
         hideLabel

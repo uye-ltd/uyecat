@@ -17,7 +17,7 @@ import {
 } from '@/shared/api';
 import type { ApiClient } from '@/shared/api';
 
-import type { CollectionRepository, ReleaseQuery } from '../model/collection';
+import type { CollectionRepository, ReleaseQuery, TrackQuery } from '../model/collection';
 
 const PAGE = 50;
 
@@ -55,17 +55,14 @@ export function createHttpCollectionRepository(client: ApiClient): CollectionRep
       (await releasesList({ ...options, query: { sort: 'added', limit } })).data.items,
     entries: async (kind, query, cursor) => {
       const list = kind === 'artist' ? artistsList : labelsList;
-      const { q, source, library, collected, sort } = query;
+      const { sort, ...filters } = query;
       return (
         await list({
           ...options,
           query: {
             sort,
             limit: PAGE,
-            ...(q === undefined ? {} : { q }),
-            ...(source === undefined ? {} : { source }),
-            ...(library === undefined ? {} : { library }),
-            ...(collected === undefined ? {} : { collected }),
+            ...given(filters),
             ...after(cursor),
           },
         })
@@ -79,13 +76,9 @@ export function createHttpCollectionRepository(client: ApiClient): CollectionRep
       (await releasesList({ ...options, query: { ...releaseParams(query), ...after(cursor) } }))
         .data,
     release: async (id) => (await releasesShow({ ...options, path: { group_id: id } })).data,
-    tracks: async (q, cursor) =>
-      (
-        await tracksList({
-          ...options,
-          query: { limit: PAGE, ...(q === undefined ? {} : { q }), ...after(cursor) },
-        })
-      ).data,
+    tracks: async (query: TrackQuery, cursor) =>
+      (await tracksList({ ...options, query: { limit: PAGE, ...given(query), ...after(cursor) } }))
+        .data,
     track: async (id) => (await tracksShow({ ...options, path: { track_id: id } })).data,
     // With nothing stored of a record the API answers 404; to the interface that is an empty list.
     raw: async (kind, key) => {

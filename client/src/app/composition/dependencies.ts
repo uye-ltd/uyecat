@@ -2,6 +2,8 @@ import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 
 import { createHttpCollectionRepository } from '@/entities/collection';
 import type { CollectionRepository } from '@/entities/collection';
+import { createHttpCurationRepository } from '@/entities/curation';
+import type { CurationRepository } from '@/entities/curation';
 import { createHttpJobRepository } from '@/entities/job';
 import type { JobRepository } from '@/entities/job';
 import { createHttpLibraryRepository } from '@/entities/library';
@@ -26,6 +28,7 @@ export interface AppDependencies {
   readonly collectionRepository: CollectionRepository;
   readonly libraryRepository: LibraryRepository;
   readonly matchRepository: MatchRepository;
+  readonly curationRepository: CurationRepository;
 }
 
 /** Whether an error says that the session no longer opens the application. */
@@ -86,5 +89,6 @@ export function createDependencies(config: AppConfig, logger: Logger): AppDepend
     collectionRepository: createHttpCollectionRepository(apiClient),
     libraryRepository: createHttpLibraryRepository(apiClient),
     matchRepository: createHttpMatchRepository(apiClient),
+    curationRepository: createHttpCurationRepository(apiClient),
   };
 }

@@ -1,5 +1,7 @@
 import type { ReleaseOut, StatisticsOut } from '@/shared/api';
 
+import { NO_MARKS } from './curation-handlers';
+
 const HOUR = 3_600_000;
 
 /** Invented releases, the latest first. */
@@ -24,6 +26,7 @@ export function createReleases(now: Date = new Date()): ReleaseOut[] {
       sources: [source],
       discogs_fetched_at: fetched,
       artists: [{ id, name: artist, sources: [source], discogs_fetched_at: fetched }],
+      marks: NO_MARKS,
     };
   };
   return [

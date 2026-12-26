@@ -25,10 +25,12 @@ import { SessionGate } from '../layouts/session-gate';
 import {
   parseArtistSearch,
   parseLibrarySearch,
+  parseMatchSearch,
   parsePrefillSearch,
   parseQuerySearch,
   parseRecordSearch,
   parseReleaseSearch,
+  parseTracksSearch,
 } from './search';
 
 /** `head` option that sets the document title; the deepest matched route wins. */
@@ -302,19 +304,15 @@ const tracksRoute = createRoute({
   getParentRoute: () => sessionRoute,
   path: '/tracks',
   head: title('Tracks'),
-  validateSearch: parseQuerySearch,
+  validateSearch: parseTracksSearch,
   component: lazyPage(LazyTracksPage, function TracksRoute() {
-    const { q } = useSearch({ from: '/session/tracks' });
+    const search = useSearch({ from: '/session/tracks' });
     const navigate = useNavigate();
     return (
       <LazyTracksPage
-        q={q}
-        onSearch={(next) => {
-          void navigate({
-            to: '/tracks',
-            search: next === undefined ? {} : { q: next },
-            replace: true,
-          });
+        search={search}
+        onSearchChange={(next) => {
+          void navigate({ to: '/tracks', search: next, replace: true });
         }}
       />
     );
@@ -362,6 +360,39 @@ const playlistRoute = createRoute({
     const { playlistId } = useParams({ from: '/session/library/playlists/$playlistId' });
     return <LazyPlaylistPage key={playlistId} playlistId={playlistId} />;
   }),
+});
+
+const LazyMatchesPage = lazyRouteComponent(() => import('@/pages/matches'), 'MatchesPage');
+const LazyMarkedPage = lazyRouteComponent(() => import('@/pages/marked'), 'MarkedPage');
+
+const matchesRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/matches',
+  head: title('Matches'),
+  validateSearch: parseMatchSearch,
+  component: lazyPage(LazyMatchesPage, function MatchesRoute() {
+    const { kind } = useSearch({ from: '/session/matches' });
+    const navigate = useNavigate();
+    return (
+      <LazyMatchesPage
+        kind={kind}
+        onKindChange={(next) => {
+          void navigate({
+            to: '/matches',
+            search: next === undefined ? {} : { kind: next },
+            replace: true,
+          });
+        }}
+      />
+    );
+  }),
+});
+
+const markedRoute = createRoute({
+  getParentRoute: () => sessionRoute,
+  path: '/marked',
+  head: title('Tags and favourites'),
+  component: LazyMarkedPage,
 });
 
 const newJobRoute = createRoute({
@@ -414,6 +445,8 @@ const routeTree = rootRoute.addChildren([
     trackRoute,
     libraryRoute,
     playlistRoute,
+    matchesRoute,
+    markedRoute,
     queueRoute,
     newJobRoute,
     jobRoute,

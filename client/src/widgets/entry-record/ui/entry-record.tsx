@@ -20,6 +20,7 @@ export function EntryRecord({
   recordKey,
   onRecordKey,
   onMoved,
+  own,
   children,
 }: {
   readonly kind: EntryKind;
@@ -28,6 +29,8 @@ export function EntryRecord({
   readonly recordKey: string | undefined;
   readonly onRecordKey: (key: string) => void;
   readonly onMoved: (id: number) => void;
+  /** What the user says of the entry, shown under its name. */
+  readonly own: ReactNode;
   readonly children: (detail: EntryDetail) => ReactNode;
 }): ReactNode {
   const { entry, gone, looking } = useEntry({ kind, id, recordKey, onRecordKey, onMoved });
@@ -46,6 +49,7 @@ export function EntryRecord({
       {(detail) => (
         <>
           <RecordHeader kind={kind} detail={detail} />
+          {own}
           <div className={styles.grid}>
             <div className={styles.column}>{children(detail)}</div>
             <div className={styles.column}>

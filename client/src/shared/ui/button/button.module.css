@@ -56,6 +56,13 @@
   background-color: transparent;
 }
 
+/* A switch that is on. */
+.button[aria-pressed='true'] {
+  border-color: var(--color-accent);
+  background-color: var(--color-selected);
+  font-weight: var(--weight-strong);
+}
+
 .button[data-variant='quiet']:hover {
   background-color: var(--color-selected);
 }

@@ -92,8 +92,8 @@ export function EntryList({
     collectionQueries.entries(useCollectionRepository(), kind, { ...search, sort }),
   );
   const entries = list.data?.pages.flatMap((page) => page.items);
-  const filtered = [search.q, search.source, search.library, search.collected].some(
-    (value) => value !== undefined,
+  const filtered = Object.entries<unknown>(search).some(
+    ([key, value]) => key !== 'sort' && value !== undefined,
   );
   return (
     <>

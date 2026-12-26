@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 
 import type { ReleaseSort, ReleaseType, SourceId } from '@/entities/collection';
+import { OwnFilters, parseOwnSearch } from '@/entities/curation';
 import { SearchField, Select, sourceName, TextField } from '@/shared/ui';
 
 import type { ReleaseSearch } from '../model/search';
@@ -81,7 +82,7 @@ export function Filters({
   readonly onChange: (next: ReleaseSearch) => void;
 }): ReactNode {
   const change = (patch: { [Key in keyof ReleaseSearch]?: ReleaseSearch[Key] | undefined }) => {
-    const next = Object.entries<string | number | undefined>({ ...search, ...patch }).filter(
+    const next = Object.entries<string | number | true | undefined>({ ...search, ...patch }).filter(
       ([, value]) => value !== undefined,
     );
     onChange(Object.fromEntries(next));
@@ -139,6 +140,7 @@ export function Filters({
           change({ to });
         }}
       />
+      <OwnFilters value={parseOwnSearch({ ...search })} onChange={change} />
       <Select
         label="Order"
         hideLabel

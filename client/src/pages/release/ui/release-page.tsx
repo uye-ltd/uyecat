@@ -12,6 +12,7 @@ import type { ReleaseDetail, SourceRecord } from '@/entities/collection';
 import { UnlinkRecord } from '@/features/unlink-record';
 import { formatCount } from '@/shared/lib/time';
 import { Panel, QueryView, Spinner } from '@/shared/ui';
+import { OwnData } from '@/widgets/own-data';
 
 import { EditionItem } from './edition';
 import { ReleaseHeader } from './header';
@@ -50,6 +51,7 @@ function Release({ detail }: { readonly detail: ReleaseDetail }): ReactNode {
   return (
     <>
       <ReleaseHeader detail={detail} />
+      <OwnData kind="group" id={release.id} />
       <div className={styles.grid}>
         <div className={styles.column}>
           <Panel title="Editions" aside={formatCount(release.editions)}>

@@ -11,6 +11,8 @@ import type {
   SourceCoverageOut,
 } from '@/shared/api';
 
+import { NO_MARKS } from './curation-handlers';
+
 // An invented catalog. Artist 1 and label 1 are told in full; the rest only fill the lists.
 
 const DAY = 86_400_000;
@@ -64,6 +66,7 @@ function entry(
       discogs_fetched_at: sources.includes('discogs') ? at(now, 2) : null,
     },
     added_at: at(now, id),
+    marks: NO_MARKS,
     releases: 70 - id,
     collected,
     library: { ...NOTHING, ...library },
@@ -234,6 +237,7 @@ export function createCatalogReleases(
     sources: ['spotify', 'discogs'],
     discogs_fetched_at: at(now, 2),
     artists,
+    marks: NO_MARKS,
   });
   return role === 'appearance'
     ? [release(104, 'Borrowed Light', 'compilation', 2024)]

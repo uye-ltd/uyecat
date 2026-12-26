@@ -16,9 +16,10 @@ Direction "Matrix": dense tables, hairline borders, flat boxes, one accent. Ligh
 | ------------------------------------------------ | -------------------------------------------------------------- |
 | `Button`, `ButtonLink`                           | `primary` (one per view), `secondary`, `danger`, `quiet`; `sm` |
 | `TextField`, `Select`, `MultiSelect`             | Boxed, or `appearance="sentence"` for the job sentence         |
+| `TextArea`                                       | Several lines of text                                          |
 | `Combobox`                                       | Suggestions searched as the text is typed                      |
 | `Checkbox`, `RadioGroup`                         | Choices in sight                                               |
-| `Dialog`, `ConfirmDialog`                        | Short forms, `wide` ones; a question before what needs one     |
+| `Dialog`, `ConfirmDialog`                        | Short forms, `wide` ones, a bottom `sheet`; a question first   |
 | `Tabs`                                           | Views of one object; the chosen one can be held by the caller  |
 | `Panel`                                          | A box with a heading: every block of a page                    |
 | `DataTable`                                      | The matrix of rows; `numeric`, `sorted`, `optional` columns    |

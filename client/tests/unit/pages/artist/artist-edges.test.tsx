@@ -90,6 +90,7 @@ describe('an artist the sources say little about', () => {
               type: 'unknown',
               year: null,
               added_at: '2026-05-01T10:00:00Z',
+              marks: { favourite: false, hidden: false, noted: false, tags: [] },
               editions: 1,
               saved: false,
               sources: ['bandcamp'],

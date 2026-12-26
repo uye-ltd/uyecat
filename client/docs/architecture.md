@@ -8,17 +8,32 @@ Entities define repository ports; HTTP adapters implement them over the client g
 
 A section appears in the navigation once its page exists. The names and order are those of the chosen design:
 
-| Group | Section    | Path        |
-| ----- | ---------- | ----------- |
-| 1     | Dashboard  | `/`         |
-| 1     | Artists    | `/artists`  |
-| 1     | Labels     | `/labels`   |
-| 1     | Releases   | `/releases` |
-| 1     | Tracks     | `/tracks`   |
-| 1     | My library | `/library`  |
-| 2     | Queue      | `/jobs`     |
-| 2     | Matches    | `/matches`  |
-| 2     | Settings   | `/settings` |
+| Group | Section             | Path        | Phone |
+| ----- | ------------------- | ----------- | ----- |
+| 1     | Dashboard           | `/`         | key   |
+| 1     | Search              | `/search`   | key   |
+| 1     | Artists             | `/artists`  | More  |
+| 1     | Labels              | `/labels`   | More  |
+| 1     | Releases            | `/releases` | More  |
+| 1     | Tracks              | `/tracks`   | More  |
+| 1     | My library          | `/library`  | key   |
+| 2     | Queue               | `/jobs`     | key   |
+| 2     | Matches             | `/matches`  | More  |
+| 2     | Tags and favourites | `/marked`   | More  |
+| 2     | Settings            | `/settings` | More  |
+
+A phone has one row of keys; `ON_PHONE` in `app/layouts/app-shell.tsx` says which sections have one, and the rest are in the sheet behind "More".
+
+## Matches
+
+- The queue of suggestions is read once for each catalog build and kept still while it is worked through; what has been decided or skipped is left out by the page. The sides of the next pair are read ahead.
+- S, D, N and U (same, different, skip, undo) act only while no field, list or dialog has the focus, and ignore a held key.
+
+## Your own data
+
+- Favourite, hidden, tags and a note belong to artists, labels, releases as works and tracks (`entities/curation`); `widgets/own-data` puts the controls under the name of each.
+- A note is saved only when asked. What is typed and not saved is kept in the tab's session storage.
+- Lists take `tag`, `favourite` and `hidden` in their address. Hidden entries are listed only alone.
 
 ## Collection screens
 

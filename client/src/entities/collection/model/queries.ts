@@ -7,6 +7,7 @@ import type {
   LookupKind,
   RecordKind,
   ReleaseQuery,
+  TrackQuery,
 } from './collection';
 
 // Pages that were read stay for a while, so that going back finds the list as it was left.
@@ -76,10 +77,10 @@ export const collectionQueries = {
       ...PAGES,
       staleTime: 30_000,
     }),
-  tracks: (repository: CollectionRepository, q: string | undefined) =>
+  tracks: (repository: CollectionRepository, query: TrackQuery) =>
     infiniteQueryOptions({
-      queryKey: ['collection', 'tracks', q ?? null],
-      queryFn: ({ pageParam }) => repository.tracks(q, pageParam),
+      queryKey: ['collection', 'tracks', query],
+      queryFn: ({ pageParam }) => repository.tracks(query, pageParam),
       initialPageParam: null as string | null,
       getNextPageParam: nextPage,
       ...PAGES,

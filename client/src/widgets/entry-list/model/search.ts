@@ -1,4 +1,5 @@
 import type { EntryKind, EntryQuery, EntrySort, SourceId } from '@/entities/collection';
+import { parseOwnSearch } from '@/entities/curation';
 
 /** What the address of a list holds: its search, filters and order. */
 export type EntrySearch = Omit<EntryQuery, 'sort'> & { readonly sort?: EntrySort | undefined };
@@ -22,6 +23,7 @@ export const libraryChoices = (kind: EntryKind) =>
 export function parseEntrySearch(kind: EntryKind, raw: Record<string, unknown>): EntrySearch {
   const q = typeof raw['q'] === 'string' || typeof raw['q'] === 'number' ? String(raw['q']) : '';
   return {
+    ...parseOwnSearch(raw),
     q: q === '' ? undefined : q.slice(0, 200),
     source: oneOf(SOURCES, raw['source']),
     library: oneOf(libraryChoices(kind), raw['library']),

@@ -43,6 +43,14 @@
   opacity: 0;
 }
 
+.popup[data-sheet] {
+  top: auto;
+  bottom: 0;
+  width: 100%;
+  max-width: 32rem;
+  translate: -50% 0;
+}
+
 .header {
   display: flex;
   align-items: start;

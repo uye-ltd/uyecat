@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate } from '@tanstack/react-router';
 import type { LinkProps } from '@tanstack/react-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 
 import { collectionQueries, useCollectionRepository } from '@/entities/collection';
@@ -9,7 +9,7 @@ import { overviewQueries, useOverviewRepository } from '@/entities/overview';
 import { APP_NAME } from '@/shared/config';
 import { useTheme } from '@/shared/lib/theme';
 import { formatCompact, formatCount } from '@/shared/lib/time';
-import { Button } from '@/shared/ui';
+import { Button, Dialog } from '@/shared/ui';
 
 import { SignOutButton } from './sign-out-button';
 
@@ -32,8 +32,15 @@ const GROUPS: readonly (readonly Section[])[] = [
     { to: '/tracks', label: 'Tracks' },
     { to: '/library', label: 'My library' },
   ],
-  [{ to: '/jobs', label: 'Queue' }],
+  [
+    { to: '/jobs', label: 'Queue' },
+    { to: '/matches', label: 'Matches' },
+    { to: '/marked', label: 'Tags and favourites' },
+  ],
 ];
+
+// A phone has room for one row of keys: these, and the rest behind "More".
+const ON_PHONE: ReadonlySet<Section['to']> = new Set(['/', '/search', '/library', '/jobs']);
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
@@ -105,6 +112,51 @@ function usePageFocus(): RefObject<HTMLElement | null> {
   return page;
 }
 
+/** The sections that have no key of their own on a phone, in a sheet over the page. */
+function More({ counts }: { readonly counts: Partial<Record<string, string>> }): ReactNode {
+  const [open, setOpen] = useState(false);
+  const path = useLocation({ select: (location) => location.pathname });
+  const rest = GROUPS.flat().filter(({ to }) => !ON_PHONE.has(to));
+  const here = rest.some(({ to = '/' }) => path === to || path.startsWith(`${to}/`));
+  return (
+    <div className={styles.more}>
+      <button
+        type="button"
+        className={styles.moreKey}
+        aria-haspopup="dialog"
+        data-current={here || undefined}
+        onClick={() => {
+          setOpen(true);
+        }}
+      >
+        More
+      </button>
+      <Dialog open={open} onOpenChange={setOpen} title="More sections" sheet>
+        <nav aria-label="More sections">
+          <ul className={styles.sheet}>
+            {rest.map(({ to = '/', label }) => (
+              <li key={to}>
+                <Link
+                  to={to}
+                  className={styles.entry}
+                  onClick={() => {
+                    setOpen(false);
+                  }}
+                >
+                  {label}
+                  {counts[to] !== undefined && (
+                    <span className={styles.count}>{` ${counts[to]}`}</span>
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </Dialog>
+    </div>
+  );
+}
+
 /** Application frame: the rail with the sections and the account, and the page beside it. */
 export function AppShell({
   username,
@@ -130,7 +182,7 @@ export function AppShell({
           {GROUPS.map((group) => (
             <ul key={group[0]?.label} className={styles.group}>
               {group.map(({ to = '/', label }) => (
-                <li key={to}>
+                <li key={to} data-phone={ON_PHONE.has(to) || undefined}>
                   <Link to={to} activeOptions={{ exact: to === '/' }} className={styles.section}>
                     {label}
                     {counts[to] !== undefined && (
@@ -141,6 +193,7 @@ export function AppShell({
               ))}
             </ul>
           ))}
+          <More counts={counts} />
         </nav>
         <div className={styles.account}>
           <p className={styles.user}>{username}</p>

@@ -25,6 +25,7 @@ import {
   Spinner,
   Status,
   Tabs,
+  TextArea,
   TextField,
   TickMeter,
   useToast,
@@ -174,6 +175,7 @@ function OverlaySample(): ReactNode {
         }
       >
         <TextField label="Name" />
+        <TextArea label="Note" />
       </Dialog>
       <ConfirmDialog
         open={open === 'confirm'}

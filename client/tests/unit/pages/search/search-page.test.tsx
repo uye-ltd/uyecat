@@ -44,6 +44,7 @@ describe('search', () => {
               release_title: 'Low Tide',
               source: 'spotify',
               added_at: '2026-05-01T10:00:00Z',
+              marks: { favourite: false, hidden: false, noted: false, tags: [] },
               cover_url: null,
               duration_ms: 1000,
               explicit: null,

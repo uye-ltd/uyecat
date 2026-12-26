@@ -32,6 +32,7 @@ export type {
   Track,
   TrackDetail,
   TrackList,
+  TrackQuery,
 } from './model/collection';
 export { collectionQueries } from './model/queries';
 export { CollectionRepositoryProvider, useCollectionRepository } from './model/repository-context';

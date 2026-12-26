@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
+import { section } from './sections';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -17,10 +18,6 @@ async function expectSound(page: Page): Promise<void> {
   );
   expect(overflow).toBe(0);
 }
-
-const section = async (page: Page, name: RegExp) => {
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
-};
 
 const rows = (page: Page, name: string) =>
   page.getByRole('region', { name, exact: true }).locator('tbody tr');

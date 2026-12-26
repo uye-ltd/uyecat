@@ -12,6 +12,7 @@ import {
   createLabels,
 } from './catalog-data';
 import { createReleases } from './collection-data';
+import type { OwnStore } from './curation-handlers';
 import { page } from './page';
 import { problem } from './problem';
 import { createAllReleases } from './records-data';
@@ -33,7 +34,12 @@ const inLibrary = ({ library }: EntryOut, asked: string) =>
       library.followed_before || library.saved_albums_before + library.saved_tracks_before > 0,
   })[asked] ?? false;
 
-function entries(all: readonly EntryOut[], request: Request) {
+function entries(
+  kind: 'artist' | 'label',
+  all: readonly EntryOut[],
+  request: Request,
+  own: OwnStore,
+) {
   const query = new URL(request.url).searchParams;
   const wanted: [string, (one: EntryOut, value: string) => boolean][] = [
     ['q', (one, value) => named(value, one.entry.name)],
@@ -46,7 +52,7 @@ function entries(all: readonly EntryOut[], request: Request) {
       const value = query.get(name);
       return value === null ? left : left.filter((one) => matches(one, value));
     },
-    [...all],
+    own.marked(kind, all, (one) => one.entry.id, query),
   );
   return HttpResponse.json(page(found.sort(ORDERS[query.get('sort') ?? 'name']), query));
 }
@@ -54,14 +60,14 @@ function entries(all: readonly EntryOut[], request: Request) {
 const missing = () => problem(404, 'not_found', 'not in the catalog');
 
 /** Handlers of artists, labels, releases and search over one invented catalog. */
-export function createCatalogHandlers(api: string) {
+export function createCatalogHandlers(api: string, own: OwnStore) {
   const artists = createArtists();
   const labels = createLabels();
   const byId = (all: readonly EntryOut[], id: unknown) =>
     all.find((one) => one.entry.id === Number(id));
   return [
-    http.get(`${api}/artists`, ({ request }) => entries(artists, request)),
-    http.get(`${api}/labels`, ({ request }) => entries(labels, request)),
+    http.get(`${api}/artists`, ({ request }) => entries('artist', artists, request, own)),
+    http.get(`${api}/labels`, ({ request }) => entries('label', labels, request, own)),
     http.get(`${api}/artists/:id`, ({ params }) => {
       const found = byId(artists, params['id']);
       return found === undefined ? missing() : HttpResponse.json(createArtistDetail(found));
@@ -81,12 +87,15 @@ export function createCatalogHandlers(api: string) {
         return HttpResponse.json(
           query.get('limit') === '5'
             ? { items: createReleases(), next_cursor: null }
-            : listReleases(createAllReleases(), query),
+            : listReleases(
+                own.marked('group', createAllReleases(), (one) => one.id, query),
+                query,
+              ),
         );
       }
-      const found = createCatalogReleases(role).filter(
-        (release) => type === null || release.type === type,
-      );
+      const found = own
+        .marked('group', createCatalogReleases(role), (one) => one.id, query)
+        .filter((release) => type === null || release.type === type);
       return HttpResponse.json(page(found, query));
     }),
     http.get(`${api}/search`, ({ request }) => {

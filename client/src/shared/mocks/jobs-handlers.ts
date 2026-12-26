@@ -107,7 +107,7 @@ export function createJobHandlers(api: string, store: JobStore) {
       return HttpResponse.json({
         items: sources.map((source) => {
           const [requests, atLeast, seconds] = PRICES[source];
-          return { source, requests, at_least: atLeast, seconds, problem: null };
+          return { source, requests, at_least: atLeast, seconds, problem: null, hidden: false };
         }),
       });
     }),

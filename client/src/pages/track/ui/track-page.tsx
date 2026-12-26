@@ -17,6 +17,7 @@ import { isApiError } from '@/shared/api';
 import { formatLength, formatMoment } from '@/shared/lib/time';
 import { Cover, DataTable, Panel, QueryView, sourceName } from '@/shared/ui';
 import type { DataTableColumn, Source } from '@/shared/ui';
+import { OwnData } from '@/widgets/own-data';
 
 import styles from './track-page.module.css';
 
@@ -142,6 +143,7 @@ export function TrackPage({ trackId }: { readonly trackId: number }): ReactNode 
       {(detail) => (
         <>
           <Header detail={detail} />
+          <OwnData kind="track" id={detail.track.id} />
           <div className={styles.grid}>
             <Panel title="Appears on">
               <DataTable

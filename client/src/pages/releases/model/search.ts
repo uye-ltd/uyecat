@@ -1,7 +1,8 @@
 import type { ReleaseSort, ReleaseType, SourceId } from '@/entities/collection';
+import type { OwnSearch } from '@/entities/curation';
 
 /** What the address of the list of releases holds. */
-export interface ReleaseSearch {
+export interface ReleaseSearch extends Partial<OwnSearch> {
   readonly q?: string | undefined;
   readonly type?: ReleaseType | undefined;
   readonly source?: SourceId | undefined;

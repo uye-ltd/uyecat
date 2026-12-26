@@ -2,7 +2,8 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 import { collectionQueries, TrackLink, useCollectionRepository } from '@/entities/collection';
-import type { Track } from '@/entities/collection';
+import type { Track, TrackQuery } from '@/entities/collection';
+import { OwnFilters, OwnMarks, parseOwnSearch } from '@/entities/curation';
 import { overviewQueries, useOverviewRepository } from '@/entities/overview';
 import { formatCount, formatLength, formatMoment } from '@/shared/lib/time';
 import { DataTable, EmptyState, LoadMore, QueryView, SearchField, sourceName } from '@/shared/ui';
@@ -18,7 +19,8 @@ const COLUMNS: readonly DataTableColumn<Track>[] = [
       <>
         <TrackLink id={track.id} className={styles.title}>
           {track.title}
-        </TrackLink>
+        </TrackLink>{' '}
+        <OwnMarks marks={track.marks} />
         <span className={styles.phone}>
           {[track.artists.join(', '), track.release_title, track.year].filter(Boolean).join(' · ')}
         </span>
@@ -76,22 +78,36 @@ function Count({
 
 /** Recordings, the latest added first, a page at a time. */
 export function TracksPage({
-  q,
-  onSearch,
+  search,
+  onSearchChange,
 }: {
-  readonly q: string | undefined;
-  readonly onSearch: (q: string | undefined) => void;
+  readonly search: TrackQuery;
+  readonly onSearchChange: (next: TrackQuery) => void;
 }): ReactNode {
-  const list = useInfiniteQuery(collectionQueries.tracks(useCollectionRepository(), q));
+  const list = useInfiniteQuery(collectionQueries.tracks(useCollectionRepository(), search));
   const tracks = list.data?.pages.flatMap((page) => page.items);
+  const filtered = Object.values(search).some((value) => value !== undefined);
+  const change = (patch: { [Key in keyof TrackQuery]?: TrackQuery[Key] | undefined }) => {
+    const next = Object.entries<string | true | undefined>({ ...search, ...patch }).filter(
+      ([, value]) => value !== undefined,
+    );
+    onSearchChange(Object.fromEntries(next));
+  };
   return (
     <>
       <div className={styles.header}>
         <h1>Tracks</h1>
-        {tracks !== undefined && <Count filtered={q !== undefined} shown={tracks.length} />}
+        {tracks !== undefined && <Count filtered={filtered} shown={tracks.length} />}
       </div>
       <div className={styles.filters}>
-        <SearchField label="Search tracks" value={q ?? ''} onSearch={onSearch} />
+        <SearchField
+          label="Search tracks"
+          value={search.q ?? ''}
+          onSearch={(q) => {
+            change({ q });
+          }}
+        />
+        <OwnFilters value={parseOwnSearch({ ...search })} onChange={change} />
       </div>
       <QueryView
         query={{ data: tracks, error: list.error, refetch: list.refetch }}
@@ -100,10 +116,10 @@ export function TracksPage({
       >
         {(found) =>
           found.length === 0 ? (
-            <EmptyState title={q === undefined ? 'No tracks yet' : 'No tracks match'}>
-              {q === undefined
-                ? 'Spotify and Bandcamp tracks appear here after a job has stored them and the catalog is built.'
-                : 'Nothing matches this search.'}
+            <EmptyState title={filtered ? 'No tracks match' : 'No tracks yet'}>
+              {filtered
+                ? 'Nothing matches this search and these filters.'
+                : 'Spotify and Bandcamp tracks appear here after a job has stored them and the catalog is built.'}
             </EmptyState>
           ) : (
             <div className={styles.table}>

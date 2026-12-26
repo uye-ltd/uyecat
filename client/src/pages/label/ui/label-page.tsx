@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { Panel } from '@/shared/ui';
 import { EntryRecord } from '@/widgets/entry-record';
+import { OwnData } from '@/widgets/own-data';
 import { ReleaseList } from '@/widgets/release-list';
 
 import { LabelArtistsPanel } from './label-artists-panel';
@@ -25,6 +26,7 @@ export function LabelPage({
       recordKey={recordKey}
       onRecordKey={onRecordKey}
       onMoved={onMoved}
+      own={<OwnData kind="label" id={labelId} />}
     >
       {() => (
         <>

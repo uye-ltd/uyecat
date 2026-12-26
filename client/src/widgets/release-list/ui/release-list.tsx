@@ -11,6 +11,7 @@ import {
   useCollectionRepository,
 } from '@/entities/collection';
 import type { Release, ReleaseQuery, ReleaseSort } from '@/entities/collection';
+import { OwnMarks } from '@/entities/curation';
 import { formatMoment } from '@/shared/lib/time';
 import { DataTable, LoadMore, QueryView, sourceName } from '@/shared/ui';
 import type { DataTableColumn } from '@/shared/ui';
@@ -45,7 +46,8 @@ function columns(sort: ReleaseSort): DataTableColumn<Release>[] {
         <>
           <ReleaseLink id={release.id} className={styles.title}>
             {release.title}
-          </ReleaseLink>
+          </ReleaseLink>{' '}
+          <OwnMarks marks={release.marks} />
           <span className={styles.phone}>
             {[
               RELEASE_TYPES[release.type],

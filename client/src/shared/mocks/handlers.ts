@@ -4,6 +4,7 @@ import type { Me } from '@/shared/api';
 
 import { createCatalogHandlers } from './catalog-handlers';
 import { createStatistics } from './collection-data';
+import { createCurationHandlers, createOwnStore } from './curation-handlers';
 import { createJobHandlers, createJobStore } from './jobs-handlers';
 import { createLibraryHandlers } from './library-handlers';
 import { createOverview } from './overview-data';
@@ -16,6 +17,15 @@ const EDITOR: Me = { username: 'demo', roles: ['editor'] };
 export function createHandlers(baseUrl = '') {
   let signedIn = true;
   const store = createJobStore();
+  const own = createOwnStore();
+  // A build that was asked for is seen on the overview.
+  const catalog: { requestedAt: string | null } = { requestedAt: null };
+  const overview = () => {
+    const now = createOverview(store.jobs);
+    return catalog.requestedAt === null
+      ? now
+      : { ...now, build: { ...now.build, requested_at: catalog.requestedAt } };
+  };
   const api = `${baseUrl}/api/v1`;
   return [
     // Without a session every endpoint refuses; with one, the handlers below answer.
@@ -27,10 +37,11 @@ export function createHandlers(baseUrl = '') {
       signedIn = false;
       return new HttpResponse(null, { status: 204 });
     }),
-    http.get(`${api}/overview`, () => HttpResponse.json(createOverview(store.jobs))),
+    http.get(`${api}/overview`, () => HttpResponse.json(overview())),
     http.get(`${api}/statistics`, () => HttpResponse.json(createStatistics())),
-    ...createCatalogHandlers(api),
-    ...createRecordHandlers(api),
+    ...createCatalogHandlers(api, own),
+    ...createRecordHandlers(api, own, catalog),
+    ...createCurationHandlers(api, own),
     ...createLibraryHandlers(api),
     ...createJobHandlers(api, store),
   ];

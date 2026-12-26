@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
+import { section } from './sections';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -20,10 +21,6 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
   expect(overflow).toBe(0);
 }
 
-const section = async (page: Page, name: RegExp) => {
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name }).click();
-};
-
 const rows = (page: Page, name = 'Artists') =>
   page.getByRole('region', { name, exact: true }).locator('tbody tr');
 
@@ -35,16 +32,17 @@ test.beforeEach(async ({ page }) => {
 test('the list is filtered, paged, left and come back to', async ({ page }) => {
   await section(page, /^Artists/);
   await expect(rows(page)).toHaveCount(50);
-  // On a phone the sections are two rows of four keys.
-  const keys = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
+  // On a phone the sections are one row of keys, the last opening the rest.
+  const nav = page.getByRole('navigation', { name: 'Main' });
+  const keys = nav.locator('a:visible, button:visible');
   const size = page.viewportSize();
   if (size !== null && size.width < 500) {
     await page.setViewportSize({ width: 390, height: size.height });
     const boxes = await keys.evaluateAll((found) =>
       found.map((key) => key.getBoundingClientRect().toJSON() as DOMRect),
     );
-    expect(boxes).toHaveLength(8);
-    expect(new Set(boxes.map(({ top }) => Math.round(top))).size).toBe(2);
+    expect(boxes).toHaveLength(5);
+    expect(new Set(boxes.map(({ top }) => Math.round(top))).size).toBe(1);
     expect(Math.min(...boxes.map(({ left }) => left))).toBeGreaterThanOrEqual(0);
     expect(Math.max(...boxes.map(({ right }) => right))).toBeLessThanOrEqual(390);
   }

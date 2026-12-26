@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './fixtures';
+import { section } from './sections';
 
 const WCAG = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -25,7 +26,7 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
 }
 
 const openQueue = async (page: Page) => {
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /Queue/ }).click();
+  await section(page, /^Queue/);
   await expect(page.getByRole('heading', { name: 'Queue', level: 1 })).toBeVisible();
 };
 

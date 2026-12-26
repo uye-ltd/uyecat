@@ -5,7 +5,16 @@ import type { ReactNode } from 'react';
 import { jobQueries, useJobRepository } from '@/entities/job';
 import type { GoalSpec, Job } from '@/entities/job';
 import { getErrorMessage } from '@/shared/api';
-import { Button, ErrorState, Panel, Spinner, VisuallyHidden } from '@/shared/ui';
+import {
+  Button,
+  ConfirmDialog,
+  ErrorState,
+  Panel,
+  sourceName,
+  Spinner,
+  Status,
+  VisuallyHidden,
+} from '@/shared/ui';
 
 import { totalWords } from '../model/price';
 import {
@@ -45,6 +54,7 @@ function Start({
   readonly onCreated: (job: Job) => void;
 }): ReactNode {
   const create = useCreateJob(onCreated);
+  const [asking, setAsking] = useState(false);
   const { costs } = preview;
   if (costs === null) {
     return null;
@@ -52,24 +62,48 @@ function Start({
   const estimates = Object.fromEntries(
     costs.flatMap(({ source, requests }) => (requests === null ? [] : [[source, requests]])),
   );
+  const hidden = costs.filter((cost) => cost.hidden).map(({ source }) => sourceName(source));
+  const start = (): void => {
+    create.mutate({
+      ...toRequest(draft, spec, preview.chosen),
+      repeat: draft.repeat,
+      estimated_requests: estimates,
+    });
+  };
   return (
     <div className={styles.start}>
       <p>
         <b>{totalWords(costs)}</b> Priced as if nothing of it were stored yet.
       </p>
+      {hidden.length > 0 && (
+        <Status tone="warning">
+          You have hidden this on {hidden.join(', ')}: repeats will pass over it.
+        </Status>
+      )}
       <Button
         variant="primary"
         disabled={create.isPending || preview.busy}
         onClick={() => {
-          create.mutate({
-            ...toRequest(draft, spec, preview.chosen),
-            repeat: draft.repeat,
-            estimated_requests: estimates,
-          });
+          if (hidden.length > 0) {
+            setAsking(true);
+          } else {
+            start();
+          }
         }}
       >
         Start job
       </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title="Collect something you have hidden?"
+        description="You chose not to scan it. This job runs once anyway; it stays hidden."
+        confirmLabel="Start anyway"
+        onConfirm={() => {
+          setAsking(false);
+          start();
+        }}
+      />
       {create.isError && (
         <p role="alert" className={styles.error}>
           {getErrorMessage(create.error)}

@@ -57,6 +57,7 @@ const EVENTS: Readonly<Record<JobEvent['kind'], (data: JobEvent['data']) => stri
   paused: () => 'Paused by you',
   continued: () => 'Continued by you',
   cancelled: () => 'Cancelled by you',
+  skipped_hidden: () => 'Passed over what you have hidden',
   finished: (data) => `Job ${stateWords(data['state'])}`,
   repeat_changed: (data) => {
     const repeat = text(data['repeat']);

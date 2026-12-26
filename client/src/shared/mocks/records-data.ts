@@ -9,6 +9,7 @@ import type {
 
 import { createArtists, createCatalogReleases, createLabels } from './catalog-data';
 import { createReleases } from './collection-data';
+import { NO_MARKS } from './curation-handlers';
 
 // Invented releases and tracks. Release 101 and track 1 are told in full; the rest fill the lists.
 
@@ -37,6 +38,7 @@ export function createAllReleases(now: Date = new Date()): ReleaseOut[] {
     saved: false,
     sources: ['spotify'],
     discogs_fetched_at: null,
+    marks: NO_MARKS,
   }));
   return [...named, ...filler];
 }
@@ -186,6 +188,7 @@ export function createTracks(now: Date = new Date()): TrackOut[] {
     release_title: 'Low Tide',
     cover_url: null,
     added_at: at(now, place),
+    marks: NO_MARKS,
   }));
 }
 
